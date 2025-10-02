@@ -1023,7 +1023,7 @@ Page({
       
       // 使用专门的重新支付接口
       wx.request({
-        url: config.baseUrl + '/pay/repay',
+        url: config.apiUrl + 'pay/repay',
         method: 'POST',
         header: {
           'Authorization': `Bearer ${token}`,
@@ -1193,7 +1193,7 @@ Page({
     const config = require('../../config/api.js');
     
     wx.request({
-      url: config.baseUrl + config.api.wechatLogin,
+      url: config.apiUrl + config.api.wechatLogin,
       method: 'POST',
       data: {
         code: code,

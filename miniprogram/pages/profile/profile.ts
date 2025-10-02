@@ -197,7 +197,7 @@ Page({
       const config = require('../../config/api.js');
       
       wx.uploadFile({
-        url: config.baseUrl + '/upload/avatar',
+        url: config.apiUrl + 'upload/avatar',
         filePath: tempPath,
         name: 'avatar',
         header: {

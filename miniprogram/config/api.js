@@ -3,50 +3,50 @@
 
 const config = {
   // 基础配置
-  baseUrl: 'http://localhost:8080/',
-  apiUrl: 'http://localhost:8080/api/',
-  adminUrl: 'http://localhost:8080/gWRGDVqZTd.php',
+  baseUrl: 'http://127.0.0.1:8000/',
+  apiUrl: 'http://127.0.0.1:8000/api/',
+  adminUrl: 'http://127.0.0.1:8000/index.php/api',
   
   // API接口路径配置（严格按照接口文档）
   api: {
-    // 微信登录相关
-    wechatLogin: 'api/wechat/login',                    // POST - 微信登录获取Token
+    // 微信登录相关 - 使用API模块
+    wechatLogin: 'wechat/login',                    // POST - 微信登录获取Token
     
-    // 用户信息相关接口
-    getUserInfo: 'api/wechat/getUserInfo',              // GET - 获取用户信息
-    updateUserInfo: 'api/wechat/updateUserInfo',        // POST - 更新用户信息
+    // 用户信息相关接口 - 使用API模块
+    getUserInfo: 'wechat/getUserInfo',              // GET - 获取用户信息
+    updateUserInfo: 'wechat/updateUserInfo',        // POST - 更新用户信息
     
-    // 设备相关接口
-    deviceRegister: 'api/device/register',              // POST - 设备注册
-    getDeviceConfig: 'api/device/profitconfig',         // GET - 获取设备分润配置
+    // 设备相关接口 - 使用API模块
+    deviceRegister: 'device/register',              // POST - 设备注册
+    getDeviceConfig: 'device/profitconfig',         // GET - 获取设备分润配置
 
-    // 支付相关接口  
-    createPayOrder: 'api/pay/create',                   // POST - 创建支付订单
-    payNotify: 'api/pay/notify',                        // POST - 支付结果通知
+    // 支付相关接口 - 使用API模块
+    createPayOrder: 'pay/create',                   // POST - 创建支付订单
+    payNotify: 'pay/notify',                        // POST - 支付结果通知
     
-    // 订单相关接口（使用管理后台路径）
-    getOrderList: '?addons=&controller=Orders&action=getList',        // GET - 获取订单列表
+    // 订单相关接口 - 使用API模块
+    getOrderList: 'orders/list',                    // GET - 获取订单列表
     
-    // 奖品相关接口
+    // 奖品相关接口 - 使用API模块
     getPrizeList: 'prizeapi/list',                  // GET - 获取奖品列表
     
-    // 抽奖相关接口（使用管理后台路径）
-    smartLottery: '?addons=&controller=Device&action=smartLottery',   // POST - 智能抽奖
-    getLotteryRecords: '?addons=&controller=Orders&action=getLotteryRecords', // GET - 获取抽奖记录
-    getDevicePrizes: 'device/profitprizes', // GET - 获取指定金额奖品
+    // 抽奖相关接口 - 使用API模块
+    smartLottery: 'device/smartLottery',            // POST - 智能抽奖
+    getLotteryRecords: 'orders/getLotteryRecords',  // GET - 获取抽奖记录
+    getDevicePrizes: 'device/profitprizes',         // GET - 获取指定金额奖品（API接口）
     
-    // 二维码相关接口
-    generateQrcode: 'api/qrcode/generate',              // POST - 生成二维码
-    generateMinicode: 'api/minicode/generate',          // POST - 生成小程序码
+    // 二维码相关接口 - 使用API模块
+    generateQrcode: 'qrcode/generate',              // POST - 生成二维码
+    generateMinicode: 'minicode/generate',          // POST - 生成小程序码
 
-    // Token管理接口（使用管理后台路径）
-    checkToken: '?addons=&controller=Token&action=check',             // GET - 检测Token状态
-    refreshToken: '?addons=&controller=Token&action=refresh',         // POST - 刷新Token
+    // Token管理接口 - 使用API模块
+    checkToken: 'token/check',                      // GET - 检测Token状态
+    refreshToken: 'token/refresh',                  // POST - 刷新Token
     
-    // 分享相关接口（使用API模块路径）
-    getShareContent: 'api/device/shareContent',                      // GET - 获取分享内容
+    // 分享相关接口 - 使用API模块
+    getShareContent: 'device/shareContent',                      // GET - 获取分享内容
     
-    // 扫码核销相关接口
+    // 扫码核销相关接口 - 使用API模块
     scanCode: 'lottery/scan',                       // POST - 扫码处理接口
     getLotteryResult: 'lottery/result',             // GET - 获取抽奖结果
     getUserOrders: 'orders/getList',                // GET - 获取用户订单列表
@@ -73,7 +73,7 @@ const config = {
   
   // WebSocket配置
   websocket: {
-    url: 'ws://localhost:2346',
+    url: 'ws://127.0.0.1:2346',
     reconnectInterval: 3000,
     maxReconnectAttempts: 5
   }

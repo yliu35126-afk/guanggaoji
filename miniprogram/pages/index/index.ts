@@ -196,7 +196,7 @@ Page({
     const config = require('../../config/api.js');
     
     wx.request({
-      url: config.baseUrl + config.api.wechatLogin,
+      url: config.apiUrl + config.api.wechatLogin,
       method: 'POST',
       data: {
         code: code,
@@ -555,11 +555,11 @@ Page({
       
       console.log('准备发起支付请求，金额:', amount, '分 (', (amount/100).toFixed(2), '元)');
       console.log('设备码:', deviceCode);
-      console.log('请求URL:', config.baseUrl + config.api.createPayOrder);
+      console.log('请求URL:', config.apiUrl + config.api.createPayOrder);
       
       // 调用已有的后端接口创建订单
       wx.request({
-        url: config.baseUrl + config.api.createPayOrder,
+        url: config.apiUrl + config.api.createPayOrder,
         method: 'POST',
         header: {
           'Authorization': `Bearer ${token}`,
@@ -611,7 +611,7 @@ Page({
       console.log('获取分享内容，设备码:', deviceId);
       
       wx.request({
-        url: config.baseUrl + config.api.getShareContent,
+        url: config.apiUrl + config.api.getShareContent,
         method: 'GET',
         data: {
           device_id: deviceId

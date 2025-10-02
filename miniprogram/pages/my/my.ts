@@ -230,6 +230,15 @@ Page({
       console.log('响应数据:', response.data);
       console.log('==============================');
       
+      // 检查响应结构
+      if (response.code !== 1) {
+        wx.showToast({
+          title: response.msg || '登录失败',
+          icon: 'none'
+        });
+        return;
+      }
+      
       const loginData = response.data;
       
       // 保存完整的登录信息

@@ -3,7 +3,7 @@ const config = require('../config/api.js');
 
 class Request {
   constructor() {
-    this.baseUrl = config.baseUrl;
+    this.baseUrl = config.apiUrl;  // 修改为使用apiUrl
   }
   
   // 通用请求方法

@@ -57,7 +57,7 @@ Page({
       
       const res: any = await new Promise((resolve, reject) => {
         wx.request({
-        url: config.baseUrl + config.api.getShareContent,
+        url: config.apiUrl + config.api.getShareContent,
         method: 'GET',
         data: {
           device_id: this.data.deviceCode
