@@ -1,0 +1,64 @@
+<!-- order.wxml -->
+<navigation-bar title="抽奖详情" back="{{true}}" color="black" background="white"></navigation-bar>
+<view class="order-container">
+  <!-- 绿色支付状态头部 -->
+  <view class="payment-header">
+    <image class="success-icon" src="/images/success.svg" />
+    <text class="status-text">已支付</text>
+    <text class="amount-text">¥ {{orderInfo.amount}}</text>
+  </view>
+
+  <!-- 订单信息 -->
+  <view class="order-info">
+    <view class="info-item">
+      <text class="label">订单号</text>
+      <text class="value">{{orderInfo.orderId}}</text>
+    </view>
+    <view class="info-item">
+      <text class="label">付款时间</text>
+      <text class="value">{{orderInfo.createTime}}</text>
+    </view>
+  </view>
+
+    <!-- 抽奖结果 -->
+    <view class="info-card" wx:if="{{orderInfo.status === 'lottery'}}">
+      <view class="info-title">抽奖结果</view>
+      <view class="lottery-result">
+        <text class="result-text">{{orderInfo.prizeName}}</text>
+        <text class="result-desc">{{orderInfo.prizeDesc}}</text>
+      </view>
+    </view>
+
+    <!-- 操作按钮区域 -->
+    <view class="action-buttons" wx:if="{{orderInfo.status === 'paid'}}">
+      <view class="lottery-button" bindtap="startLottery">抽奖</view>
+      <view class="button-gap"></view>
+      <view class="refund-button" bindtap="requestRefund">退款</view>
+    </view>
+
+    <!-- 引导蒙版 -->
+    <view class="guide-mask" wx:if="{{showGuideMask}}" bindtap="closeGuideAndStartLottery">
+      <view class="guide-content">
+        <view class="guide-title">分享朋友圈</view>
+        <view class="guide-subtitle">领更多奖励</view>
+        <view class="guide-divider"></view>
+        <view class="guide-tip">点击任意处继续</view>
+      </view>
+      <view class="guide-arrow-container">
+        <view class="guide-arrow"></view>
+      </view>
+    </view>
+
+    <!-- 状态提示 -->
+    <view class="status-tips">
+      <text wx:if="{{orderInfo.status === 'paid'}}">
+        您已支付成功，请点击"开始抽奖"参与抽奖
+      </text>
+      <text wx:if="{{orderInfo.status === 'lottery'}}">
+        抽奖已完成，{{orderInfo.prizeName !== '谢谢参与' ? '恭喜中奖！' : '谢谢参与！'}}
+      </text>
+      <text wx:if="{{orderInfo.status === 'refunded'}}">
+        退款申请已提交，金额将在1-3个工作日内退回
+      </text>
+  </view>
+</view>

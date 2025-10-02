@@ -1,0 +1,294 @@
+/* order.wxss */
+.order-container {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #667eea 0%, #4facfe 100%);
+  padding: 0;
+}
+
+/* 支付状态头部 */
+.payment-header {
+  background: linear-gradient(45deg, #00b09b, #96c93d);
+  padding: 40rpx 40rpx 60rpx 40rpx;
+  text-align: center;
+  color: white;
+  border-radius: 0 0 40rpx 40rpx;
+  box-shadow: 0 10rpx 30rpx rgba(0,0,0,0.2);
+}
+
+.success-icon {
+  width: 100rpx;
+  height: 100rpx;
+  margin-bottom: 24rpx;
+  filter: drop-shadow(0 4rpx 8rpx rgba(0,0,0,0.2));
+}
+
+.status-text {
+  font-size: 40rpx;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 8rpx;
+  text-shadow: 0 2rpx 4rpx rgba(0,0,0,0.3);
+}
+
+.amount-text {
+  font-size: 56rpx;
+  font-weight: 800;
+  margin-top: 12rpx;
+  text-shadow: 0 2rpx 4rpx rgba(0,0,0,0.3);
+}
+
+/* 订单内容 */
+.order-content {
+  margin-bottom: 40rpx;
+}
+
+/* 订单信息 */
+.order-info {
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 24rpx;
+  padding: 40rpx;
+  margin: 40rpx 32rpx;
+  box-shadow: 0 20rpx 40rpx rgba(0, 0, 0, 0.1);
+  backdrop-filter: blur(10rpx);
+  border: 1rpx solid rgba(255, 255, 255, 0.2);
+}
+
+.info-item {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 28rpx;
+  font-size: 32rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid rgba(0,0,0,0.1);
+}
+
+.label {
+  color: #666;
+  font-weight: 500;
+}
+
+.value {
+  color: #333;
+  font-weight: 600;
+}
+
+/* 状态样式 */
+.status-paid {
+  color: #07c160;
+  font-weight: bold;
+}
+
+.status-lottery {
+  color: #1989fa;
+  font-weight: bold;
+}
+
+.status-refunded {
+  color: #ff976a;
+  font-weight: bold;
+}
+
+/* 抽奖结果 */
+.lottery-result {
+  text-align: center;
+  padding: 40rpx 0;
+}
+
+.result-text {
+  display: block;
+  font-size: 48rpx;
+  font-weight: bold;
+  color: #e74c3c;
+  margin-bottom: 16rpx;
+}
+
+.result-desc {
+  display: block;
+  font-size: 32rpx;
+  color: #666;
+}
+
+/* 操作按钮区域 */
+.action-buttons {
+  padding: 0 32rpx 60rpx;
+  display: flex;
+  align-items: center;
+}
+
+/* 按钮间距 */
+.button-gap {
+  width: 60rpx;
+}
+
+.lottery-button {
+  background: linear-gradient(45deg, #4facfe, #00f2fe);
+  color: white;
+  border-radius: 16rpx;
+  padding: 24rpx 40rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4rpx 12rpx rgba(79,172,254,0.3);
+  width: 280rpx;
+}
+
+.refund-button {
+  background: linear-gradient(45deg, #fd746c, #ff9068);
+  color: white;
+  border-radius: 16rpx;
+  padding: 24rpx 40rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4rpx 12rpx rgba(253,116,108,0.3);
+  width: 280rpx;
+}
+
+/* 引导蒙版样式 */
+.guide-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.6) 100%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 9999;
+}
+
+.guide-content {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 80rpx 60rpx;
+  border-radius: 30rpx;
+  text-align: center;
+  box-shadow: 0 20rpx 60rpx rgba(0, 0, 0, 0.4);
+  max-width: 500rpx;
+  position: relative;
+  overflow: hidden;
+}
+
+.guide-content::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%);
+  pointer-events: none;
+}
+
+.guide-title {
+  font-size: 48rpx;
+  color: #ffffff;
+  font-weight: bold;
+  margin-bottom: 20rpx;
+  text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
+  position: relative;
+  z-index: 1;
+}
+
+.guide-subtitle {
+  font-size: 32rpx;
+  color: #f0f0f0;
+  margin-bottom: 40rpx;
+  font-weight: 500;
+  position: relative;
+  z-index: 1;
+}
+
+.guide-divider {
+  width: 120rpx;
+  height: 6rpx;
+  background: linear-gradient(90deg, #ff6b35 0%, #f7931e 100%);
+  margin: 0 auto 40rpx;
+  border-radius: 3rpx;
+  position: relative;
+  z-index: 1;
+}
+
+.guide-tip {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.8);
+  position: relative;
+  z-index: 1;
+}
+
+.guide-arrow-container {
+  position: absolute;
+  top: 100rpx;
+  right: 100rpx;
+  width: 120rpx;
+  height: 120rpx;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.guide-arrow {
+  width: 0;
+  height: 0;
+  border-left: 30rpx solid transparent;
+  border-bottom: 40rpx solid #ff6b35;
+  transform: rotate(45deg);
+  animation: arrowPulse 2s infinite;
+  filter: drop-shadow(0 4rpx 8rpx rgba(255, 107, 53, 0.4));
+}
+
+.guide-arrow::after {
+  content: '';
+  position: absolute;
+  top: 40rpx;
+  left: -15rpx;
+  width: 30rpx;
+  height: 8rpx;
+  background-color: #ff6b35;
+  transform: rotate(-45deg);
+}
+
+@keyframes arrowPulse {
+  0%, 100% {
+    transform: rotate(45deg) scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: rotate(45deg) scale(1.2);
+    opacity: 0.8;
+  }
+}
+
+/* 状态提示 */
+.status-tips {
+  text-align: center;
+  padding: 32rpx;
+  font-size: 30rpx;
+  color: rgba(255,255,255,0.9);
+  background: rgba(255,255,255,0.1);
+  border-radius: 20rpx;
+  margin: 32rpx;
+  backdrop-filter: blur(10rpx);
+  border: 1rpx solid rgba(255,255,255,0.2);
+}
+
+/* 按钮禁用状态 */
+button[disabled] {
+  opacity: 0.6;
+}
+
+/* 响应式设计 */
+@media (max-width: 480px) {
+  .order-container {
+    padding: 16rpx;
+  }
+  
+  .info-card {
+    padding: 24rpx;
+  }
+  
+  .btn {
+    height: 80rpx;
+    font-size: 28rpx;
+  }
+}

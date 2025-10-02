@@ -1,0 +1,824 @@
+// pages/index/index.ts - 抽奖页面
+const config = require('../../config/api.js');
+
+interface PayOrderData {
+  orderId: string;
+  timeStamp: string;
+  nonceStr: string;
+  package: string;
+  signType: string;
+  paySign: string;
+}
+
+interface PrizeItem {
+  id: number;
+  name: string;
+  price: number;
+  original_price?: string;
+  activity_price?: string;
+  image: string;
+  description: string;
+}
+
+Page({
+  data: {
+    userInfo: null,
+    isLoggedIn: false,
+    showLoginCard: true,
+    deviceId: '', // 新增，保存扫码或参数传入的device_id
+    lotteryAmount: 100, // 默认金额，单位分
+    showAmountSelector: false, // 是否显示金额选择器
+    availableAmounts: [] as number[], // 可选金额列表
+    selectedAmount: null as number | null, // 当前选中的金额
+    currentPrizes: [] as PrizeItem[], // 当前选中金额对应的奖品列表
+    // 新增：配置信息
+    configId: null as number | null, // 配置ID
+    configName: '', // 配置名称
+    totalSupplierPrizes: 0, // 供应商奖品总数
+    totalMerchantPrizes: 0, // 商家奖品总数
+    totalPrizes: 0, // 总奖品数
+    // 分享内容相关
+    shareContent: null as any // 分享内容数据
+  },
+
+  onLoad(options: any) {
+    console.log('首页加载', options)
+    
+    // 检查小程序版本更新（强制更新）
+    this.checkForUpdate();
+    
+    // 处理扫码进入的参数
+    this.handleScanParams(options);
+    
+    this.checkLoginStatus()
+  },
+
+  onShow() {
+    this.checkLoginStatus()
+  },
+
+  // 处理扫码参数
+  handleScanParams(options: any) {
+    console.log('首页处理扫码参数:', options);
+    // 获取 app 中的扫码参数
+    const app = getApp();
+    const scanParams = app.globalData.scanParams || {};
+    // 合并页面参数和 app 参数
+    const allParams = { ...scanParams, ...options };
+    console.log('首页合并后的参数:', allParams);
+    // 支持 device_id 或 device 参数
+    let deviceId = '';
+    if (allParams.device_id) {
+      deviceId = allParams.device_id;
+    } else if (allParams.device) {
+      deviceId = allParams.device;
+    }
+    // 临时验证：如果没有扫码参数，自动赋值一个临时设备码
+    if (!deviceId) {
+      deviceId = 'DEV_107E8AF6ABC78E5B';
+      console.log('未检测到扫码参数，使用临时设备码:', deviceId);
+    }
+    this.setData({ deviceId });
+    console.log('检测到设备ID:', deviceId);
+    
+    // 保存设备码到全局和本地存储
+    app.globalData.currentDeviceCode = deviceId;
+    wx.setStorageSync('currentDeviceCode', deviceId);
+    wx.setStorageSync('deviceCode', deviceId); // 兼容性
+    console.log('设备码已保存到存储:', deviceId);
+    
+    // 获取设备分享内容
+    this.getShareContent(deviceId);
+  },
+
+  // 检查登录状态
+  checkLoginStatus() {
+    const token = wx.getStorageSync('token');
+    const userInfo = wx.getStorageSync('userInfo');
+    
+    if (token && userInfo) {
+      this.setData({
+        isLoggedIn: true,
+        userInfo: userInfo,
+        showLoginCard: false
+      });
+    } else {
+      this.setData({
+        isLoggedIn: false,
+        userInfo: null,
+        showLoginCard: true
+      });
+    }
+  },
+
+  // 直接登录（在用户点击时调用）
+  doDirectLogin() {
+    // 直接获取用户信息，因为这是在用户点击事件中
+    wx.getUserProfile({
+      desc: '用于完善用户资料',
+      success: (userRes) => {
+        console.log('获取用户信息成功:', userRes);
+        
+        // 获取登录code
+        wx.login({
+          success: (loginRes) => {
+            if (loginRes.code) {
+              console.log('获取code成功:', loginRes.code);
+              // 调用登录接口
+              this.doLogin(loginRes.code, userRes.userInfo);
+            } else {
+              console.error('获取code失败:', loginRes);
+              wx.showToast({
+                title: '登录失败，请重试',
+                icon: 'none'
+              });
+            }
+          },
+          fail: (err) => {
+            console.error('微信登录失败:', err);
+            wx.showToast({
+              title: '登录失败，请重试',
+              icon: 'none'
+            });
+          }
+        });
+      },
+      fail: (err) => {
+        console.error('获取用户信息失败:', err);
+        wx.showToast({
+          title: '需要授权才能使用',
+          icon: 'none'
+        });
+      }
+    });
+  },
+
+  // 微信登录
+  wxLogin() {
+    // 先获取登录code
+    wx.login({
+      success: (res) => {
+        if (res.code) {
+          console.log('获取code成功:', res.code);
+          
+          // 获取用户信息
+          wx.getUserProfile({
+            desc: '用于完善用户资料',
+            success: (userRes) => {
+              console.log('获取用户信息成功:', userRes);
+              
+              // 调用登录接口
+              this.doLogin(res.code, userRes.userInfo);
+            },
+            fail: (err) => {
+              console.error('获取用户信息失败:', err);
+              wx.showToast({
+                title: '需要授权才能使用',
+                icon: 'none'
+              });
+            }
+          });
+        } else {
+          console.error('获取code失败:', res);
+        }
+      },
+      fail: (err) => {
+        console.error('微信登录失败:', err);
+      }
+    });
+  },
+
+  // 执行登录
+  doLogin(code: string, userInfo: any) {
+    wx.showLoading({ title: '登录中...' });
+    
+    // 调用已有的后端登录接口
+    const config = require('../../config/api.js');
+    
+    wx.request({
+      url: config.baseUrl + config.api.wechatLogin,
+      method: 'POST',
+      data: {
+        code: code,
+        userInfo: userInfo
+      },
+      success: (res: any) => {
+        wx.hideLoading();
+        
+        console.log('=== 首页登录API响应 ===');
+        console.log('状态码:', res.statusCode);
+        console.log('响应数据:', res.data);
+        console.log('========================');
+        
+        if (res.statusCode === 200 && res.data && res.data.code === 1) {
+          const loginData = res.data.data;
+          
+          console.log('登录成功，返回的数据:', loginData);
+          console.log('token:', loginData.token);
+          console.log('openid:', loginData.openid);
+          console.log('user_id:', loginData.user_id);
+          console.log('nickname:', loginData.nickname);
+          console.log('avatar:', loginData.avatar);
+          
+          // 保存完整的登录信息
+          wx.setStorageSync('token', loginData.token);
+          wx.setStorageSync('openid', loginData.openid);  // 使用后端返回的openid
+          
+          // 构造用户信息对象
+          const savedUserInfo = {
+            nickName: loginData.nickname || userInfo.nickName,
+            avatarUrl: loginData.avatar || userInfo.avatarUrl,
+            userId: loginData.user_id,
+            openid: loginData.openid
+          };
+          
+          wx.setStorageSync('userInfo', savedUserInfo);
+          
+          console.log('=== 保存到本地存储的信息 ===');
+          console.log('token:', wx.getStorageSync('token'));
+          console.log('openid:', wx.getStorageSync('openid'));
+          console.log('userInfo:', wx.getStorageSync('userInfo'));
+          console.log('==============================');
+          
+          this.setData({
+            isLoggedIn: true,
+            userInfo: savedUserInfo,
+            showLoginCard: false
+          });
+          
+          wx.showToast({
+            title: '登录成功',
+            icon: 'success',
+            success: () => {
+              // 登录成功后重新走抽奖流程（先检测设备和金额）
+              setTimeout(() => {
+                this.startLottery();
+              }, 1000);
+            }
+          });
+        } else {
+          console.error('登录失败，API返回:', res.data);
+          wx.showToast({
+            title: res.data.msg || res.data.message || '登录失败',
+            icon: 'none'
+          });
+        }
+      },
+      fail: (err) => {
+        wx.hideLoading();
+        console.error('登录请求失败:', err);
+        wx.showToast({
+          title: '网络错误，请重试',
+          icon: 'none'
+        });
+      }
+    });
+  },
+
+  // 启动抽奖 - 主要功能
+  startLottery() {
+    console.log('付款抽奖按钮被点击');
+    console.log('当前登录状态:', this.data.isLoggedIn);
+    console.log('用户信息:', this.data.userInfo);
+    // 检查登录状态
+    if (!this.data.isLoggedIn) {
+      // 没有登录，执行登录流程
+      console.log('用户未登录，开始登录流程');
+      this.doDirectLogin();
+      return;
+    }
+    // 已登录，先获取可选金额
+    this.getAvailableAmounts();
+  },
+
+  // 获取可选金额
+  getAvailableAmounts() {
+    if (!this.data.deviceId) {
+      wx.showToast({ title: '未检测到设备码', icon: 'none' });
+      return;
+    }
+    wx.showLoading({ title: '获取金额选项...' });
+    
+    const request = require('../../utils/request.js');
+    
+    request.request({
+      url: config.api.getDeviceConfig,
+      method: 'GET',
+      data: { device_id: this.data.deviceId },
+      needAuth: false
+    }).then((res: any) => {
+      wx.hideLoading();
+      if (res.code === 1) {
+        const amounts = res.data.lottery_amounts;
+        if (!amounts || amounts.length === 0) {
+          wx.showModal({
+            title: '获取失败',
+            content: '暂无可选金额，请联系管理员',
+            showCancel: false
+          });
+          return;
+        }
+        this.setData({ 
+          availableAmounts: amounts,
+          showAmountSelector: true 
+        });
+        // 默认获取第一个金额的奖品
+        if (amounts.length > 0) {
+          this.getPrizesForAmount(amounts[0]);
+        }
+      } else {
+        wx.showModal({
+          title: '获取失败',
+          content: res.msg || '获取金额选项失败，请重试',
+          showCancel: false
+        });
+      }
+    }).catch((error: any) => {
+      wx.hideLoading();
+      wx.showModal({
+        title: '网络错误',
+        content: '网络连接失败，请检查网络后重试',
+        showCancel: false
+      });
+      console.error('获取金额失败:', error);
+    });
+  },
+
+  // 获取指定金额的奖品信息
+  getPrizesForAmount(amount: number) {
+    if (!this.data.deviceId) {
+      console.error('设备ID为空，无法获取奖品信息');
+      return;
+    }
+    
+    console.log('获取金额奖品信息:', amount, '元');
+    wx.showLoading({ title: '加载奖品...' });
+    
+    wx.request({
+        url: config.apiUrl + config.api.getDevicePrizes,
+        method: 'GET',
+        data: {
+          device_id: this.data.deviceId,
+          lottery_amount: amount
+        },
+      success: (res: any) => {
+        wx.hideLoading();
+        if (res.statusCode === 200 && res.data && res.data.code === 1) {
+          const data = res.data.data;
+          
+          // 提取新的配置信息
+          const configInfo = {
+            configId: data.config_id || null,
+            configName: data.config_name || '',
+            totalSupplierPrizes: data.total_supplier_prizes || 0,
+            totalMerchantPrizes: data.total_merchant_prizes || 0,
+            totalPrizes: data.total_prizes || 0
+          };
+          
+          // 合并供应商奖品和商家奖品
+          const allPrizes = [
+            ...(data.supplier_prizes || []),
+            ...(data.merchant_prizes || [])
+          ];
+          
+          console.log('获取到配置信息:', configInfo);
+          console.log('获取到奖品数据:', allPrizes);
+          console.log('供应商奖品数量:', data.supplier_prizes && data.supplier_prizes.length ? data.supplier_prizes.length : 0);
+          console.log('商家奖品数量:', data.merchant_prizes && data.merchant_prizes.length ? data.merchant_prizes.length : 0);
+          
+          this.setData({ 
+            currentPrizes: allPrizes,
+            selectedAmount: amount,
+            configId: configInfo.configId,
+            configName: configInfo.configName,
+            totalSupplierPrizes: configInfo.totalSupplierPrizes,
+            totalMerchantPrizes: configInfo.totalMerchantPrizes,
+            totalPrizes: configInfo.totalPrizes
+          });
+          
+          // 显示配置信息
+          wx.showToast({
+            title: `加载完成: ${configInfo.configName}`,
+            icon: 'success',
+            duration: 2000
+          });
+          
+        } else {
+          console.error('获取奖品失败:', res.data);
+          wx.showModal({
+            title: '获取失败',
+            content: (res.data && res.data.msg) || '获取奖品信息失败，请重试',
+            showCancel: false
+          });
+        }
+      },
+      fail: (err) => {
+        wx.hideLoading();
+        console.error('获取奖品请求失败:', err);
+        wx.showModal({
+          title: '网络错误',
+          content: '网络连接失败，请检查网络后重试',
+          showCancel: false
+        });
+      }
+    });
+  },
+
+  // 金额按钮点击事件（新增：获取奖品信息）
+  onAmountTap(e: any) {
+    const amount = e.currentTarget.dataset.amount;
+    console.log('点击金额按钮:', amount, '元');
+    // 只获取该金额对应的奖品信息，不关闭弹出层
+    this.getPrizesForAmount(amount);
+  },
+  // 选择金额并确认支付
+  selectAmount(e: any) {
+    const amount = e.currentTarget.dataset.amount;
+    console.log('用户确认选择金额:', amount, '元');
+    
+    // 将元转为分，传给后端
+    const amountInCents = Math.round(amount * 100);
+    this.setData({ 
+      lotteryAmount: amountInCents,  // 保存分
+      showAmountSelector: false 
+    });
+    console.log('设置支付金额:', amountInCents, '分 (', amount, '元)');
+    // 开始支付流程
+    this.requestPayment();
+  },
+
+  // 取消选择金额
+  cancelAmountSelection() {
+    this.setData({ 
+      showAmountSelector: false,
+      selectedAmount: null,
+      currentPrizes: []
+    });
+  },
+
+  // 发起微信支付
+  requestPayment() {
+    wx.showLoading({ title: '正在下单...' });
+    // 1. 先创建订单（调用后端接口），用最新的lotteryAmount
+    this.createOrder()
+      .then((orderData) => {
+        wx.hideLoading();
+        console.log('订单创建成功:', orderData);
+        // 2. 发起微信支付
+        console.log('=== 支付参数详情 ===');
+        console.log('timeStamp:', orderData.timeStamp);
+        console.log('nonceStr:', orderData.nonceStr);
+        console.log('package:', orderData.package);
+        console.log('signType:', orderData.signType);
+        console.log('paySign:', orderData.paySign);
+        console.log('==================');
+        // 检查运行环境
+        const accountInfo = wx.getAccountInfoSync();
+        console.log('小程序环境信息:', accountInfo);
+        wx.requestPayment({
+          timeStamp: orderData.timeStamp,
+          nonceStr: orderData.nonceStr,
+          package: orderData.package,
+          signType: orderData.signType as 'MD5' | 'HMAC-SHA256' | 'RSA',
+          paySign: orderData.paySign,
+          // 移除 total_fee 参数，微信支付不需要此参数
+          success: (res) => {
+            console.log('支付成功:', res);
+            wx.showToast({
+              title: '支付成功，进入抽奖！',
+              icon: 'success',
+              duration: 2000,
+              success: () => {
+                // 支付成功后跳转到游戏启动器（抽奖页面）
+                setTimeout(() => {
+                  wx.navigateTo({
+                    url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${this.data.configId || ''}`
+                  });
+                }, 1500);
+              }
+            });
+          },
+          fail: (err) => {
+            console.error('支付失败:', err);
+            
+            let errorMsg = '支付失败';
+            if (err.errMsg) {
+              if (err.errMsg.includes('cancel')) {
+                errorMsg = '支付已取消';
+              } else if (err.errMsg.includes('fail')) {
+                errorMsg = '支付失败，请重试';
+              }
+            }
+            
+            wx.showModal({
+              title: '支付失败',
+              content: errorMsg,
+              showCancel: false
+            });
+          }
+        });
+      })
+      .catch((error) => {
+        wx.hideLoading();
+        console.error('创建订单失败:', error);
+        
+        let errorMsg = '创建订单失败';
+        if (error.message) {
+          errorMsg = error.message;
+        } else if (error.errMsg) {
+          if (error.errMsg.includes('timeout')) {
+            errorMsg = '网络超时，请重试';
+          } else if (error.errMsg.includes('fail')) {
+            errorMsg = '网络连接失败，请检查网络';
+          }
+        }
+        
+        wx.showModal({
+          title: '订单创建失败',
+          content: errorMsg,
+          showCancel: false
+        });
+      });
+  },
+
+  // 创建订单
+  createOrder(): Promise<PayOrderData> {
+    return new Promise((resolve, reject) => {
+      const token = wx.getStorageSync('token');
+      const config = require('../../config/api.js');
+      let amount = this.data.lotteryAmount || 100; // 单位分
+      amount = Number(amount);
+      
+      // 获取设备码
+      const app = getApp();
+      const deviceCode = app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
+      
+      console.log('准备发起支付请求，金额:', amount, '分 (', (amount/100).toFixed(2), '元)');
+      console.log('设备码:', deviceCode);
+      console.log('请求URL:', config.baseUrl + config.api.createPayOrder);
+      
+      // 调用已有的后端接口创建订单
+      wx.request({
+        url: config.baseUrl + config.api.createPayOrder,
+        method: 'POST',
+        header: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        data: {
+          amount: amount, // 单位分
+          body: '抽奖支付', // 商品描述
+          user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
+          device_id: deviceCode, // 添加设备码
+          config_id: this.data.configId // 添加分润配置ID
+        },
+        success: (res: any) => {
+          console.log('后端返回数据:', res.data);
+          if (res.data && res.data.code === 1) {
+            // 从 res.data.msg 中获取支付参数（根据实际返回结构）
+            const paymentData = res.data.msg || res.data.data;
+            console.log('解析的支付数据:', paymentData);
+            resolve({
+              orderId: paymentData.orderId,
+              timeStamp: paymentData.timeStamp,
+              nonceStr: paymentData.nonceStr,
+              package: paymentData.package,
+              signType: paymentData.signType,
+              paySign: paymentData.paySign
+            });
+          } else {
+            console.error('支付订单创建失败:', res.data);
+            reject(new Error((res.data && res.data.msg) || '创建订单失败'));
+          }
+        },
+        fail: (err) => {
+          console.error('请求失败:', err);
+          reject(new Error('网络请求失败'));
+        }
+      });
+    });
+  },
+
+  // 获取设备分享内容
+  getShareContent(deviceId: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (!deviceId) {
+        console.log('设备码为空，无法获取分享内容');
+        reject(new Error('设备码为空'));
+        return;
+      }
+
+      console.log('获取分享内容，设备码:', deviceId);
+      
+      wx.request({
+        url: config.baseUrl + config.api.getShareContent,
+        method: 'GET',
+        data: {
+          device_id: deviceId
+        },
+        success: (res: any) => {
+          console.log('分享内容API响应:', res);
+          
+          if (res.statusCode === 200 && res.data && res.data.code === 1) {
+            const shareData = res.data.data;
+            
+            // 处理图片/视频URL
+            let shareMediaUrl = '';
+            if (shareData.share_media_url && !shareData.share_media_url.startsWith('http')) {
+              shareMediaUrl = `https://yiqilishi.com.cn${shareData.share_media_url}`;
+            } else {
+              shareMediaUrl = shareData.share_media_url || '';
+            }
+            
+            const shareContent = {
+              ...shareData,
+              share_media_url: shareMediaUrl // 更新为完整URL
+            };
+            
+            this.setData({
+              shareContent: shareContent
+            });
+            
+            console.log('首页分享内容已获取:', shareContent);
+            resolve();
+          } else {
+            console.error('获取分享内容失败:', res.data);
+            reject(new Error('获取分享内容失败'));
+          }
+        },
+        fail: (err: any) => {
+          console.error('获取分享内容请求失败:', err);
+          reject(err);
+        }
+      });
+    });
+  },
+
+  // 分享功能
+  onShareAppMessage() {
+    let title = '异企趣玩 - 抽奖啦！';
+    let desc = '快来一起抽奖，好运等着你！';
+    let imageUrl = '';
+    let path = '/pages/index/index';
+    
+    // 优先使用API返回的分享内容
+    if (this.data.shareContent && this.data.shareContent.has_share_content) {
+      title = this.data.shareContent.share_title || this.data.shareContent.share_text || title;
+      desc = this.data.shareContent.share_text || desc;
+      
+      console.log('🎬 检测到媒体类型:', this.data.shareContent.media_type);
+      console.log('🔗 媒体URL:', this.data.shareContent.share_media_url);
+      
+      // 如果是视频，微信分享不支持，需要特殊处理
+      if (this.data.shareContent.media_type === 'video') {
+        console.log('⚠️  检测到视频文件，微信分享不支持视频，将使用默认图片');
+        // 微信分享不支持视频，使用默认的分享图片或者空
+        imageUrl = ''; // 可以设置一个默认的分享图片
+        
+        // 可以在标题或描述中提示这是视频内容
+        if (!title.includes('视频')) {
+          title = `🎬 ${title}`;
+        }
+      } else {
+        // 图片类型正常使用
+        imageUrl = this.data.shareContent.share_media_url || '';
+        console.log('📷 使用图片分享:', imageUrl);
+      }
+      
+      // 如果有设备ID，传递给分享页面
+      if (this.data.deviceId) {
+        path = `/pages/index/index?device_id=${this.data.deviceId}`;
+      }
+    }
+    
+    console.log('📤 最终分享参数:');
+    console.log('   标题:', title);
+    console.log('   描述:', desc); 
+    console.log('   图片:', imageUrl);
+    console.log('   路径:', path);
+    
+    return {
+      title: title,
+      desc: desc,
+      path: path,
+      imageUrl: imageUrl
+    };
+  },
+
+  // 分享到朋友圈
+  onShareTimeline() {
+    let title = '异企趣玩 - 抽奖活动火热进行中！';
+    let imageUrl = '';
+    let query = '';
+    
+    // 优先使用API返回的分享内容
+    if (this.data.shareContent && this.data.shareContent.has_share_content) {
+      // 朋友圈分享优先使用分享内容（share_text），而不是标题
+      const shareTitle = this.data.shareContent.share_title || '';
+      const shareText = this.data.shareContent.share_text || '';
+      
+      // 优先级：分享内容 > 分享标题 > 默认标题
+      if (shareText) {
+        title = shareText;
+      } else if (shareTitle) {
+        title = shareTitle;
+      }
+      
+      console.log('🎬 朋友圈分享 - 媒体类型:', this.data.shareContent.media_type);
+      
+      // 如果是视频，朋友圈分享也不支持
+      if (this.data.shareContent.media_type === 'video') {
+        console.log('⚠️  朋友圈分享不支持视频，将使用默认图片');
+        imageUrl = ''; // 朋友圈不支持视频，使用默认图片
+        
+        // 在标题中标注这是视频内容
+        if (!title.includes('视频')) {
+          title = `🎬 ${title}`;
+        }
+      } else {
+        // 图片类型正常使用
+        imageUrl = this.data.shareContent.share_media_url || '';
+        console.log('📷 朋友圈使用图片:', imageUrl);
+      }
+      
+      // 如果有设备ID，传递给分享页面
+      if (this.data.deviceId) {
+        query = `device_id=${this.data.deviceId}`;
+      }
+    }
+    
+    console.log('📤 朋友圈最终分享参数:');
+    console.log('   标题:', title);
+    console.log('   图片:', imageUrl);
+    console.log('   查询参数:', query);
+    
+    return {
+      title: title,
+      imageUrl: imageUrl,
+      query: query,
+      path: `/pages/timeline-share/timeline-share?device_id=${this.data.deviceId || ''}` // 跳转到朋友圈单页面
+    };
+  },
+
+  // 检查小程序版本更新（强制更新）
+  checkForUpdate() {
+    console.log('🔄 开始检查小程序版本更新...');
+    
+    // 检查是否支持 UpdateManager
+    if (!wx.canIUse('getUpdateManager')) {
+      console.log('⚠️ 当前微信版本过低，不支持版本更新检查');
+      return;
+    }
+
+    const updateManager = wx.getUpdateManager();
+
+    // 监听检查更新结果
+    updateManager.onCheckForUpdate((res) => {
+      console.log('📋 检查更新结果:', res);
+      if (res.hasUpdate) {
+        console.log('🆕 发现新版本，准备下载...');
+      } else {
+        console.log('✅ 当前已是最新版本');
+      }
+    });
+
+    // 监听新版本下载完成
+    updateManager.onUpdateReady(() => {
+      console.log('⬇️ 新版本下载完成');
+      
+      // 强制更新：不给用户选择，直接提示并更新
+      wx.showModal({
+        title: '版本更新',
+        content: '新版本已下载完成，需要重启应用以使用新功能',
+        showCancel: false, // 不显示取消按钮，强制更新
+        confirmText: '立即更新',
+        success: (modalRes) => {
+          if (modalRes.confirm) {
+            console.log('🔄 用户确认更新，正在重启应用...');
+            // 应用新版本并重启
+            updateManager.applyUpdate();
+          }
+        }
+      });
+    });
+
+    // 监听新版本下载失败
+    updateManager.onUpdateFailed(() => {
+      console.error('❌ 新版本下载失败');
+      
+      wx.showModal({
+        title: '更新失败',
+        content: '新版本下载失败，请检查网络连接后重试。点击确定将尝试重新下载。',
+        showCancel: false,
+        confirmText: '重新尝试',
+        success: (modalRes) => {
+          if (modalRes.confirm) {
+            // 重新检查更新
+            console.log('🔄 重新检查更新...');
+            this.checkForUpdate();
+          }
+        }
+      });
+    });
+  }
+});
