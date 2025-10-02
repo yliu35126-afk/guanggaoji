@@ -4,17 +4,16 @@ const socketIo = require('socket.io');
 const cors = require('cors');
 const axios = require('axios');
 const mysql = require('mysql2/promise');
-const BusinessMonitorService = require('./businessMonitorService');
 
 const app = express();
 const server = http.createServer(app);
 
 // MySQL数据库配置
 const dbConfig = {
-    host: '127.0.0.1',
-    user: 'root',
-    password: '123456',
-    database: 'tv923',
+    host: 'localhost',
+    user: '10_1test',
+    password: '6yswCY4CaHsjGZzn',
+    database: '10_1test',
     charset: 'utf8mb4',
     timezone: '+08:00'
 };
@@ -24,13 +23,13 @@ const pool = mysql.createPool(dbConfig);
 
 // 配置CORS
 app.use(cors({
-    origin: ['https://tvgame.jiandunyun.com', 'https://tvdemo.jiandunyun.com', 'http://localhost:3000', 'http://localhost:8080'],
+    origin: ['https://yiqilishi.com.cn', 'https://yiqilishi.com.cn', 'http://localhost:3000'],
     credentials: true
 }));
 
 const io = socketIo(server, {
     cors: {
-        origin: ['https://tvgame.jiandunyun.com', 'https://tvdemo.jiandunyun.com', 'http://localhost:3000', 'http://localhost:8080'],
+        origin: ['https://yiqilishi.com.cn', 'https://yiqilishi.com.cn', 'http://localhost:3000'],
         methods: ['GET', 'POST'],
         credentials: true
     }
@@ -45,8 +44,8 @@ const deviceRooms = new Map(); // 设备房间管理
 
 // 配置
 const config = {
-    port: 2346,
-    apiBaseUrl: 'http://localhost:8080/api'
+    port: 3001,
+    apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api'
 };
 
 // 数据库操作函数
@@ -85,21 +84,23 @@ async function saveOrderToDB(orderData) {
 
 // 更新订单奖品信息
 async function updateOrderPrize(orderId, prizeInfo) {
+    const connection = await pool.getConnection();
     try {
-        // 使用统一的订单状态服务更新状态
-        const statusService = require('./orderStatusService');
-        const result = await statusService.handleLotteryComplete(orderId, prizeInfo.id || 0, prizeInfo);
+        const currentTime = Math.floor(Date.now() / 1000);
         
-        if (result.success) {
-            console.log(`🎁 订单 ${orderId} 中奖状态更新成功`);
-            return { success: true };
-        } else {
-            console.error(`❌ 订单 ${orderId} 中奖状态更新失败: ${result.message}`);
-            return { success: false, error: result.message };
-        }
+        await connection.execute(
+            `UPDATE fa_order SET prize_id = ?, prize_name = ?, order_status = ?, updatetime = ? WHERE id = ?`,
+            [prizeInfo.id || 0, prizeInfo.name || '未知奖品', 2, currentTime, orderId]
+        );
+        
+        console.log(`🎁 订单奖品信息更新成功: 订单ID=${orderId}, 奖品=${prizeInfo.name}, 状态已更新为已完成(2)`);
+        return { success: true };
+        
     } catch (error) {
-        console.error('❌ 更新订单中奖信息失败:', error);
+        console.error('❌ 更新订单奖品失败:', error);
         return { success: false, error: error.message };
+    } finally {
+        connection.release();
     }
 }
 
@@ -339,21 +340,6 @@ async function createProfitRecords(orderId, deviceId, lotteryUserId, orderAmount
     try {
         // 开启事务
         await connection.beginTransaction();
-
-        // 调试模式设备直接跳过分润
-        try {
-            const [deviceRows] = await connection.execute(
-                'SELECT is_debug FROM fa_device WHERE device_id = ?',
-                [deviceId]
-            );
-            if (deviceRows.length > 0 && parseInt(deviceRows[0].is_debug) === 1) {
-                console.warn(`🛠️ 调试模式设备${deviceId}，跳过分润处理`);
-                await connection.commit();
-                return [];
-            }
-        } catch (e) {
-            console.warn('检查设备调试状态失败，继续处理分润:', e.message);
-        }
         
         let configResult = null;
         
@@ -381,155 +367,7 @@ async function createProfitRecords(orderId, deviceId, lotteryUserId, orderAmount
         // 获取设备绑定的角色用户（传入分润配置）
         const roleUsers = await getDeviceRoleUsers(deviceId, profit_config);
         const currentTime = Math.floor(Date.now() / 1000);
-        
-        if (Object.keys(roleUsers).length === 0) {
-            console.warn(`⚠️ 设备${deviceId}未绑定任何角色用户，跳过分润处理`);
-            await connection.commit();
-            return [];
-        }
-        
         const profitRecords = [];
-        
-        // 实时分润计算 - 优化版本
-        for (const [roleKey, roleInfo] of Object.entries(profit_config)) {
-            if (!roleUsers[roleKey] || roleUsers[roleKey].length === 0) {
-                console.warn(`⚠️ 角色${roleKey}(${roleInfo.role_name})未绑定用户，跳过分润`);
-                continue;
-            }
-            
-            const users = roleUsers[roleKey];
-            const profitAmount = roleInfo.amount;
-            
-            // 优化分润分配算法
-            const userCount = users.length;
-            let remainingAmount = profitAmount;
-            
-            for (let i = 0; i < userCount; i++) {
-                const user = users[i];
-                let perUserAmount;
-                
-                if (i === userCount - 1) {
-                    // 最后一个用户分配剩余金额，避免精度丢失
-                    perUserAmount = remainingAmount;
-                } else {
-                    // 其他用户按比例分配
-                    perUserAmount = Math.floor((profitAmount / userCount) * 100) / 100;
-                    remainingAmount -= perUserAmount;
-                }
-                
-                // 验证分润金额
-                if (perUserAmount <= 0) {
-                    console.warn(`⚠️ 用户${user.username}分润金额为0，跳过`);
-                    continue;
-                }
-                
-                try {
-                    // 插入分润记录 - 添加更多字段
-                    const [result] = await connection.execute(
-                        `INSERT INTO fa_profit_record 
-                        (order_id, device_id, lottery_user_id, profit_user_id, profit_role, profit_amount, 
-                         config_id, config_name, status, prize_info, createtime, updatetime) 
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                        [
-                            orderId, 
-                            deviceId, 
-                            lotteryUserId, 
-                            user.id, 
-                            roleKey, 
-                            perUserAmount,
-                            config_id,
-                            config_name,
-                            'pending', // 默认待审核状态
-                            prizeInfo ? JSON.stringify(prizeInfo) : null,
-                            currentTime,
-                            currentTime
-                        ]
-                    );
-                    
-                    const recordId = result.insertId;
-                    
-                    profitRecords.push({
-                        record_id: recordId,
-                        user_id: user.id,
-                        username: user.username,
-                        nickname: user.nickname,
-                        role: roleKey,
-                        role_name: roleInfo.role_name,
-                        amount: perUserAmount,
-                        status: 'pending'
-                    });
-                    
-                    console.log(`✅ 创建分润记录: 用户${user.username}(${user.nickname}) 角色${roleInfo.role_name} 金额${perUserAmount}元`);
-                    
-                } catch (insertError) {
-                    console.error(`❌ 插入分润记录失败:`, insertError);
-                    throw insertError;
-                }
-            }
-        }
-        
-        await connection.commit();
-        
-        console.log(`✅ 订单${orderId}分润处理完成，共创建${profitRecords.length}条分润记录`);
-        
-        // 发送分润通知
-        if (profitRecords.length > 0) {
-            await sendProfitNotification(orderId, deviceId, profitRecords);
-        }
-        
-        return profitRecords;
-        
-    } catch (error) {
-        await connection.rollback();
-        console.error(`❌ 创建分润记录失败:`, error);
-        throw error;
-    } finally {
-        connection.release();
-    }
-}
-
-// 发送分润通知
-async function sendProfitNotification(orderId, deviceId, profitRecords) {
-    const connection = await pool.getConnection();
-    try {
-        // 开启事务
-        await connection.beginTransaction();
-        
-        let configResult = null;
-        
-        // 根据传入的configId或orderAmount获取分润配置
-        if (configId) {
-            // 优先使用config_id方式（新方式）
-            configResult = await getProfitConfigById(deviceId, configId);
-            if (!configResult) {
-                console.warn(`⚠️ 设备${deviceId}分润配置ID=${configId}无效，跳过分润处理`);
-                await connection.commit();
-                return [];
-            }
-        } else {
-            // 兼容原来的金额方式
-            configResult = await getProfitConfigByDeviceAndAmount(deviceId, orderAmount);
-            if (!configResult) {
-                console.warn(`⚠️ 设备${deviceId}金额${orderAmount}无对应分润配置，跳过分润处理`);
-                await connection.commit();
-                return [];
-            }
-        }
-
-        const { config_id, config_name, profit_config } = configResult;
-        
-        // 获取设备绑定的角色用户（传入分润配置）
-        const roleUsers = await getDeviceRoleUsers(deviceId, profit_config);
-        const currentTime = Math.floor(Date.now() / 1000);
-        
-        if (Object.keys(roleUsers).length === 0) {
-            console.warn(`⚠️ 设备${deviceId}未绑定任何角色用户，跳过分润处理`);
-            await connection.commit();
-            return [];
-        }
-        
-        const profitRecords = [];
-        let totalDistributed = 0;
         
         console.log(`💰 开始处理分润: 配置ID=${config_id}, 配置名称=${config_name}, 订单金额=${orderAmount}${configId ? ', 使用config_id=' + configId : ''}`);
         if (prizeInfo) {
@@ -563,7 +401,6 @@ async function sendProfitNotification(orderId, deviceId, profitRecords) {
                 
                 // 统一使用decimal格式
                 const profitAmount = parseFloat(config.amount).toFixed(2);
-                totalDistributed += parseFloat(profitAmount);
                 
                 // 百分比只是用来显示的，设为0即可
                 const percentage = "0.00";
@@ -604,7 +441,6 @@ async function sendProfitNotification(orderId, deviceId, profitRecords) {
             if (profitUserId && profitUserId > 0) {
                 // 统一使用decimal格式
                 const profitAmount = parseFloat(config.amount).toFixed(2);
-                totalDistributed += parseFloat(profitAmount);
                 
                 // 百分比只是用来显示的，设为0即可
                 const percentage = "0.00";
@@ -642,6 +478,7 @@ async function sendProfitNotification(orderId, deviceId, profitRecords) {
         }
         
         // 计算平台留存并分给admin账户
+        const totalDistributed = profitRecords.reduce((sum, record) => sum + parseFloat(record.amount), 0);
         const platformProfit = (orderAmount - totalDistributed).toFixed(2);
         
         if (parseFloat(platformProfit) > 0) {
@@ -990,14 +827,6 @@ io.on('connection', (socket) => {
         if (targetOrderId && orderAmount) {
             console.log(`💰 开始处理抽奖结果分润: 订单ID=${targetOrderId}, 金额=${orderAmount}元${configId ? ', config_id=' + configId : ''}`);
             profitRecords = await createProfitRecords(targetOrderId, device.device_id, user_id, orderAmount, prize_info, configId);
-            
-            // 业务监控：检查抽奖超时
-            try {
-                const monitorService = new BusinessMonitorService();
-                await monitorService.checkLotteryTimeout();
-            } catch (error) {
-                console.error('抽奖超时监控异常:', error);
-            }
         }
 
         // 如果中奖且找到了订单ID，更新订单奖品信息
@@ -1224,20 +1053,11 @@ setInterval(() => {
 
     devices.forEach((device, socketId) => {
         if (now - device.last_heartbeat > timeout) {
-            console.log(`⚠️ 设备心跳超时，断开连接: ${device.device_id}`);
-            devices.delete(socketId);
-            deviceRooms.delete(device.device_id);
+            console.log(`设备心跳超时，断开连接: ${device.device_id}`);
+            const socket = io.sockets.sockets.get(socketId);
+            if (socket) {
+                socket.disconnect();
+            }
         }
     });
 }, 60000); // 每分钟检查一次
-
-// 定期执行业务监控检查
-setInterval(async () => {
-    try {
-        const monitorService = new BusinessMonitorService();
-        await monitorService.runFullCheck();
-        console.log('✅ 业务监控检查完成');
-    } catch (error) {
-        console.error('❌ 业务监控检查异常:', error);
-    }
-}, 5 * 60 * 1000); // 每5分钟执行一次全面检查

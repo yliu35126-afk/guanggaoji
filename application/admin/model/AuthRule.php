@@ -39,14 +39,6 @@ class AuthRule extends Model
         return __($value);
     }
 
-    public function setTitleAttr($value, $data)
-    {
-        // 统一截断到50字符，避免写入时超出varchar(50)
-        $title = isset($value) ? $value : ($data['title'] ?? '');
-        $title = __($title);
-        return mb_substr($title, 0, 50);
-    }
-
     public function getMenutypeList()
     {
         return ['addtabs' => __('Addtabs'), 'dialog' => __('Dialog'), 'ajax' => __('Ajax'), 'blank' => __('Blank')];
@@ -55,10 +47,7 @@ class AuthRule extends Model
     public function setPyAttr($value, $data)
     {
         if (isset($data['title']) && $data['title']) {
-            // 防止数据库py字段长度溢出，截断到安全长度（50）
-            $abbr = self::$pinyin->abbr(__($data['title']));
-            // 数据库py字段为varchar(30)，截断以避免溢出
-            return mb_substr($abbr, 0, 30);
+            return self::$pinyin->abbr(__($data['title']));
         }
         return '';
     }
@@ -66,9 +55,7 @@ class AuthRule extends Model
     public function setPinyinAttr($value, $data)
     {
         if (isset($data['title']) && $data['title']) {
-            $pinyin = self::$pinyin->permalink(__($data['title']), '');
-            // 数据库pinyin字段为varchar(100)，截断以避免溢出
-            return mb_substr($pinyin, 0, 100);
+            return self::$pinyin->permalink(__($data['title']), '');
         }
         return '';
     }

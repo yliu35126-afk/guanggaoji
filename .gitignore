@@ -1,49 +1,67 @@
-# ThinkPHP 框架文件
-/runtime/
-/vendor/
-/composer.lock
+# 后端系统 .gitignore
 
-# 配置文件
-/.env
-/application/database.php
+# 依赖文件
+vendor/
+node_modules/
+composer.lock
+package-lock.json
 
-# 日志文件
+# 运行时文件
+runtime/
+logs/
 *.log
 
 # 缓存文件
-/application/runtime/
-/public/uploads/temp/
+.cache/
+temp/
+tmp/
 
-# IDE 文件
+# 配置文件（敏感信息）
+.env
+config/database.php
+application/database.php
+
+# 上传文件
+public/uploads/*
+!public/uploads/.gitkeep
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE文件
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# OS 生成的文件
-.DS_Store
-Thumbs.db
+# 压缩包文件
+*.zip
+*.tar.gz
+*.rar
+
+# 测试文件
+test/
+tests/
+*.test.php
+
+# 数据库备份
+*.sql
+database/data/*.sql
+
+# 证书文件
+cert/*.pem
+cert/*.p12
+
+# macOS文件
+__MACOSX/
+._*
 
 # 临时文件
 *.tmp
 *.temp
-*~
 *.bak
-*.orig
 
-# 上传文件（保留目录结构）
-/public/uploads/*
-!/public/uploads/.gitkeep
-
-# 证书文件（如果有敏感信息）
-# /cert/*.pem
-# /cert/*.p12
-
-# 压缩包
-*.zip
-*.rar
-*.7z
-
-# WebSocket 日志
-/websocket/*.log
-/websocket/node_modules/
+# WebSocket相关
+websocket/node_modules/
+websocket/*.log

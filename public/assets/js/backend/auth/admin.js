@@ -36,12 +36,6 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'groups_text', title: __('Group'), operate:false, formatter: Table.api.formatter.label},
                         {field: 'email', title: __('Email')},
                         {field: 'mobile', title: __('Mobile')},
-                        {field: 'openid', title: '绑定状态', operate:false, formatter: function(value, row){
-                            var bound = !!value;
-                            var label = bound ? '<span class="label label-success">已绑定</span>' : '<span class="label label-default">未绑定</span>';
-                            var short = bound ? (' <small style="margin-left:6px;color:#666">' + (value || '').substr(0,8) + '…</small>') : '';
-                            return label + short;
-                        }},
                         {field: 'status', title: __("Status"), searchList: {"normal":__('Normal'),"hidden":__('Hidden')}, formatter: Table.api.formatter.status},
                         {field: 'logintime', title: __('Login time'), formatter: Table.api.formatter.datetime, operate: 'RANGE', addclass: 'datetimerange', sortable: true},
                         {field: 'operate', title: __('Operate'), table: table, events: $.extend({}, Table.api.events.operate, {
@@ -54,9 +48,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                             }
                         }), formatter: function (value, row, index) {
                                 if(row.id == Config.admin.id){
-                                    // 当前管理员行：提供快捷绑定入口
-                                    var bindBtn = '<a href="/bind_wechat.html" target="_blank" class="btn btn-xs btn-info" title="绑定微信"><i class="fa fa-wechat"></i> 绑定微信</a>';
-                                    return bindBtn;
+                                    return '';
                                 }
                                 var that = this;
                                 var table = $(that).closest('.bootstrap-table').find('table');

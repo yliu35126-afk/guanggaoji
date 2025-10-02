@@ -11,7 +11,7 @@
                         <a href="javascript:;" class="btn btn-success btn-edit btn-disabled disabled {:$auth->check('order/edit')?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
                         <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$auth->check('order/del')?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
                         <a href="javascript:;" class="btn btn-info btn-generate-code btn-disabled disabled {:$auth->check('order/generateCode')?'':'hide'}" title="生成核销码" ><i class="fa fa-qrcode"></i> 生成核销码</a>
-                        <a href="gWRGDVqZTd.php?controller=order&action=verification" class="btn btn-warning {:$auth->check('order/verification')?'':'hide'}" title="核销管理" ><i class="fa fa-check-circle"></i> 核销管理</a>
+                        <a href="{:url('order/verification')}" class="btn btn-warning {:$auth->check('order/verification')?'':'hide'}" title="核销管理" ><i class="fa fa-check-circle"></i> 核销管理</a>
 
                         
 

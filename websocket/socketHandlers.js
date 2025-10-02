@@ -2,7 +2,6 @@ const { devices, users, deviceRooms, setDeviceBusy, releaseDevice, isDeviceBusy,
 const { findAvailableOrder, updateOrderStatus } = require('./orderService');
 const { getProfitConfigById } = require('./profitService');
 const { updateOrderPrize, updateDeviceOnlineStatus, verifyDevice } = require('./database');
-const deviceRegionService = require('./deviceRegionService');
 
 // Socket事件处理模块
 
@@ -47,35 +46,12 @@ function handleSocketEvents(io, socket) {
         // 更新数据库中的设备在线状态
         await updateDeviceOnlineStatus(device_id, true, new Date());
         
-        // 确认注册成功（先回应客户端，再异步做地区绑定）
+        // 确认注册成功
         socket.emit('device_registered', {
             success: true,
             device_id,
             message: '设备注册成功',
             room: roomName
-        });
-        
-        // 异步自动地区绑定（不影响注册流程）
-        setImmediate(async () => {
-            try {
-                const ip = deviceRegionService.getClientIp(socket);
-                let region = null;
-                if (ip) {
-                    region = await deviceRegionService.resolveFromIp(ip);
-                }
-                if (region) {
-                    const bindRes = await deviceRegionService.bindToDevice(device_id, region);
-                    if (bindRes && bindRes.success) {
-                        console.log(`🌏 设备 ${device_id} 地区绑定完成: ${region.province_name || ''}${region.city_name ? '-' + region.city_name : ''}${region.district_name ? '-' + region.district_name : ''}`);
-                    } else {
-                        console.log(`🌏 设备 ${device_id} 地区绑定跳过/失败`);
-                    }
-                } else {
-                    console.log(`🌏 设备 ${device_id} 未解析到有效地区，跳过绑定`);
-                }
-            } catch (e) {
-                console.warn('自动地区绑定异常（已忽略，不影响注册）:', e.message);
-            }
         });
         
         console.log(`✅ 设备 ${device_id} 注册成功，房间: ${roomName}`);
@@ -345,8 +321,9 @@ function handleSocketEvents(io, socket) {
             console.log(`🔓 设备${device.device_id}已释放，可接受新的抽奖请求`);
 
             // 发送结果给指定用户
-            if (user_id) {
-                io.to(user_id).emit('lottery_result', {
+            if (userSocketId) {
+                // 直接向用户的socket发送消息
+                io.to(userSocketId).emit('lottery_result', {
                     success: true,
                     result,
                     prize_info,
@@ -355,6 +332,9 @@ function handleSocketEvents(io, socket) {
                     order_id: data.order_id,
                     timestamp: new Date().toISOString()
                 });
+                console.log(`🎯 中奖结果已发送给用户: ${user_id} (socket: ${userSocketId})`);
+            } else {
+                console.warn(`⚠️ 未找到用户${user_id}的socket连接，无法发送中奖结果`);
             }
 
             // 广播给房间内所有用户（用于大屏显示）

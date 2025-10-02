@@ -9,9 +9,6 @@ use fast\Random;
 use fast\Tree;
 use think\Db;
 use think\Validate;
-use think\exception\ValidateException;
-use think\exception\PDOException;
-use Exception;
 
 /**
  * 管理员管理
@@ -26,7 +23,7 @@ class Admin extends Backend
      * 无需鉴权的方法,但需要登录
      * @var array
      */
-    protected $noNeedRight = ['withdraw', 'bindwechat'];
+    protected $noNeedRight = ['withdraw'];
 
     /**
      * @var \app\admin\model\Admin
@@ -434,45 +431,14 @@ class Admin extends Backend
                     $this->model->rollback();
                     \think\Log::error('提现失败回滚异常：' . $e->getMessage());
                 }
-                // 提示商户升级后的处理指引
-                $msg = $transferResult['message'];
-                if (strpos($msg, '升级版本功能') !== false || strpos($msg, '升级前功能') !== false) {
-                    $msg .= '。系统已切换到V3商家转账，请在“微信支付商户平台-产品中心-商家转账”开通并确认使用V3接口；如为用户确认收款模式，请将配置transfer_mode设为confirm_v3。';
-                }
-                $this->error('提现失败：' . $msg);
+                
+                $this->error('提现失败：' . $transferResult['message']);
             }
             
         } catch (ValidateException|PDOException|Exception $e) {
             $this->model->rollback();
             \think\Log::error('提现异常：' . $e->getMessage());
             $this->error('提现失败：' . $e->getMessage());
-        }
-    }
-
-    /**
-     * 绑定微信OpenID到当前管理员
-     */
-    public function bindwechat()
-    {
-        if (!$this->auth->isLogin()) {
-            $this->error('请先登录');
-        }
-
-        $openid = trim($this->request->param('openid', ''));
-        if ($openid === '') {
-            $this->error('缺少openid');
-        }
-
-        $admin = $this->model->get($this->auth->id);
-        if (!$admin) {
-            $this->error('管理员不存在');
-        }
-
-        try {
-            $admin->save(['openid' => $openid]);
-            $this->success('绑定成功', '', ['openid' => $openid]);
-        } catch (\Exception $e) {
-            $this->error('绑定失败：' . $e->getMessage());
         }
     }
     

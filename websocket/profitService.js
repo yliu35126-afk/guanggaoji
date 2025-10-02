@@ -1,32 +1,67 @@
 const { pool } = require('./database');
-const { getAllRolesByDevice } = require('./agentRegionService');
 
 // 分润服务模块
 
 async function getDeviceRoleUsers(deviceId, profitConfig) {
+    const connection = await pool.getConnection();
     try {
-        // 使用AgentRegionService获取所有角色用户映射
-        const allRoles = await getAllRolesByDevice(deviceId);
+        // 首先获取设备表中的角色字段
+        const [deviceRows] = await connection.execute(`
+            SELECT d.sheng_daili_id, d.shi_daili_id, d.quxian_daili_id, 
+                   d.shebei_goumaizhe_id, d.shebei_pushezhe_id, d.shiti_shangjia_id, d.jiangpin_gongyingshang_ids
+            FROM fa_device d WHERE d.device_id = ?
+        `, [deviceId]);
         
-        if (Object.keys(allRoles).length === 0) {
-            console.log(`📋 设备 ${deviceId} 未找到任何角色用户`);
-            return {};
-        }
+        if (deviceRows.length === 0) return {};
+        
+        const device = deviceRows[0];
+        
+        // 从数据库获取角色配置，建立动态映射关系
+        const [roleRows] = await connection.execute(`
+            SELECT id, name FROM fa_auth_group WHERE status = 'normal' ORDER BY id
+        `);
+        
+        // 创建角色名称到设备字段的映射（基于角色名称匹配）
+        const roleFieldMapping = {};
+        roleRows.forEach(role => {
+            switch(role.name) {
+                case '省代理':
+                    roleFieldMapping[role.id] = device.sheng_daili_id;
+                    break;
+                case '市代理':
+                    roleFieldMapping[role.id] = device.shi_daili_id;
+                    break;
+                case '区县代理':
+                    roleFieldMapping[role.id] = device.quxian_daili_id;
+                    break;
+                case '设备购买者':
+                    roleFieldMapping[role.id] = device.shebei_goumaizhe_id;
+                    break;
+                case '设备铺设者':
+                    roleFieldMapping[role.id] = device.shebei_pushezhe_id;
+                    break;
+                case '实体商家':
+                    roleFieldMapping[role.id] = device.shiti_shangjia_id;
+                    break;
+                case '奖品供应商':
+                    roleFieldMapping[role.id] = device.jiangpin_gongyingshang_ids;
+                    break;
+                default:
+                    // 其他角色（超级管理组、游戏、运营团队、管理员等）没有对应的设备字段
+                    roleFieldMapping[role.id] = null;
+                    break;
+            }
+        });
+        
+        console.log(`🗂️ 动态角色映射关系:`, roleFieldMapping);
         
         // 根据分润配置中的角色构建返回结果
         const result = {};
         for (const [configKey, config] of Object.entries(profitConfig)) {
             const roleId = config.role_id;
+            const deviceUserId = roleFieldMapping[roleId];
             
-            // 根据角色ID获取对应的角色键名
-            const roleKeyMapping = await getRoleKeyMapping(roleId);
-            if (!roleKeyMapping) {
-                continue;
-            }
-            
-            const deviceUserId = allRoles[roleKeyMapping];
-            
-            // 只有当有绑定用户且用户ID > 0时，才分润给该角色
+            // 只有当设备表中有绑定用户且用户ID > 0时，才分润给该角色
             if (deviceUserId && deviceUserId > 0) {
                 result[configKey] = deviceUserId;
             }
@@ -39,43 +74,6 @@ async function getDeviceRoleUsers(deviceId, profitConfig) {
     } catch (error) {
         console.error('❌ 获取设备角色用户失败:', error);
         return {};
-    }
-}
-
-/**
- * 根据角色ID获取对应的角色键名
- * @param {number} roleId 角色ID
- * @returns {string|null} 角色键名
- */
-async function getRoleKeyMapping(roleId) {
-    const connection = await pool.getConnection();
-    try {
-        const [roleRows] = await connection.execute(`
-            SELECT name FROM fa_auth_group WHERE id = ? AND status = 'normal'
-        `, [roleId]);
-        
-        if (roleRows.length === 0) {
-            return null;
-        }
-        
-        const roleName = roleRows[0].name;
-        
-        // 角色名称到键名的映射
-        const mapping = {
-            '省代理': 'sheng_daili',
-            '市代理': 'shi_daili',
-            '区县代理': 'quxian_daili',
-            '设备购买者': 'shebei_goumaizhe',
-            '设备铺设者': 'shebei_pushezhe',
-            '实体商家': 'shiti_shangjia',
-            '奖品供应商': 'jiangpin_gongyingshang'
-        };
-        
-        return mapping[roleName] || null;
-        
-    } catch (error) {
-        console.error('获取角色键名映射失败:', error);
-        return null;
     } finally {
         connection.release();
     }

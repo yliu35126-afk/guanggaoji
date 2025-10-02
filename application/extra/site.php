@@ -27,6 +27,7 @@ return array (
     'dictionary' => 'Dictionary',
     'user' => 'User',
     'example' => 'Example',
+    'wechat' => 'WeChat',
   ),
   'mail_type' => '1',
   'mail_smtp_host' => 'smtp.qq.com',

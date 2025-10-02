@@ -685,28 +685,26 @@ class Pay extends Api
             }
             
             if ($data['return_code'] === 'SUCCESS' && $data['result_code'] === 'SUCCESS') {
-                // 查询订单信息
-                $order = Db::name('order')
+                // 更新订单状态（使用实际的订单ID）
+                $updated = Db::name('order')
                     ->where('order_id', $actualOrderId)
                     ->where('pay_status', 'pending')
-                    ->find();
+                    ->update([
+                        'pay_status' => 'paid',
+                        'order_status' => 1, // 已处理
+                        'paid_time' => time(),
+                        'wx_transaction_id' => $transactionId,
+                        'updatetime' => time()
+                    ]);
 
-                if ($order) {
-                    // 使用统一的订单状态服务更新状态
-                    $statusService = new \app\common\service\OrderStatusService();
-                    $result = $statusService::handlePaymentSuccess($order['id'], $transactionId);
+                if ($updated) {
+                    Log::info("订单 {$actualOrderId} 支付成功，微信交易号: {$transactionId}，微信订单号: {$orderId}");
                     
-                    if ($result['success']) {
-                        Log::info("订单 {$actualOrderId} 支付成功，微信交易号: {$transactionId}，微信订单号: {$orderId}");
-                        
-                        // 这里可以添加支付成功后的业务逻辑
-                        // 例如：发放奖品、增加用户积分等
-                        $this->handlePaySuccess($actualOrderId);
-                    } else {
-                        Log::error("订单状态更新失败：" . $result['message']);
-                    }
+                    // 这里可以添加支付成功后的业务逻辑
+                    // 例如：发放奖品、增加用户积分等
+                    $this->handlePaySuccess($actualOrderId);
                 } else {
-                    Log::error("订单不存在或已处理，订单号：{$actualOrderId}");
+                    Log::error("订单状态更新失败，订单号：{$actualOrderId}，可能订单不存在或已处理");
                 }
             } else {
                 Log::error("支付回调失败，return_code={$data['return_code']}, result_code={$data['result_code']}");

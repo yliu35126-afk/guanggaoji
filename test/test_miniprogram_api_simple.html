@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小程序API连通性测试</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .test-button { padding: 10px 20px; margin: 5px; background: #007cba; color: white; border: none; border-radius: 3px; cursor: pointer; }
+        .test-button:hover { background: #005a87; }
+        .result { margin: 10px 0; padding: 10px; border-radius: 3px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        .log { background: #f8f9fa; border: 1px solid #dee2e6; padding: 10px; margin: 10px 0; font-family: monospace; font-size: 12px; max-height: 300px; overflow-y: auto; }
+    </style>
+</head>
+<body>
+    <h1>小程序API连通性测试</h1>
+    
+    <div class="test-section">
+        <h3>API配置信息</h3>
+        <div id="config-info" class="info">
+            <strong>Base URL:</strong> <span id="base-url"></span><br>
+            <strong>API URL:</strong> <span id="api-url"></span><br>
+            <strong>Admin URL:</strong> <span id="admin-url"></span>
+        </div>
+    </div>
+
+    <div class="test-section">
+        <h3>API连通性测试</h3>
+        <button class="test-button" onclick="testDeviceShareContent()">测试分享内容API</button>
+        <button class="test-button" onclick="testDeviceRegister()">测试设备注册API</button>
+        <button class="test-button" onclick="testDeviceProfitConfig()">测试设备分润配置API</button>
+        <button class="test-button" onclick="testPrizeList()">测试奖品列表API</button>
+        <button class="test-button" onclick="runAllTests()">运行所有测试</button>
+        <button class="test-button" onclick="clearResults()">清空结果</button>
+    </div>
+
+    <div class="test-section">
+        <h3>测试结果</h3>
+        <div id="test-results"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>详细日志</h3>
+        <div id="test-log" class="log"></div>
+    </div>
+
+    <script>
+        // API配置
+        const config = {
+            baseUrl: 'https://yiqilishi.com.cn/index.php/api',
+            apiUrl: 'https://yiqilishi.com.cn/index.php/api',
+            adminUrl: 'https://yiqilishi.com.cn/gWRGDVqZTd.php',
+            api: {
+                getShareContent: '/device/shareContent',
+                deviceRegister: '/device/register',
+                getDeviceConfig: '/device/profitconfig',
+                getPrizeList: '/prizeapi/list'
+            }
+        };
+
+        // 显示配置信息
+        document.getElementById('base-url').textContent = config.baseUrl;
+        document.getElementById('api-url').textContent = config.apiUrl;
+        document.getElementById('admin-url').textContent = config.adminUrl;
+
+        function log(message) {
+            const logDiv = document.getElementById('test-log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${timestamp}] ${message}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function addResult(title, success, message, data = null) {
+            const resultsDiv = document.getElementById('test-results');
+            const resultClass = success ? 'success' : 'error';
+            const resultHtml = `
+                <div class="result ${resultClass}">
+                    <strong>${title}</strong><br>
+                    ${message}
+                    ${data ? `<br><small>数据: ${JSON.stringify(data, null, 2)}</small>` : ''}
+                </div>
+            `;
+            resultsDiv.innerHTML += resultHtml;
+        }
+
+        async function testDeviceShareContent() {
+            log('开始测试分享内容API...');
+            const testDeviceId = 'DEV_107E8AF6ABC78E5B';
+            
+            try {
+                const url = `${config.baseUrl}${config.api.getShareContent}?device_id=${testDeviceId}`;
+                log(`请求URL: ${url}`);
+                
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                log(`响应状态: ${response.status}`);
+                const data = await response.json();
+                log(`响应数据: ${JSON.stringify(data, null, 2)}`);
+                
+                if (data.code === 1) {
+                    addResult('分享内容API', true, '测试成功', data.data);
+                } else {
+                    addResult('分享内容API', false, `API返回错误: ${data.msg}`, data);
+                }
+            } catch (error) {
+                log(`分享内容API测试失败: ${error.message}`);
+                addResult('分享内容API', false, `请求失败: ${error.message}`);
+            }
+        }
+
+        async function testDeviceRegister() {
+            log('开始测试设备注册API...');
+            const testData = {
+                device_id: 'TEST_DEVICE_' + Date.now(),
+                install_location: '测试地点',
+                merchant: '测试商户',
+                is_debug: 1
+            };
+            
+            try {
+                const url = `${config.baseUrl}${config.api.deviceRegister}`;
+                log(`请求URL: ${url}`);
+                log(`请求数据: ${JSON.stringify(testData, null, 2)}`);
+                
+                // 使用FormData格式发送数据，符合后端接收方式
+                const formData = new FormData();
+                formData.append('device_id', testData.device_id);
+                formData.append('install_location', testData.install_location);
+                formData.append('merchant', testData.merchant);
+                formData.append('is_debug', testData.is_debug);
+                
+                const response = await fetch(url, {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                log(`响应状态: ${response.status}`);
+                const data = await response.json();
+                log(`响应数据: ${JSON.stringify(data, null, 2)}`);
+                
+                if (data.code === 1) {
+                    addResult('设备注册API', true, '测试成功', data.data);
+                } else {
+                    addResult('设备注册API', false, `API返回错误: ${data.msg}`, data);
+                }
+            } catch (error) {
+                log(`设备注册API测试失败: ${error.message}`);
+                addResult('设备注册API', false, `请求失败: ${error.message}`);
+            }
+        }
+
+        async function testDeviceProfitConfig() {
+            log('开始测试设备分润配置API...');
+            const testDeviceId = 'DEV_107E8AF6ABC78E5B';
+            
+            try {
+                const url = `${config.baseUrl}${config.api.getDeviceConfig}?device_id=${testDeviceId}`;
+                log(`请求URL: ${url}`);
+                
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                log(`响应状态: ${response.status}`);
+                const data = await response.json();
+                log(`响应数据: ${JSON.stringify(data, null, 2)}`);
+                
+                if (data.code === 1) {
+                    addResult('设备分润配置API', true, '测试成功', data.data);
+                } else {
+                    addResult('设备分润配置API', false, `API返回错误: ${data.msg}`, data);
+                }
+            } catch (error) {
+                log(`设备分润配置API测试失败: ${error.message}`);
+                addResult('设备分润配置API', false, `请求失败: ${error.message}`);
+            }
+        }
+
+        async function testPrizeList() {
+            log('开始测试奖品列表API...');
+            const testDeviceId = 'DEV_107E8AF6ABC78E5B';
+            
+            try {
+                const url = `${config.baseUrl}${config.api.getPrizeList}?device_id=${testDeviceId}`;
+                log(`请求URL: ${url}`);
+                
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                log(`响应状态: ${response.status}`);
+                const data = await response.json();
+                log(`响应数据: ${JSON.stringify(data, null, 2)}`);
+                
+                if (data.code === 1) {
+                    addResult('奖品列表API', true, '测试成功', data.data);
+                } else {
+                    addResult('奖品列表API', false, `API返回错误: ${data.msg}`, data);
+                }
+            } catch (error) {
+                log(`奖品列表API测试失败: ${error.message}`);
+                addResult('奖品列表API', false, `请求失败: ${error.message}`);
+            }
+        }
+
+        async function runAllTests() {
+            log('=== 开始运行所有测试 ===');
+            clearResults();
+            
+            await testDeviceShareContent();
+            await new Promise(resolve => setTimeout(resolve, 1000)); // 延迟1秒
+            
+            await testDeviceRegister();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            
+            await testDeviceProfitConfig();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            
+            await testPrizeList();
+            
+            log('=== 所有测试完成 ===');
+        }
+
+        function clearResults() {
+            document.getElementById('test-results').innerHTML = '';
+            document.getElementById('test-log').innerHTML = '';
+        }
+
+        // 页面加载完成后显示配置信息
+        window.onload = function() {
+            log('页面加载完成，API测试工具已就绪');
+            log(`当前配置 - Base URL: ${config.baseUrl}`);
+        };
+    </script>
+</body>
+</html>

@@ -122,7 +122,7 @@ class Backend extends Controller
 
         $path = str_replace('.', '/', $controllername) . '/' . $actionname;
 
-        // 定义是否Addtabs请求（仅识别 addtabs 参数，直接访问 ?ref=addtabs 走首页重定向）
+        // 定义是否Addtabs请求
         !defined('IS_ADDTABS') && define('IS_ADDTABS', (bool)input("addtabs"));
 
         // 定义是否Dialog请求
@@ -146,12 +146,10 @@ class Backend extends Controller
                 $url = Session::get('referer');
                 $url = $url ? $url : $this->request->url();
                 if (in_array($this->request->pathinfo(), ['/', 'index/index'])) {
-                    // 明确跳转到后台登录页
-                    $this->redirect('admin/index/login', [], 302, ['referer' => $url]);
+                    $this->redirect('index/login', [], 302, ['referer' => $url]);
                     exit;
                 }
-                // 未登录时统一引导到后台登录页
-                $this->error(__('Please login first'), url('admin/index/login', ['url' => $url]));
+                $this->error(__('Please login first'), url('index/login', ['url' => $url]));
             }
             // 判断是否需要验证权限
             if (!$this->auth->match($this->noNeedRight)) {
@@ -596,67 +594,6 @@ class Backend extends Controller
         }
         //这里一定要返回有list这个字段,total是可选的,如果total<=list的数量,则会隐藏分页按钮
         return json(['list' => $list, 'total' => $total]);
-    }
-
-    /**
-     * 操作成功返回的数据
-     * @param string $msg    提示信息
-     * @param mixed  $data   要返回的数据
-     * @param int    $code   错误码，默认为1
-     * @param string $type   输出类型
-     * @param array  $header 发送的 Header 信息
-     */
-    protected function success($msg = '', $data = null, $code = 1, $type = null, array $header = [])
-    {
-        $this->result($msg, $data, $code, $type, $header);
-    }
-
-    /**
-     * 操作失败返回的数据
-     * @param string $msg    提示信息
-     * @param mixed  $data   要返回的数据
-     * @param int    $code   错误码，默认为0
-     * @param string $type   输出类型
-     * @param array  $header 发送的 Header 信息
-     */
-    protected function error($msg = '', $data = null, $code = 0, $type = null, array $header = [])
-    {
-        $this->result($msg, $data, $code, $type, $header);
-    }
-
-    /**
-     * 返回封装后的 API 数据到客户端
-     * @access protected
-     * @param mixed  $msg    提示信息
-     * @param mixed  $data   要返回的数据
-     * @param int    $code   错误码，默认为0
-     * @param string $type   输出类型，支持json/xml/jsonp
-     * @param array  $header 发送的 Header 信息
-     * @return void
-     * @throws \think\exception\HttpResponseException
-     */
-    protected function result($msg, $data = null, $code = 0, $type = null, array $header = [])
-    {
-        $result = [
-            'code' => $code,
-            'msg'  => $msg,
-            'time' => $_SERVER['REQUEST_TIME'] ?? time(),
-            'data' => $data,
-        ];
-        
-        // 如果未设置类型则默认为json
-        $type = $type ?: 'json';
-
-        if (isset($header['statuscode'])) {
-            $httpCode = $header['statuscode'];
-            unset($header['statuscode']);
-        } else {
-            //未设置状态码,根据code值判断
-            $httpCode = $code >= 1000 || $code < 200 ? 200 : $code;
-        }
-        
-        $response = response($result, $httpCode, $header, $type);
-        throw new \think\exception\HttpResponseException($response);
     }
 
     /**

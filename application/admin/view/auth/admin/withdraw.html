@@ -1,14 +1,15 @@
 <form id="withdraw-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
     {:token()}
     
-    <!-- 模式提示 -->
+    <!-- 新模式提示 -->
     <div class="alert alert-info">
-        <h4><i class="fa fa-info-circle"></i> 微信提现自动到账说明</h4>
-        <p>系统已启用自动到账模式，发起后将直接转入对方零钱账户。</p>
+        <h4><i class="fa fa-info-circle"></i> 微信提现新模式说明</h4>
+        <p>当前使用微信商家转账新模式，用户需要手动确认收款：</p>
         <ul>
-            <li>✅ 转账实时提交，正常情况下无需用户确认</li>
-            <li>🔐 商户侧可能需要出资确认（可在微信支付商家助手设置免密额度）</li>
-            <li>💰 金额限制与微信侧规则一致，超限会提示失败原因</li>
+            <li>✅ 发起转账后会立即创建转账单</li>
+            <li>⏰ 用户需要在微信中确认收款（24小时内有效）</li>
+            <li>🔔 请及时通知用户到微信查看转账消息</li>
+            <li>💰 转账金额限制：最低1元，最高200元</li>
         </ul>
     </div>
 
@@ -30,11 +31,7 @@
         <label class="control-label col-xs-12 col-sm-2">微信OpenID:</label>
         <div class="col-xs-12 col-sm-8">
             <input id="c-openid" data-rule="required" class="form-control" name="row[openid]" type="text" value="{$admin.openid|default=''}">
-            <span class="help-block">已自动绑定管理员OpenID，必要时可手动修改</span>
-            <div style="margin-top:8px">
-                <a class="btn btn-default btn-sm" href="/bind_wechat.html" target="_blank">绑定微信</a>
-                <button type="button" class="btn btn-info btn-sm" id="btn-refresh-openid">刷新绑定</button>
-            </div>
+            <span class="help-block">用户的微信OpenID，需要先获取</span>
         </div>
     </div>
 
@@ -49,7 +46,7 @@
     <div class="form-group layer-footer">
         <label class="control-label col-xs-12 col-sm-2"></label>
         <div class="col-xs-12 col-sm-8">
-            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('立即转账')}</button>
+            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('发起转账申请')}</button>
         </div>
     </div>
 </form>
@@ -80,21 +77,24 @@ $(function(){
         
         $.post(form.attr('action') || window.location.href, formData, function(ret) {
             if (ret.code == 1) {
-                var message = ret.msg || '转账已提交';
-                if (ret.data) {
-                    if (ret.data.batch_id) {
-                        message += '<br><br>批次号：' + ret.data.batch_id;
-                    }
-                    if (ret.data.out_batch_no) {
-                        message += '<br>商户批次号：' + ret.data.out_batch_no;
-                    }
-                    if (ret.data.transfer_bill_no) {
-                        message += '<br>微信转账单号：' + ret.data.transfer_bill_no;
+                // 成功时显示详细信息
+                var message = ret.msg;
+                if (ret.data && ret.data.state) {
+                    if (ret.data.state === 'WAIT_USER_CONFIRM') {
+                        message += '<br><br><strong>重要提醒：</strong><br>';
+                        message += '• 请通知用户到微信查看转账消息<br>';
+                        message += '• 用户需要点击确认收款<br>';
+                        message += '• 24小时内未确认将自动关闭';
+                        
+                        if (ret.data.transfer_bill_no) {
+                            message += '<br><br>微信转账单号：' + ret.data.transfer_bill_no;
+                        }
                     }
                 }
+                
                 layer.alert(message, {
                     icon: 1,
-                    title: '转账已提交',
+                    title: '转账申请成功',
                     btn: ['知道了'],
                     yes: function() {
                         parent.layer.closeAll();
@@ -105,21 +105,11 @@ $(function(){
                 });
             } else {
                 Toastr.error(ret.msg);
-                submitBtn.prop('disabled', false).text('立即转账');
+                submitBtn.prop('disabled', false).text('发起转账申请');
             }
         }, 'json').fail(function() {
             Toastr.error('网络错误');
-            submitBtn.prop('disabled', false).text('立即转账');
-        });
-    });
-
-    // 刷新最新OpenID（从服务端拉取当前管理员信息）
-    $('#btn-refresh-openid').on('click', function(){
-        $.getJSON('/gWRGDVqZTd.php/auth/admin/index', function(){
-            // 简化处理：重新加载当前页面以拿到最新的admin.openid
-            location.reload();
-        }).fail(function(){
-            location.reload();
+            submitBtn.prop('disabled', false).text('发起转账申请');
         });
     });
 });

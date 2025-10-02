@@ -1,123 +1,95 @@
-const mysql = require('mysql2/promise');
-const OrderStatusService = require('./orderStatusService');
+const { pool } = require('./database');
 
-// 数据库连接池配置
-const pool = mysql.createPool({
-    host: 'localhost',
-    user: 'root',
-    password: 'root',
-    database: 'tv923',
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
-    charset: 'utf8'
-});
+// 订单服务模块
 
-/**
- * 查找并锁定可用订单
- */
-async function findAndLockAvailableOrder(deviceId) {
+async function findAvailableOrder(openid) {
     const connection = await pool.getConnection();
+    let existingOrder = null;
     try {
         await connection.beginTransaction();
         
-        // 查找可用订单（已支付但未完成的订单）
-        const [orders] = await connection.execute(
-            `SELECT id, order_id, device_id, pay_status, order_status, prize_id 
-             FROM fa_order 
-             WHERE device_id = ? AND pay_status = 'paid' AND order_status = 1 AND prize_id = 0
-             ORDER BY createtime ASC 
-             LIMIT 1 FOR UPDATE`,
-            [deviceId]
+        // 查找可用的已支付订单
+        console.log(`🔍 查找订单条件: openid=${openid}`);
+        
+        // 先查看该用户的所有订单
+        const [allOrders] = await connection.execute(
+            `SELECT id, order_id, pay_status, order_status, prize_id, order_amount, config_id, createtime FROM fa_order 
+             WHERE openid = ? ORDER BY createtime DESC LIMIT 5`,
+            [openid]
         );
+        console.log(`📋 该用户所有订单:`, allOrders);
         
-        if (orders.length === 0) {
-            await connection.rollback();
-            return null;
-        }
-        
-        const order = orders[0];
-        
-        // 使用统一的订单状态服务更新状态为处理中
-        const statusService = new OrderStatusService();
-        const result = await statusService.updateOrderStatus(
-            order.id,
-            2, // 设置为已完成状态，表示正在处理
-            null,
-            '开始抽奖处理'
+        // 再查找可用订单
+        const [rows] = await connection.execute(
+            `SELECT id, order_amount, config_id FROM fa_order 
+             WHERE openid = ? AND pay_status = 'paid' AND order_status IN (0, 1) AND prize_id = 0 
+             ORDER BY createtime DESC LIMIT 1 FOR UPDATE`,
+            [openid]
         );
+        console.log(`🎯 可用订单查询结果:`, rows);
         
-        if (!result.success) {
-            await connection.rollback();
-            throw new Error('更新订单状态失败: ' + result.message);
+        if (rows.length > 0) {
+            existingOrder = rows[0];
+            
+            // 立即标记该订单为正在使用
+            await connection.execute(
+                `UPDATE fa_order SET order_status = 2, updatetime = ? WHERE id = ?`,
+                [Math.floor(Date.now() / 1000), existingOrder.id]
+            );
+            
+            console.log(`🔒 锁定订单: ID=${existingOrder.id}, 金额=${existingOrder.order_amount}元`);
         }
         
         await connection.commit();
-        return order;
-        
+        return existingOrder;
     } catch (error) {
         await connection.rollback();
+        console.error('❌ 查询或锁定订单失败:', error);
         throw error;
     } finally {
         connection.release();
     }
 }
 
-/**
- * 更新订单状态
- */
-async function updateOrderStatus(orderId, status, prizeId = null) {
+async function updateOrderStatus(orderId, status, prizeId = 0) {
+    const connection = await pool.getConnection();
     try {
-        // 使用统一的订单状态服务
-        const statusService = new OrderStatusService();
-        
-        if (prizeId) {
-            // 如果有奖品ID，调用抽奖完成处理
-            return await statusService.handleLotteryComplete(orderId, prizeId, {
-                name: '奖品', // 这里可以根据prizeId查询具体奖品信息
-                image: ''
-            });
-        } else {
-            // 普通状态更新
-            return await statusService.updateOrderStatus(orderId, status, null, '状态更新');
-        }
+        await connection.execute(
+            `UPDATE fa_order SET order_status = ?, prize_id = ?, updatetime = ? WHERE id = ?`,
+            [status, prizeId, Math.floor(Date.now() / 1000), orderId]
+        );
+        console.log(`📝 订单状态更新: 订单ID=${orderId}, 状态=${status}`);
+        return { success: true };
     } catch (error) {
-        console.error('更新订单状态失败:', error);
-        return { success: false, message: error.message };
+        console.error('❌ 更新订单状态失败:', error);
+        return { success: false, error: error.message };
+    } finally {
+        connection.release();
     }
 }
 
-/**
- * 获取订单状态
- */
 async function getOrderStatus(orderId) {
+    const connection = await pool.getConnection();
     try {
-        const [rows] = await pool.execute(
-            'SELECT order_status, pay_status, prize_id, verification_status FROM fa_order WHERE id = ?',
+        const [rows] = await connection.execute(
+            'SELECT order_status, prize_id FROM fa_order WHERE id = ?',
             [orderId]
         );
         
-        if (rows.length === 0) {
-            return null;
+        if (rows.length > 0) {
+            return rows[0];
         }
-        
-        const order = rows[0];
-        
-        // 使用统一的订单状态服务计算实际状态
-        const actualStatus = OrderStatusService.getActualOrderStatus(order);
-        
-        return {
-            ...order,
-            actual_order_status: actualStatus
-        };
-    } catch (error) {
-        console.error('获取订单状态失败:', error);
         return null;
+    } catch (error) {
+        console.error('❌ 查询订单状态失败:', error);
+        return null;
+    } finally {
+        connection.release();
     }
 }
 
 module.exports = {
-    findAndLockAvailableOrder,
+    findAvailableOrder,
     updateOrderStatus,
     getOrderStatus
 };

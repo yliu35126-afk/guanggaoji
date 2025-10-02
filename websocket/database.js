@@ -140,51 +140,11 @@ async function verifyDevice(deviceId) {
     }
 }
 
-// 更新设备地区（若列存在）
-async function updateDeviceRegion(deviceId, region) {
-    const connection = await pool.getConnection();
-    try {
-        // 检查列是否存在，使用 information_schema 保守更新
-        const [cols] = await connection.execute(
-            `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fa_device' AND COLUMN_NAME IN ('province_code','province_name','city_code','city_name','district_code','district_name')`
-        );
-        const columnSet = new Set(cols.map(r => r.COLUMN_NAME));
-        if (columnSet.size === 0) {
-            console.warn('updateDeviceRegion: 设备表缺少地区列，跳过更新');
-            return { success: true, skipped: true };
-        }
-        const fields = [];
-        const values = [];
-        if (columnSet.has('province_code') && region.province_code) { fields.push('province_code = ?'); values.push(region.province_code); }
-        if (columnSet.has('province_name') && region.province_name) { fields.push('province_name = ?'); values.push(region.province_name); }
-        if (columnSet.has('city_code') && region.city_code) { fields.push('city_code = ?'); values.push(region.city_code); }
-        if (columnSet.has('city_name') && region.city_name) { fields.push('city_name = ?'); values.push(region.city_name); }
-        if (columnSet.has('district_code') && region.district_code) { fields.push('district_code = ?'); values.push(region.district_code); }
-        if (columnSet.has('district_name') && region.district_name) { fields.push('district_name = ?'); values.push(region.district_name); }
-        if (fields.length === 0) {
-            return { success: true, nochange: true };
-        }
-        fields.push('updatetime = ?');
-        values.push(Math.floor(Date.now() / 1000));
-        values.push(deviceId);
-        const sql = `UPDATE fa_device SET ${fields.join(', ')} WHERE device_id = ?`;
-        await connection.execute(sql, values);
-        console.log(`📍 设备${deviceId}地区更新成功`);
-        return { success: true };
-    } catch (error) {
-        console.error('❌ 更新设备地区失败:', error);
-        return { success: false, error: error.message };
-    } finally {
-        connection.release();
-    }
-}
-
 module.exports = {
     pool,
     saveOrderToDB,
     updateOrderPrize,
     getLotteryAmount,
     updateDeviceOnlineStatus,
-    verifyDevice,
-    updateDeviceRegion
+    verifyDevice
 };

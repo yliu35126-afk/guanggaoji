@@ -249,52 +249,25 @@ class Group extends Backend
         $model = model('AuthGroup');
         $id = $this->request->post("id");
         $pid = $this->request->post("pid");
-        
-        // 添加调试信息
-        \think\Log::write("roletree调试 - 接收参数: id={$id}, pid={$pid}", 'debug');
-        
         $parentGroupModel = $model->get($pid);
         $currentGroupModel = null;
         if ($id) {
             $currentGroupModel = $model->get($id);
         }
-        
-        // 调试父组和当前组信息
-        \think\Log::write("roletree调试 - 父组模型: " . ($parentGroupModel ? "存在(ID:{$parentGroupModel->id})" : "不存在"), 'debug');
-        \think\Log::write("roletree调试 - 当前组模型: " . ($currentGroupModel ? "存在(ID:{$currentGroupModel->id})" : "不存在"), 'debug');
-        
         if (($pid || $parentGroupModel) && (!$id || $currentGroupModel)) {
             $id = $id ? $id : null;
-            
-            // 调试AuthRule查询
-            \think\Log::write("roletree调试 - 开始查询AuthRule表", 'debug');
-            try {
-                $ruleList = collection(model('AuthRule')->where('status', 'normal')->order('weigh', 'desc')->order('id', 'asc')->select())->toArray();
-                \think\Log::write("roletree调试 - AuthRule查询成功，获取到 " . count($ruleList) . " 条记录", 'debug');
-                
-                // 输出前5条记录用于调试
-                $debugRules = array_slice($ruleList, 0, 5);
-                \think\Log::write("roletree调试 - 前5条规则: " . json_encode($debugRules, JSON_UNESCAPED_UNICODE), 'debug');
-            } catch (\Exception $e) {
-                \think\Log::write("roletree调试 - AuthRule查询失败: " . $e->getMessage(), 'error');
-                $this->error('数据库查询失败: ' . $e->getMessage());
-                return;
-            }
-            
+            $ruleList = collection(model('AuthRule')->order('weigh', 'desc')->order('id', 'asc')->select())->toArray();
             //读取父类角色所有节点列表
             $parentRuleList = [];
             if (in_array('*', explode(',', $parentGroupModel->rules))) {
                 $parentRuleList = $ruleList;
-                \think\Log::write("roletree调试 - 父组拥有所有权限(*)", 'debug');
             } else {
                 $parentRuleIds = explode(',', $parentGroupModel->rules);
-                \think\Log::write("roletree调试 - 父组权限ID: " . $parentGroupModel->rules, 'debug');
                 foreach ($ruleList as $k => $v) {
                     if (in_array($v['id'], $parentRuleIds)) {
                         $parentRuleList[] = $v;
                     }
                 }
-                \think\Log::write("roletree调试 - 父组有效权限数量: " . count($parentRuleList), 'debug');
             }
 
             $ruleTree = new Tree();
@@ -333,8 +306,6 @@ class Group extends Backend
                     $state = array('selected' => in_array($v['id'], $currentRuleIds) && !in_array($v['id'], $hasChildrens));
                     $nodeList[] = array('id' => $v['id'], 'parent' => $v['pid'] ? $v['pid'] : '#', 'text' => __($v['title']), 'type' => 'menu', 'state' => $state);
                 }
-                \think\Log::write("roletree调试 - 最终节点列表数量: " . count($nodeList), 'debug');
-                \think\Log::write("roletree调试 - 前3个节点: " . json_encode(array_slice($nodeList, 0, 3), JSON_UNESCAPED_UNICODE), 'debug');
                 $this->success('', null, $nodeList);
             } else {
                 $this->error(__('Can not change the parent to child'));

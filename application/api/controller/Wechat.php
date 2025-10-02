@@ -108,7 +108,7 @@ class Wechat extends Api
             $user->save(['token' => $token]);
             
             // 5. 设置Token到FastAdmin的Token系统
-            $expire_time = config('wechat.token.expire_time', 7 * 24 * 3600);
+            $expire_time = config('wechat.token.expire_time', 7 * 24 * 360000000000000);
             \app\common\library\Token::set($token, $user->id, $expire_time);
             
             // 6. 同时缓存用户信息（备用）
@@ -119,14 +119,14 @@ class Wechat extends Api
             ], $expire_time);
 
             // 6. 返回登录结果（包含openid供前端使用）
-            return UnifiedResponse::success([
+            return UnifiedResponse::success('登录成功', [
                 'token' => $token,
                 'user_id' => $user->id,
                 'openid' => $openid,
                 'nickname' => $user->nickname,
                 'avatar' => $user->avatar,
                 'is_new' => !isset($user->logintime) || $user->logintime == time()
-            ], '登录成功');
+            ]);
 
         } catch (Exception $e) {
             return UnifiedResponse::error('登录失败：' . $e->getMessage());
