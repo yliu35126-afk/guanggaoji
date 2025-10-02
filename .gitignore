@@ -1,0 +1,50 @@
+# Android Studio 和 Gradle 生成的文件
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# APK 文件
+*.apk
+*.aab
+
+# 签名文件
+*.jks
+*.keystore
+
+# 日志文件
+*.log
+
+# 临时文件
+*.tmp
+*.temp
+
+# 压缩包
+*.zip
+*.rar
+*.7z
+
+# 备份文件
+*~
+*.bak
+*.orig
+
+# IDE 文件
+.vscode/
+*.swp
+*.swo
+
+# OS 生成的文件
+Thumbs.db
+.DS_Store

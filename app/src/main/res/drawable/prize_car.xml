@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    
+    <!-- 车身主体 -->
+    <path
+        android:fillColor="#3498DB"
+        android:pathData="M20,60 L100,60 Q105,60 105,65 L105,80 Q105,85 100,85 L95,85 Q95,90 90,90 L85,90 Q80,90 80,85 L40,85 Q40,90 35,90 L30,90 Q25,90 25,85 L20,85 Q15,85 15,80 L15,65 Q15,60 20,60 Z"/>
+    
+    <!-- 车顶 -->
+    <path
+        android:fillColor="#2980B9"
+        android:pathData="M30,45 L90,45 Q95,45 95,50 L95,60 L25,60 L25,50 Q25,45 30,45 Z"/>
+    
+    <!-- 前挡风玻璃 -->
+    <path
+        android:fillColor="#ECF0F1"
+        android:pathData="M30,50 L50,50 L50,60 L30,60 Z"/>
+    
+    <!-- 后挡风玻璃 -->
+    <path
+        android:fillColor="#ECF0F1"
+        android:pathData="M70,50 L90,50 L90,60 L70,60 Z"/>
+    
+    <!-- 前轮 -->
+    <circle
+        android:fillColor="#2C3E50"
+        android:cx="35"
+        android:cy="85"
+        android:radius="8"/>
+    <circle
+        android:fillColor="#95A5A6"
+        android:cx="35"
+        android:cy="85"
+        android:radius="5"/>
+    
+    <!-- 后轮 -->
+    <circle
+        android:fillColor="#2C3E50"
+        android:cx="85"
+        android:cy="85"
+        android:radius="8"/>
+    <circle
+        android:fillColor="#95A5A6"
+        android:cx="85"
+        android:cy="85"
+        android:radius="5"/>
+    
+    <!-- 车灯 -->
+    <circle
+        android:fillColor="#F1C40F"
+        android:cx="105"
+        android:cy="70"
+        android:radius="3"/>
+    
+    <!-- 车门把手 -->
+    <rect
+        android:fillColor="#34495E"
+        android:x="45"
+        android:y="67"
+        android:width="8"
+        android:height="3"
+        android:rx="1"/>
+    
+    <rect
+        android:fillColor="#34495E"
+        android:x="67"
+        android:y="67"
+        android:width="8"
+        android:height="3"
+        android:rx="1"/>
+</vector>

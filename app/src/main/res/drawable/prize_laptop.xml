@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    
+    <!-- 笔记本底座 -->
+    <path
+        android:fillColor="#95A5A6"
+        android:pathData="M15,75 L105,75 Q110,75 110,80 L110,85 Q110,90 105,90 L15,90 Q10,90 10,85 L10,80 Q10,75 15,80 Z"/>
+    
+    <!-- 笔记本屏幕外框 -->
+    <path
+        android:fillColor="#2C3E50"
+        android:pathData="M20,25 L100,25 Q105,25 105,30 L105,70 Q105,75 100,75 L20,75 Q15,75 15,70 L15,30 Q15,25 20,25 Z"/>
+    
+    <!-- 屏幕 -->
+    <path
+        android:fillColor="#34495E"
+        android:pathData="M25,30 L95,30 L95,70 L25,70 Z"/>
+    
+    <!-- 屏幕内容 -->
+    <path
+        android:fillColor="#3498DB"
+        android:pathData="M30,35 L90,35 L90,65 L30,65 Z"/>
+    
+    <!-- 键盘区域 -->
+    <path
+        android:fillColor="#BDC3C7"
+        android:pathData="M20,75 L100,75 L100,85 L20,85 Z"/>
+    
+    <!-- 键盘按键 -->
+    <rect android:fillColor="#7F8C8D" android:x="25" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="31" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="37" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="43" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="49" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="55" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="61" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="67" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="73" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="79" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="85" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    <rect android:fillColor="#7F8C8D" android:x="91" android:y="77" android:width="4" android:height="3" android:rx="1"/>
+    
+    <!-- 触控板 -->
+    <rect
+        android:fillColor="#7F8C8D"
+        android:x="50"
+        android:y="81"
+        android:width="20"
+        android:height="3"
+        android:rx="1"/>
+    
+    <!-- 屏幕上的苹果Logo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55,45 Q55,40 60,40 Q65,40 65,45 Q65,50 60,50 Q55,50 55,45 Z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,42 Q58,40 60,40 Q62,40 62,42"/>
+</vector>

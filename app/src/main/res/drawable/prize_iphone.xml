@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    
+    <!-- 手机外框 -->
+    <path
+        android:fillColor="#2C3E50"
+        android:pathData="M30,10 L90,10 Q95,10 95,15 L95,105 Q95,110 90,110 L30,110 Q25,110 25,105 L25,15 Q25,10 30,10 Z"/>
+    
+    <!-- 屏幕 -->
+    <path
+        android:fillColor="#34495E"
+        android:pathData="M30,20 L90,20 L90,95 L30,95 Z"/>
+    
+    <!-- 屏幕内容 -->
+    <path
+        android:fillColor="#3498DB"
+        android:pathData="M35,25 L85,25 L85,90 L35,90 Z"/>
+    
+    <!-- Home键 -->
+    <circle
+        android:fillColor="#7F8C8D"
+        android:cx="60"
+        android:cy="102"
+        android:radius="3"/>
+    
+    <!-- 苹果Logo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55,45 Q55,40 60,40 Q65,40 65,45 Q65,50 60,50 Q55,50 55,45 Z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,42 Q58,40 60,40 Q62,40 62,42"/>
+    
+    <!-- iPhone文字 -->
+    <text
+        android:x="60"
+        android:y="75"
+        android:textSize="8"
+        android:textColor="#FFFFFF"
+        android:textAlign="center"
+        android:text="iPhone"/>
+</vector>
