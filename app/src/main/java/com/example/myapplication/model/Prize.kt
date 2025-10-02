@@ -28,10 +28,10 @@ data class Prize(
     val price: Double,
     
     @SerializedName("original_price")
-    val originalPrice: String,
+    val originalPrice: String?,
     
     @SerializedName("activity_price")
-    val activityPrice: String,
+    val activityPrice: String?,
     
     @SerializedName("type")
     val type: String,
@@ -145,10 +145,10 @@ data class SupplierPrize(
     val price: Double,
     
     @SerializedName("original_price")
-    val originalPrice: String,
+    val originalPrice: String?,
     
     @SerializedName("activity_price")
-    val activityPrice: String,
+    val activityPrice: String?,
     
     @SerializedName("image")
     val image: String,
@@ -171,10 +171,10 @@ data class MerchantPrize(
     val price: Double,
     
     @SerializedName("original_price")
-    val originalPrice: String,
+    val originalPrice: String?,
     
     @SerializedName("activity_price")
-    val activityPrice: String,
+    val activityPrice: String?,
     
     @SerializedName("image")
     val image: String,

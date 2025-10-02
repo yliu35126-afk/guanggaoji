@@ -48,7 +48,7 @@ interface PrizeApiService {
      * @param isDebug 是否调试模式
      */
     @FormUrlEncoded
-    @POST("api/device/register")
+    @POST("index.php/api/device/register")
     fun registerDevice(
         @Field("device_id") deviceId: String,
         @Field("install_location") installLocation: String? = null,
@@ -73,7 +73,7 @@ interface PrizeApiService {
      * @param configId 分润配置ID
      * @param limit 每页数量，默认16获取所有奖品
      */
-    @GET("api/prizeapi/list")
+    @GET("api/prizeapi/list_fenrun")
     fun getProfitPrizes(
         @Query("device_id") deviceId: String,
         @Query("config_id") configId: String,

@@ -27,7 +27,9 @@ data class QrCodeGenerateResponse(
     @SerializedName("code")
     val code: Int,
     @SerializedName("msg")
-    val msg: String,
+    val msg: QrCodeGenerateData,  // msg 实际上是包含二维码信息的对象
     @SerializedName("data")
-    val data: QrCodeGenerateData?
+    val data: String?,            // data 是状态消息字符串
+    @SerializedName("timestamp")
+    val timestamp: Long?
 )

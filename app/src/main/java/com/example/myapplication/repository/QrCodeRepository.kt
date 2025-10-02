@@ -36,10 +36,11 @@ class QrCodeRepository {
                 ) {
                     if (response.isSuccessful) {
                         val result = response.body()
-                        if (result != null && result.code == 1 && result.data != null) {
-                            onSuccess(result.data.qrcodeUrl)
+                        if (result != null && result.code == 1) {
+                            // 现在二维码信息在 msg 字段中
+                            onSuccess(result.msg.qrcodeUrl)
                         } else {
-                            onError(result?.msg ?: "二维码生成失败")
+                            onError(result?.data ?: "二维码生成失败")
                         }
                     } else {
                         onError("网络请求失败: ${response.code()}")

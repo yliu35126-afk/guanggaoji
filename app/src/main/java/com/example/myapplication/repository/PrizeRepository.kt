@@ -5,7 +5,6 @@ import com.example.myapplication.model.Prize
 import com.example.myapplication.model.PrizeDetailResponse
 import com.example.myapplication.model.PrizeListResponse
 import com.example.myapplication.network.ApiManager
-import com.example.myapplication.network.ApiResponse
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -39,18 +38,18 @@ class PrizeRepository {
         Log.d(TAG, "deviceId是否为空: ${deviceId.isEmpty()}")
         
         ApiManager.apiService.getPrizeList(page, limit, 1, deviceId)
-            .enqueue(object : Callback<ApiResponse<PrizeListResponse>> {
+            .enqueue(object : Callback<PrizeListResponse> {
                 override fun onResponse(
-                    call: Call<ApiResponse<PrizeListResponse>>,
-                    response: Response<ApiResponse<PrizeListResponse>>
+                    call: Call<PrizeListResponse>,
+                    response: Response<PrizeListResponse>
                 ) {
                     if (response.isSuccessful) {
-                        val apiResponse = response.body()
-                        if (apiResponse?.isSuccess() == true && apiResponse.data != null) {
-                            Log.d(TAG, "获取奖品列表成功: ${apiResponse.data.data.size}个奖品")
-                            onSuccess(apiResponse.data.data)
+                        val result = response.body()
+                        if (result != null && result.code == 1) {
+                            Log.d(TAG, "获取奖品列表成功: ${result.data.list.size}个奖品")
+                            onSuccess(result.data.list)
                         } else {
-                            val errorMsg = apiResponse?.msg ?: "获取奖品列表失败"
+                            val errorMsg = result?.msg ?: "获取奖品列表失败"
                             Log.e(TAG, "API返回错误: $errorMsg")
                             
                             // 检查是否是设备相关的错误，需要显示设备初始化状态

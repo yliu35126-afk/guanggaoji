@@ -27,7 +27,7 @@ object ImageLoader {
     fun loadPrizeImage(
         imageView: ImageView,
         imagePath: String?,
-        placeholder: Int = R.drawable.prize_default
+        placeholder: Int = R.drawable.gzbg
     ) {
         // 检查Context是否有效，防止在Activity销毁时加载图片
         val context = imageView.context
@@ -68,7 +68,7 @@ object ImageLoader {
     fun loadPrizeImageWithCallback(
         imageView: ImageView,
         imageUrl: String?,
-        placeholder: Int = R.drawable.prize_default,
+        placeholder: Int = R.drawable.gzbg,
         onLoadComplete: () -> Unit
     ) {
         // 检查Context是否有效
@@ -117,7 +117,7 @@ object ImageLoader {
     fun loadCirclePrizeImage(
         imageView: ImageView,
         imagePath: String?,
-        placeholder: Int = R.drawable.prize_default
+        placeholder: Int = R.drawable.gzbg
     ) {
         // 检查Context是否有效
         val context = imageView.context

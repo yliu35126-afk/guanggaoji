@@ -51,26 +51,8 @@ data class SmartLotteryData(
 )
 
 /**
- * 智能抽奖响应数据（简化版，用于ApiResponse<T>）
+ * 智能抽奖响应
  */
-data class SmartLotteryResult(
-    @SerializedName("prize_id")
-    val prizeId: Int,
-    @SerializedName("prize_name")
-    val prizeName: String,
-    @SerializedName("prize_image")
-    val prizeImage: String,
-    @SerializedName("is_win")
-    val isWin: Boolean,
-    @SerializedName("order_no")
-    val orderNo: String?
-)
-
-/**
- * 智能抽奖响应（兼容旧格式）
- * @deprecated 使用 ApiResponse<SmartLotteryResult> 替代
- */
-@Deprecated("使用 ApiResponse<SmartLotteryResult> 替代")
 data class SmartLotteryResponse(
     val code: Int,
     val msg: String,

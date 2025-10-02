@@ -1,23 +1,23 @@
-# Android Studio 和 Gradle 生成的文件
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+# Android项目 .gitignore
 
-# APK 文件
-*.apk
-*.aab
+# Gradle文件
+.gradle/
+build/
+gradle-app.setting
+!gradle-wrapper.jar
+!gradle-wrapper.properties
+
+# Android Studio
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+output.json
+
+# 本地配置文件
+local.properties
 
 # 签名文件
 *.jks
@@ -26,25 +26,85 @@ local.properties
 # 日志文件
 *.log
 
+# Android Lint
+lint/intermediates/
+lint/generated/
+lint/outputs/
+lint/tmp/
+
+# NDK
+obj/
+
+# IntelliJ IDEA
+*.iml
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/gradle.xml
+.idea/assetWizardSettings.xml
+.idea/dictionaries
+.idea/libraries
+.idea/caches
+.idea/modules.xml
+.idea/.name
+.idea/compiler.xml
+.idea/copyright/profiles_settings.xml
+.idea/encodings.xml
+.idea/misc.xml
+.idea/scopes/scope_settings.xml
+.idea/vcs.xml
+.idea/jsLibraryMappings.xml
+.idea/datasources.xml
+.idea/dataSources.ids
+.idea/sqlDataSources.xml
+.idea/dynamic.xml
+.idea/uiDesigner.xml
+
+# Keystore files
+*.jks
+*.keystore
+
+# External native build folder generated in Android Studio 2.2 and later
+.externalNativeBuild
+.cxx/
+
+# Google Services (e.g. APIs or Firebase)
+google-services.json
+
+# Freeline
+freeline.py
+freeline/
+freeline_project_description.json
+
+# fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+fastlane/readme.md
+
+# Version control
+vcs.xml
+
+# Kotlin
+.kotlin/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 压缩包文件
+*.zip
+*.tar.gz
+*.rar
+
+# macOS文件
+__MACOSX/
+._*
+
 # 临时文件
 *.tmp
 *.temp
-
-# 压缩包
-*.zip
-*.rar
-*.7z
-
-# 备份文件
-*~
 *.bak
-*.orig
 
-# IDE 文件
-.vscode/
-*.swp
-*.swo
-
-# OS 生成的文件
-Thumbs.db
-.DS_Store
+# APK文件（可选，根据需要决定是否忽略）
+# *.apk

@@ -10,9 +10,7 @@ import com.example.myapplication.model.PrizeCheck
 import com.example.myapplication.model.DeviceInfoData
 import com.example.myapplication.model.RoleInfo
 import com.example.myapplication.network.ApiManager
-import com.example.myapplication.network.ApiResponse
 import com.example.myapplication.utils.DeviceUtils
-import com.example.myapplication.utils.ErrorHandler
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -44,40 +42,39 @@ class DeviceRepository {
         Log.d(TAG, "商户信息: $merchant")
         Log.d(TAG, "设备信息: ${DeviceUtils.getDeviceInfo()}")
         
-        val requestMap = mapOf(
-            "device_id" to deviceId,
-            "install_location" to installLocation,
-            "merchant" to merchant,
-            "purchase_info" to "Android抽奖应用",
-            "is_debug" to 1
-        )
-        
-        ApiManager.apiService.registerDevice(requestMap)
-            .enqueue(object : Callback<ApiResponse<DeviceRegisterResponse>> {
+        ApiManager.apiService.registerDevice(
+            deviceId = deviceId,
+            installLocation = installLocation,
+            merchant = merchant,
+            purchaseInfo = "Android抽奖应用",
+            isDebug = 1 // 开发阶段使用调试模式
+        ).enqueue(object : Callback<DeviceRegisterResponse> {
             override fun onResponse(
-                call: Call<ApiResponse<DeviceRegisterResponse>>,
-                response: Response<ApiResponse<DeviceRegisterResponse>>
+                call: Call<DeviceRegisterResponse>,
+                response: Response<DeviceRegisterResponse>
             ) {
                 if (response.isSuccessful) {
-                    val apiResponse = response.body()
-                    if (apiResponse?.isSuccess() == true && apiResponse.data != null) {
-                        Log.d(TAG, "设备注册成功: ${apiResponse.msg}")
-                        onSuccess(apiResponse.data)
+                    val result = response.body()
+                    if (result != null && result.code == 1) {
+                        Log.d(TAG, "设备注册成功: ${result.msg}")
+                        Log.d(TAG, "设备状态: ${result.data.status}")
+                        Log.d(TAG, "响应消息: ${result.data.message}")
+                        onSuccess(result.data)
                     } else {
-                        val errorMsg = apiResponse?.msg ?: "设备注册失败"
-                        Log.e(TAG, "设备注册业务错误: $errorMsg")
+                        val errorMsg = result?.msg ?: "设备注册失败"
+                        Log.e(TAG, "API返回错误: $errorMsg")
                         onError(errorMsg)
                     }
                 } else {
                     val errorMsg = "网络请求失败: ${response.code()}"
-                    Log.e(TAG, "设备注册API错误: $errorMsg")
+                    Log.e(TAG, errorMsg)
                     onError(errorMsg)
                 }
             }
             
-            override fun onFailure(call: Call<ApiResponse<DeviceRegisterResponse>>, t: Throwable) {
-                val errorMsg = "网络连接失败: ${t.message}"
-                Log.e(TAG, "设备注册网络错误", t)
+            override fun onFailure(call: Call<DeviceRegisterResponse>, t: Throwable) {
+                val errorMsg = "设备注册失败: ${t.message}"
+                Log.e(TAG, errorMsg, t)
                 onError(errorMsg)
             }
         })
@@ -109,57 +106,63 @@ class DeviceRepository {
                     call: Call<DeviceInitResponse>,
                     response: Response<DeviceInitResponse>
                 ) {
-                    if (ErrorHandler.isResponseSuccessful(response)) {
-                        val result = response.body()!!
-                        when (result.code) {
-                            1 -> {
-                                // 成功获取设备信息
-                                Log.d(TAG, "设备初始化状态检测成功: ${result.msg}")
-                                Log.d(TAG, "设备初始化状态: ${result.data?.isInitialized}")
-                                Log.d(TAG, "设备状态: ${result.data?.status}")
-                                result.data?.let { onSuccess(it) }
-                            }
-                            0, 404 -> {
-                                // 设备未注册或不存在，创建一个表示未初始化的数据对象
-                                Log.w(TAG, "设备未注册: ${result.msg}")
-                                val uninitializedData = DeviceInitData(
-                                    deviceId = deviceId, // 使用传入的实际设备ID
-                                    isInitialized = false,
-                                    status = "unregistered",
-                                    message = result.msg, // 使用后端返回的实际消息
-                                    missingRoles = listOf(
-                                        RoleInfo("admin_role", "管理员角色"),
-                                        RoleInfo("fenrun_config", "分润配置"),
-                                        RoleInfo("prize_config", "奖品配置")
-                                    ),
-                                    boundRoles = emptyList(),
-                                    prizeCheck = PrizeCheck(false, 0, 16, "设备未注册，无法检测奖品"),
-                                    deviceInfo = DeviceInfoData(
-                                        installLocation = "未配置",
-                                        merchant = "未配置", 
-                                        isDebug = 1,
-                                        createTime = "",
-                                        updateTime = ""
+                    if (response.isSuccessful) {
+                        val result = response.body()
+                        if (result != null) {
+                            when (result.code) {
+                                1 -> {
+                                    // 成功获取设备信息
+                                    Log.d(TAG, "设备初始化状态检测成功: ${result.msg}")
+                                    Log.d(TAG, "设备初始化状态: ${result.data?.isInitialized}")
+                                    Log.d(TAG, "设备状态: ${result.data?.status}")
+                                    result.data?.let { onSuccess(it) }
+                                }
+                                0, 404 -> {
+                                    // 设备未注册或不存在，创建一个表示未初始化的数据对象
+                                    Log.w(TAG, "设备未注册: ${result.msg}")
+                                    val uninitializedData = DeviceInitData(
+                                        deviceId = deviceId, // 使用传入的实际设备ID
+                                        isInitialized = false,
+                                        status = "unregistered",
+                                        message = result.msg, // 使用后端返回的实际消息
+                                        missingRoles = listOf(
+                                            RoleInfo("admin_role", "管理员角色"),
+                                            RoleInfo("fenrun_config", "分润配置"),
+                                            RoleInfo("prize_config", "奖品配置")
+                                        ),
+                                        boundRoles = emptyList(),
+                                        prizeCheck = PrizeCheck(false, 0, 16, "设备未注册，无法检测奖品"),
+                                        deviceInfo = DeviceInfoData(
+                                            installLocation = "未配置",
+                                            merchant = "未配置", 
+                                            isDebug = 1,
+                                            createTime = "",
+                                            updateTime = ""
+                                        )
                                     )
-                                )
-                                onSuccess(uninitializedData)
+                                    onSuccess(uninitializedData)
+                                }
+                                else -> {
+                                    val errorMsg = result.msg
+                                    Log.e(TAG, "API返回错误: $errorMsg")
+                                    onError(errorMsg)
+                                }
                             }
-                            else -> {
-                                val errorMsg = ErrorHandler.handleBusinessError(result.code, result.msg)
-                                ErrorHandler.logError(TAG, "设备初始化检测业务错误: $errorMsg")
-                                onError(errorMsg)
-                            }
+                        } else {
+                            val errorMsg = "响应数据为空"
+                            Log.e(TAG, errorMsg)
+                            onError(errorMsg)
                         }
                     } else {
-                        val errorMsg = ErrorHandler.handleApiError(response)
-                        ErrorHandler.logError(TAG, "设备初始化检测API错误: $errorMsg")
+                        val errorMsg = "网络请求失败: ${response.code()}"
+                        Log.e(TAG, errorMsg)
                         onError(errorMsg)
                     }
                 }
                 
                 override fun onFailure(call: Call<DeviceInitResponse>, t: Throwable) {
-                    val errorMsg = ErrorHandler.handleNetworkError(t)
-                    ErrorHandler.logError(TAG, "设备初始化检测网络错误", t)
+                    val errorMsg = "设备初始化状态检测失败: ${t.message}"
+                    Log.e(TAG, errorMsg, t)
                     onError(errorMsg)
                 }
             })

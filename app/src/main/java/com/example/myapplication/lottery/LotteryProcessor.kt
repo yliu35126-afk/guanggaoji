@@ -2,7 +2,6 @@ package com.example.myapplication.lottery
 
 import android.util.Log
 import com.example.myapplication.network.ApiManager
-import com.example.myapplication.network.ApiResponse
 import com.example.myapplication.model.*
 import retrofit2.Call
 import retrofit2.Callback
@@ -48,15 +47,15 @@ class LotteryProcessor {
         
         Log.d(TAG, "调用智能抽奖接口: deviceId=${request.deviceId}, configId=${request.configId}")
         
-        ApiManager.apiService.smartLottery(request).enqueue(object : Callback<ApiResponse<SmartLotteryResult>> {
+        ApiManager.apiService.smartLottery(request).enqueue(object : Callback<SmartLotteryResponse> {
             override fun onResponse(
-                call: Call<ApiResponse<SmartLotteryResult>>,
-                response: Response<ApiResponse<SmartLotteryResult>>
+                call: Call<SmartLotteryResponse>,
+                response: Response<SmartLotteryResponse>
             ) {
                 if (response.isSuccessful) {
-                    val apiResponse = response.body()
-                    if (apiResponse?.isSuccess() == true && apiResponse.data != null) {
-                        val data = apiResponse.data
+                    val smartLotteryResponse = response.body()
+                    if (smartLotteryResponse?.code == 1 && smartLotteryResponse.data != null) {
+                        val data = smartLotteryResponse.data
                         
                         // 根据智能抽奖返回的prize_id查找对应的奖品
                         val selectedPrize = prizeList.find { it.id == data.prizeId }
@@ -68,15 +67,14 @@ class LotteryProcessor {
                                 image = selectedPrize.prizeImage
                             )
                             
-                            Log.d(TAG, "✓ 智能抽奖成功: ${selectedPrize.prizeName} (ID: ${selectedPrize.id})")
-                            Log.d(TAG, "✓ 中奖状态: ${if (data.isWin) "中奖" else "未中奖"}")
-                            if (data.orderNo != null) {
-                                Log.d(TAG, "✓ 订单号: ${data.orderNo}")
-                            }
+                            Log.d(TAG, "✓ 智能抽奖成功: ${selectedPrize.prizeName} (ID: ${selectedPrize.id}, Sort: ${selectedPrize.sort})")
+                            Log.d(TAG, "✓ 抽奖详情: 原始概率=${data.originalProbability}%, 实际概率=${data.actualProbability}%")
+                            Log.d(TAG, "✓ 调整原因: ${data.adjustmentReason}")
+                            Log.d(TAG, "✓ 今日统计: 总次数=${data.totalPlaysToday}, 中奖=${data.totalWinsToday}, 中奖率=${data.winRateToday}%")
                             
                             val result = LotteryResult(
                                 userId = command.userId,
-                                result = if (data.isWin) "win" else "lose",
+                                result = "win",
                                 prizeInfo = prizeInfo,
                                 lotteryRecordId = generateLotteryRecordId()
                             )

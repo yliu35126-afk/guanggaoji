@@ -688,28 +688,27 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      * 设置默认奖品（API加载失败时使用）
      */
     private fun setupDefaultPrizes() {
-        // 使用自定义奖品图标资源
+        // 使用默认图片资源
         val defaultImages = listOf(
-            R.drawable.prize_iphone,
-            R.drawable.prize_gift,
-            R.drawable.prize_car,
-            R.drawable.prize_laptop,
-            R.drawable.prize_watch,
-            R.drawable.prize_headphone,
-            R.drawable.prize_camera,
-            R.drawable.prize_default,
-            R.drawable.prize_iphone,
-            R.drawable.prize_gift,
-            R.drawable.prize_car,
-            R.drawable.prize_laptop,
-            R.drawable.prize_watch,
-            R.drawable.prize_headphone,
-            R.drawable.prize_camera,
-            R.drawable.prize_default
+            android.R.drawable.ic_menu_camera,
+            android.R.drawable.ic_menu_gallery,
+            android.R.drawable.ic_menu_info_details,
+            android.R.drawable.ic_menu_manage,
+            android.R.drawable.ic_menu_send,
+            android.R.drawable.ic_menu_share,
+            android.R.drawable.ic_menu_slideshow,
+            android.R.drawable.ic_menu_view,
+            android.R.drawable.ic_menu_camera,
+            android.R.drawable.ic_menu_gallery,
+            android.R.drawable.ic_menu_info_details,
+            android.R.drawable.ic_menu_manage,
+            android.R.drawable.ic_menu_send,
+            android.R.drawable.ic_menu_share,
+            android.R.drawable.ic_menu_slideshow,
+            android.R.drawable.ic_menu_view
         )
         
         lotteryWheel.setPrizeImages(defaultImages)
-        Log.d("MainActivity", "已设置默认奖品图标，共${defaultImages.size}个")
     }
     
     /**
