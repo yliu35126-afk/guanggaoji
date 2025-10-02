@@ -1,0 +1,57 @@
+{
+  "api_config": {
+    "base_urls": {
+      "production": "https://yiqilishi.com.cn",
+      "development": "http://localhost:8000"
+    },
+    "endpoints": {
+      "api_base": "/api",
+      "admin_base": "/gWRGDVqZTd.php"
+    },
+    "current_environment": "production"
+  },
+  "unified_endpoints": {
+    "auth": {
+      "wechat_login": "/api/wechat/login",
+      "get_userinfo": "/api/wechat/userinfo"
+    },
+    "payment": {
+      "create_order": "/api/pay/create",
+      "query_order": "/api/pay/query",
+      "notify": "/api/pay/notify"
+    },
+    "lottery": {
+      "get_prizes": "/api/lottery/prizes",
+      "draw": "/api/lottery/draw"
+    },
+    "device": {
+      "get_info": "/api/device/info",
+      "get_config": "/api/device/config"
+    },
+    "qrcode": {
+      "generate": "/api/qrcode/generate"
+    }
+  },
+  "response_format": {
+    "success": {
+      "code": 1,
+      "msg": "操作成功",
+      "data": {}
+    },
+    "error": {
+      "code": 0,
+      "msg": "错误信息",
+      "data": null
+    }
+  },
+  "common_headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "YiQiLiShi-Client/1.0"
+  },
+  "timeout_config": {
+    "connect_timeout": 10000,
+    "read_timeout": 30000,
+    "write_timeout": 30000
+  }
+}

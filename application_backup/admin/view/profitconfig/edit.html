@@ -1,0 +1,158 @@
+<form id="edit-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+
+<style>
+/* 调整弹窗尺寸 */
+.layui-layer-iframe {
+    width: 900px !important;
+    height: 600px !important;
+}
+</style>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('配置名称')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-config_name" data-rule="required" class="form-control" name="row[config_name]" type="text" value="{$row.config_name|htmlentities}" placeholder="如：配置1、VIP配置">
+        </div>
+    </div>
+    
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">抽奖金额:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-lottery_amount" class="form-control" name="row[lottery_amount]" type="number" step="0.01" min="0" value="{$row.lottery_amount|default='0.00'}" placeholder="0.00">
+            <span class="help-block">设置抽奖金额，单位：元</span>
+        </div>
+    </div>
+    
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">角色分润设置:</label>
+        <div class="col-xs-12 col-sm-8">
+            <table class="table table-bordered">
+                <thead>
+                    <tr>
+                        <th>角色组</th>
+                        <th>分润金额(元)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {foreach $roleGroupList as $roleId => $roleName}
+                    <tr>
+                        <td>{$roleName}</td>
+                        <td>
+                            <div class="input-group">
+                                <input type="number" step="0.01" min="0" 
+                                       name="role_amounts[{$roleId}]" 
+                                       class="form-control role-amount-input" 
+                                       value="{$roleAmounts[$roleId]|default='0.00'}" 
+                                       placeholder="0.00"
+                                       data-role-id="{$roleId}">
+                                <span class="input-group-addon percentage-display" id="percentage-{$roleId}">0%</span>
+                            </div>
+                        </td>
+                    </tr>
+                    {/foreach}
+                </tbody>
+            </table>
+            <span class="help-block">为每个角色组设置分润金额，支持小数点后2位</span>
+        </div>
+    </div>
+
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-success btn-embossed disabled">{:__('OK')}</button>
+            <button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button>
+        </div>
+    </div>
+</form>
+        <label class="control-label col-xs-12 col-sm-2"></label>
+    </div>
+</form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // 获取抽奖金额输入框
+    var lotteryAmountInput = document.getElementById('c-lottery_amount');
+    var roleAmountInputs = document.querySelectorAll('.role-amount-input');
+    
+    // 计算并更新百分比
+    function updatePercentages() {
+        var lotteryAmount = parseFloat(lotteryAmountInput.value) || 0;
+        var totalAmount = 0;
+        
+        // 计算总金额
+        roleAmountInputs.forEach(function(input) {
+            totalAmount += parseFloat(input.value) || 0;
+        });
+        
+        // 更新每个角色的百分比
+        roleAmountInputs.forEach(function(input) {
+            var roleId = input.getAttribute('data-role-id');
+            var amount = parseFloat(input.value) || 0;
+            var percentage = lotteryAmount > 0 ? ((amount / lotteryAmount) * 100).toFixed(2) : 0;
+            
+            var percentageSpan = document.getElementById('percentage-' + roleId);
+            if (percentageSpan) {
+                percentageSpan.textContent = percentage + '%';
+                
+                // 根据百分比设置颜色
+                percentageSpan.className = 'input-group-addon percentage-display';
+                if (percentage > 100) {
+                    percentageSpan.classList.add('text-danger');
+                } else if (percentage > 80) {
+                    percentageSpan.classList.add('text-warning');
+                } else {
+                    percentageSpan.classList.add('text-success');
+                }
+            }
+        });
+        
+        // 显示总百分比
+        var totalPercentage = lotteryAmount > 0 ? ((totalAmount / lotteryAmount) * 100).toFixed(2) : 0;
+        updateTotalPercentage(totalPercentage);
+    }
+    
+    // 更新总百分比显示
+    function updateTotalPercentage(totalPercentage) {
+        var totalRow = document.getElementById('total-percentage-row');
+        
+        // 如果还没有总计行，添加一行
+        if (!totalRow) {
+            var tbody = document.querySelector('table tbody');
+            totalRow = document.createElement('tr');
+            totalRow.id = 'total-percentage-row';
+            totalRow.style.backgroundColor = '#f9f9f9';
+            totalRow.style.fontWeight = 'bold';
+            totalRow.innerHTML = '<td>总计</td><td><span id="total-percentage" class="text-primary">0%</span></td>';
+            tbody.appendChild(totalRow);
+        }
+        
+        var totalSpan = document.getElementById('total-percentage');
+        if (totalSpan) {
+            totalSpan.textContent = totalPercentage + '%';
+            
+            // 根据总百分比设置颜色
+            totalSpan.className = '';
+            if (totalPercentage > 100) {
+                totalSpan.classList.add('text-danger');
+            } else if (totalPercentage == 100) {
+                totalSpan.classList.add('text-success');
+            } else {
+                totalSpan.classList.add('text-primary');
+            }
+        }
+    }
+    
+    // 监听金额输入框变化
+    roleAmountInputs.forEach(function(input) {
+        input.addEventListener('input', updatePercentages);
+    });
+    
+    // 监听抽奖金额变化
+    if (lotteryAmountInput) {
+        lotteryAmountInput.addEventListener('input', updatePercentages);
+    }
+    
+    // 初始化显示
+    updatePercentages();
+});
+</script>

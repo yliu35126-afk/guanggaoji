@@ -1,0 +1,1108 @@
+<?php
+
+namespace app\admin\controller;
+
+use app\common\controller\Backend;
+use think\Db;
+use think\exception\PDOException;
+use think\exception\ValidateException;
+use Exception;
+
+/**
+ * 设备管理管理
+ *
+ * @icon fa fa-circle-o
+ */
+class Device extends Backend
+{
+
+    /**
+     * Device模型对象
+     * @var \app\admin\model\Device
+     */
+    protected $model = null;
+
+    public function _initialize()
+    {
+        parent::_initialize();
+        $this->model = new \app\admin\model\Device;
+        
+        // 动态获取所有角色组的用户列表
+        $roleGroups = \app\admin\model\AuthGroup::where('status', 'normal')->select();
+        $roleData = [];
+        
+        foreach ($roleGroups as $group) {
+            // 根据角色名称映射到对应的变量名
+            $listName = $this->getRoleListName($group->name);
+            if ($listName) {
+                $roleData[$listName] = $this->getRoleUsers($group->id);
+            }
+        }
+        
+        $this->view->assign($roleData);
+    }
+    
+    /**
+     * 根据角色名称获取对应的列表变量名
+     */
+    private function getRoleListName($groupName)
+    {
+        $mapping = [
+            '省代理' => 'shengDailiList',
+            '市代理' => 'shiDailiList', 
+            '区县代理' => 'quxianDailiList',
+            '设备购买者' => 'shebeiGoumaizheList',
+            '设备铺设者' => 'shebeiPushezheList',
+            '实体商家' => 'shitiShangjiaList',
+            '奖品供应商' => 'jiangpinGongyingshangList'
+        ];
+        
+        return isset($mapping[$groupName]) ? $mapping[$groupName] : null;
+    }
+    
+    /**
+     * 获取指定角色的用户列表
+     */
+    private function getRoleUsers($group_id)
+    {
+        $users = \app\admin\model\Admin::alias('a')
+            ->join('fa_auth_group_access aga', 'a.id = aga.uid')
+            ->where('aga.group_id', $group_id)
+            ->where('a.status', 'normal')
+            ->field('a.id, a.username, a.nickname')
+            ->select();
+        
+        $list = [];
+        foreach ($users as $user) {
+            $list[$user['id']] = $user['nickname'] ?: $user['username'];
+        }
+        
+        return $list;
+    }
+    
+    /**
+     * 检查当前用户是否为奖品供应商
+     */
+    private function isSupplier()
+    {
+        return \app\common\library\PermissionService::isSupplier($this->auth->id);
+    }
+    
+    /**
+     * 根据当前用户角色添加查询条件
+     */
+    private function addRoleFilter($model)
+    {
+        // 如果是超级管理员，不添加任何过滤条件
+        if ($this->auth->isSuperAdmin()) {
+            return $model;
+        }
+        
+        // 获取用户的角色组
+        $userGroups = \app\admin\model\AuthGroupAccess::where('uid', $this->auth->id)
+            ->column('group_id');
+        
+        if (empty($userGroups)) {
+            // 如果没有角色组，返回空结果
+            return $model->where('1=0');
+        }
+        
+        // 使用DevicePermissionService进行权限检查
+        $devicePermissionService = new \app\admin\service\DevicePermissionService();
+        
+        $conditions = [];
+        
+        foreach ($userGroups as $groupId) {
+            switch ($groupId) {
+                case 7: // 省代理
+                case 8: // 市代理  
+                case 9: // 区县代理
+                    // 代理用户通过地区权限过滤设备
+                    $manageableAreas = $devicePermissionService->getUserManageableAreaIds($this->auth->id);
+                    if (!empty($manageableAreas)) {
+                        $conditions[] = function($query) use ($manageableAreas) {
+                            $query->whereIn('province_code', $manageableAreas)
+                                  ->whereOr('city_code', 'in', $manageableAreas)
+                                  ->whereOr('district_code', 'in', $manageableAreas);
+                        };
+                    }
+                    break;
+                case 10: // 设备购买者
+                    $conditions[] = function($query) {
+                        $query->where('shebei_goumaizhe_id', '=', $this->auth->id);
+                    };
+                    break;
+                case 11: // 设备铺设者
+                    $conditions[] = function($query) {
+                        $query->where('shebei_pushezhe_id', '=', $this->auth->id);
+                    };
+                    break;
+                case 12: // 实体商家
+                    $conditions[] = function($query) {
+                        $query->where('shiti_shangjia_id', '=', $this->auth->id);
+                    };
+                    break;
+                case 13: // 奖品供应商
+                    // 兼容多选字段 jiangpin_gongyingshang_ids(JSON)；旧字段仅在存在时使用
+                    $uid = intval($this->auth->id);
+                    $fields = \think\Db::name('device')->getTableFields();
+                    $conditions[] = function($query) use ($uid, $fields) {
+                        $query->where(function($q) use ($uid, $fields) {
+                            // JSON_SEARCH（MySQL 5.7+），以及字符串包含回退
+                            $q->whereRaw("JSON_SEARCH(COALESCE(jiangpin_gongyingshang_ids, '[]'), 'one', '".$uid."') IS NOT NULL")
+                              ->whereOr('jiangpin_gongyingshang_ids', 'LIKE', '%\"'.$uid.'\"%');
+                            // 如果旧单选字段存在，再添加 OR 条件
+                            if (in_array('jiangpin_gongyingshang_id', $fields)) {
+                                $q->whereOr('jiangpin_gongyingshang_id', '=', $uid);
+                            }
+                        });
+                    };
+                    break;
+            }
+        }
+        
+        if (empty($conditions)) {
+            // 如果没有匹配的角色，返回空结果
+            return $model->where('1=0');
+        }
+        
+        // 使用 OR 组合闭包条件（用户可能有多个角色）
+        return $model->where(function($query) use ($conditions) {
+            foreach ($conditions as $condition) {
+                // 每个条件是一个闭包，按 OR 组合
+                $query->whereOr($condition);
+            }
+        });
+    }
+
+    /**
+     * 设备详情
+     */
+    public function detail()
+    {
+        $ids = $this->request->param("ids");
+        
+        if (!$ids) {
+            $this->error(__('Parameter %s can not be empty', 'ids'));
+        }
+        
+        $row = $this->model->get($ids);
+        if (!$row) {
+            $this->error(__('No Results were found'));
+        }
+        
+        // 权限检查：非超级管理员只能查看自己相关的设备
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::canAccessDevice($row, $this->auth->id)) {
+                $this->error(__('You have no permission'));
+            }
+        }
+        
+        // 获取当前用户的角色信息，用于模板中的权限控制
+        $userRoles = \app\common\library\PermissionService::getUserRoles($this->auth->id);
+        $this->view->assign("userRoles", $userRoles);
+        $this->view->assign("currentUserId", $this->auth->id);
+        $this->view->assign("isSuperAdmin", $this->auth->isSuperAdmin());
+        
+        // 获取设备收入统计数据（必须使用设备的device_id，而非主键id）
+        try {
+            $revenueStats = \app\common\library\ReportService::getDeviceRevenueStats($row['device_id']);
+            $this->view->assign("revenueStats", $revenueStats);
+        } catch (\Exception $e) {
+            // 如果获取统计数据失败，设置默认值
+            $this->view->assign("revenueStats", [
+                'total_orders' => 0,
+                'total_amount' => 0,
+                'paid_orders' => 0,
+                'paid_amount' => 0,
+                'prize_orders' => 0,
+                'prize_amount' => 0,
+                'daily_stats' => [],
+                'recent_orders' => []
+            ]);
+        }
+        
+        $this->view->assign("row", $row);
+        return $this->view->fetch();
+    }
+
+    /**
+     * 添加设备，兼容lottery_amounts
+     */
+    public function add()
+    {
+        if (false === $this->request->isPost()) {
+            // 获取分润配置列表
+            $profitConfigList = Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id,config_name,lottery_amount,config_data')
+                ->order('id desc')
+                ->select();
+            
+            $this->view->assign('profitConfigList', $profitConfigList);
+            
+            return $this->view->fetch();
+        }
+        $params = $this->request->post('row/a');
+        if (empty($params)) {
+            $this->error(__('Parameter %s can not be empty', ''));
+        }
+        $params = $this->preExcludeFields($params);
+        
+        // 调试：记录接收到的数据
+        error_log('Device add - 接收到的参数: ' . json_encode($params));
+        
+        // 处理抽奖金额数组
+        if (isset($params['lottery_amounts']) && is_array($params['lottery_amounts'])) {
+            // 新格式：带id、金额和多个奖品(含概率)的对象数组
+            $amounts = [];
+            foreach ($params['lottery_amounts'] as $id => $item) {
+                if (is_array($item) && isset($item['amount']) && $item['amount'] !== '' && $item['amount'] > 0) {
+                    $amountConfig = [
+                        'id' => (int)$id,
+                        'amount' => $item['amount'],
+                        'prizes' => []
+                    ];
+                    
+                    // 处理奖品配置（支持多个奖品及概率）
+                    if (isset($item['prize_id']) && !empty($item['prize_id'])) {
+                        $prizeData = $item['prize_id'];
+                        
+                        // 如果是JSON字符串，解析为数组（新的多奖品格式）
+                        if (is_string($prizeData) && strpos($prizeData, '[') === 0) {
+                            $prizesArray = json_decode($prizeData, true);
+                            if (is_array($prizesArray)) {
+                                foreach ($prizesArray as $prize) {
+                                    $amountConfig['prizes'][] = [
+                                        'id' => (int)$prize['id'],
+                                        'name' => $prize['name'],
+                                        'probability' => floatval($prize['probability']),
+                                        'type' => $prize['type']
+                                    ];
+                                }
+                            }
+                        } else {
+                            // 兼容旧的单奖品格式
+                            $amountConfig['prizes'][] = [
+                                'id' => (int)$prizeData,
+                                'name' => isset($item['prize_name']) ? $item['prize_name'] : '',
+                                'probability' => 100.0, // 单奖品默认100%概率
+                                'type' => isset($item['prize_type']) ? $item['prize_type'] : ''
+                            ];
+                        }
+                    }
+                    
+                    $amounts[] = $amountConfig;
+                }
+            }
+            $params['lottery_amounts'] = json_encode($amounts, JSON_UNESCAPED_UNICODE);
+            error_log('Device add - 处理后的lottery_amounts: ' . $params['lottery_amounts']);
+        } else {
+            $params['lottery_amounts'] = json_encode([]);
+            error_log('Device add - 未收到lottery_amounts或格式错误，设置为空数组');
+        }
+        
+        if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
+            $params[$this->dataLimitField] = $this->auth->id;
+        }
+        $result = false;
+        Db::startTrans();
+        try {
+            //是否采用模型验证
+            if ($this->modelValidate) {
+                $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
+                $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.add' : $name) : $this->modelValidate;
+                $this->model->validateFailException()->validate($validate);
+            }
+            $result = $this->model->allowField(true)->save($params);
+            Db::commit();
+        } catch (ValidateException|PDOException|Exception $e) {
+            Db::rollback();
+            $this->error($e->getMessage());
+        }
+        if ($result === false) {
+            $this->error(__('No rows were inserted'));
+        }
+        $this->success();
+    }
+
+
+
+    /**
+     * 默认生成的控制器所继承的父类中有index/add/edit/del/multi五个基础方法、destroy/restore/recyclebin三个回收站方法
+     * 因此在当前控制器中可不用编写增删改查的代码,除非需要自己控制这部分逻辑
+     * 需要将application/admin/library/traits/Backend.php中对应的方法复制到当前控制器,然后进行修改
+     */
+
+    /**
+     * 获取设备抽奖金额
+     */
+    public function getLotteryAmounts()
+    {
+        $id = $this->request->get('id');
+        if (!$id) {
+            $this->error('参数错误');
+        }
+        
+        $row = $this->model->get($id);
+        if (!$row) {
+            $this->error('设备不存在');
+        }
+        
+        // 调试信息
+        error_log('getLotteryAmounts - 设备ID: ' . $id);
+        error_log('getLotteryAmounts - lottery_amounts字段: ' . $row['lottery_amounts']);
+        
+        $lotteryAmounts = [];
+        if (!empty($row['lottery_amounts'])) {
+            try {
+                $amounts = json_decode($row['lottery_amounts'], true);
+                error_log('getLotteryAmounts - 解析结果: ' . json_encode($amounts));
+                
+                if (is_array($amounts)) {
+                    // 转换为带id的格式
+                    foreach ($amounts as $index => $amount) {
+                        if (is_array($amount) && isset($amount['id'], $amount['amount'])) {
+                            // 已经是新格式
+                            $lotteryAmounts[] = $amount;
+                        } else {
+                            // 旧格式，转换为新格式
+                            $lotteryAmounts[] = [
+                                'id' => $index + 1,
+                                'amount' => (string)$amount
+                            ];
+                        }
+                    }
+                }
+            } catch (Exception $e) {
+                error_log('getLotteryAmounts - 解析错误: ' . $e->getMessage());
+                // 忽略解析错误
+            }
+        }
+        
+        error_log('getLotteryAmounts - 最终返回: ' . json_encode($lotteryAmounts));
+        $this->success('获取成功', $lotteryAmounts);
+    }
+
+    /**
+     * 获取设备在线状态
+     */
+    public function online_status()
+    {
+        try {
+            // 调用WebSocket服务器的API获取在线设备
+            $websocket_url = 'http://localhost:3001/devices';
+            $ch = curl_init();
+            curl_setopt($ch, CURLOPT_URL, $websocket_url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+            
+            $response = curl_exec($ch);
+            $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            
+            if ($http_code === 200 && $response) {
+                $data = json_decode($response, true);
+                if ($data && isset($data['devices'])) {
+                    // 将在线设备信息转换为以device_id为键的数组
+                    $online_devices = [];
+                    foreach ($data['devices'] as $device) {
+                        $online_devices[$device['device_id']] = [
+                            'connected_at' => $device['connected_at'],
+                            'last_heartbeat' => $device['last_heartbeat'],
+                            'device_type' => $device['device_type']
+                        ];
+                    }
+                    
+                    $this->success('获取成功', null, $online_devices);
+                } else {
+                    $this->success('获取成功', null, []);
+                }
+            } else {
+                $this->error('WebSocket服务器连接失败');
+            }
+        } catch (\Exception $e) {
+            $this->error('获取设备在线状态失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 重写index方法，添加在线状态信息
+     */
+    public function index()
+    {
+        // 获取在线设备信息（兼容未启用cURL的环境，避免500错误）
+        $websocket_url = 'http://localhost:3001/devices';
+        $online_devices = [];
+        
+        if (function_exists('curl_init')) {
+            try {
+                $ch = curl_init();
+                curl_setopt($ch, CURLOPT_URL, $websocket_url);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                
+                $response = curl_exec($ch);
+                $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                
+                if ($http_code === 200 && $response) {
+                    $data = json_decode($response, true);
+                    if ($data && isset($data['devices'])) {
+                        foreach ($data['devices'] as $device) {
+                            $online_devices[$device['device_id']] = $device;
+                        }
+                    }
+                }
+            } catch (\Exception $e) {
+                // 忽略WebSocket连接错误，继续显示基本信息
+            }
+        }
+        
+        // 如果是AJAX请求
+        if ($this->request->isAjax()) {
+            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+            
+            // 根据用户角色添加过滤条件
+            $model = $this->addRoleFilter($this->model);
+            
+            $list = $model
+                ->where($where)
+                ->order($sort, $order)
+                ->paginate($limit);
+            
+            $result = array("total" => $list->total(), "rows" => $list->items());
+            
+            // 为每个设备添加在线状态信息
+            foreach ($result['rows'] as &$row) {
+                $device_id = isset($row['device_id']) ? $row['device_id'] : (is_object($row) ? $row->device_id : '');
+                if ($device_id && isset($online_devices[$device_id])) {
+                    // 更新数据库中的心跳信息
+                    $this->model->where('device_id', $device_id)->update([
+                        'last_heartbeat_time' => $online_devices[$device_id]['last_heartbeat'],
+                        'last_online_time' => $online_devices[$device_id]['connected_at'],
+                        'device_type_cache' => $online_devices[$device_id]['device_type']
+                    ]);
+                    
+                    if (is_object($row)) {
+                        $row->is_online = 1;
+                        $row->connected_at = $online_devices[$device_id]['connected_at'];
+                        $row->last_heartbeat = $online_devices[$device_id]['last_heartbeat'];
+                        $row->device_type = $online_devices[$device_id]['device_type'];
+                        
+                        // 计算心跳时间差
+                        $last_heartbeat = strtotime($online_devices[$device_id]['last_heartbeat']);
+                        $now = time();
+                        $heartbeat_diff = $now - $last_heartbeat;
+                        $row->heartbeat_status = $heartbeat_diff < 300 ? 'healthy' : 'warning';
+                    } else {
+                        $row['is_online'] = 1;
+                        $row['connected_at'] = $online_devices[$device_id]['connected_at'];
+                        $row['last_heartbeat'] = $online_devices[$device_id]['last_heartbeat'];
+                        $row['device_type'] = $online_devices[$device_id]['device_type'];
+                        
+                        // 计算心跳时间差
+                        $last_heartbeat = strtotime($online_devices[$device_id]['last_heartbeat']);
+                        $now = time();
+                        $heartbeat_diff = $now - $last_heartbeat;
+                        $row['heartbeat_status'] = $heartbeat_diff < 300 ? 'healthy' : 'warning';
+                    }
+                } else {
+                    // 设备离线时，从数据库读取最后的心跳信息
+                    $cached_data = $this->model->where('device_id', $device_id)->field('last_heartbeat_time, last_online_time, device_type_cache')->find();
+                    
+                    if (is_object($row)) {
+                        $row->is_online = 0;
+                        $row->connected_at = $cached_data ? $cached_data['last_online_time'] : '';
+                        $row->last_heartbeat = $cached_data ? $cached_data['last_heartbeat_time'] : '';
+                        $row->device_type = $cached_data ? $cached_data['device_type_cache'] : '';
+                        $row->heartbeat_status = 'offline';
+                    } else {
+                        $row['is_online'] = 0;
+                        $row['connected_at'] = $cached_data ? $cached_data['last_online_time'] : '';
+                        $row['last_heartbeat'] = $cached_data ? $cached_data['last_heartbeat_time'] : '';
+                        $row['device_type'] = $cached_data ? $cached_data['device_type_cache'] : '';
+                        $row['heartbeat_status'] = 'offline';
+                    }
+                }
+            }
+            
+            // 返回FastAdmin表格所需的纯数据结构 {total, rows}
+            return json($result);
+        }
+        
+        return $this->view->fetch();
+    }
+    
+    /**
+     * 编辑
+     */
+    public function edit($ids = null)
+    {
+        $row = $this->model->get($ids);
+        if (!$row) {
+            $this->error(__('No Results were found'));
+        }
+        
+        // 权限检查：非超级管理员只能编辑自己相关的设备
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::canAccessDevice($row, $this->auth->id)) {
+                $this->error(__('You have no permission'));
+            }
+        }
+        
+        if (false === $this->request->isPost()) {
+            // 处理lottery_amounts字段，确保JavaScript能正确解析
+            $lotteryAmounts = [];
+            if (!empty($row['lottery_amounts'])) {
+                try {
+                    $lotteryAmounts = json_decode($row['lottery_amounts'], true);
+                    if (!is_array($lotteryAmounts)) {
+                        $lotteryAmounts = [];
+                    }
+                } catch (Exception $e) {
+                    $lotteryAmounts = [];
+                }
+            }
+            
+            // 生成或获取设备二维码
+            $qrcodeUrl = $this->generateDeviceQrcode($row['device_id']);
+            
+            // 获取分润配置列表
+            $profitConfigList = Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id,config_name,lottery_amount,config_data')
+                ->order('id desc')
+                ->select();
+            
+            // 处理分润配置IDs
+            $profitConfigIds = [];
+            if (!empty($row['profit_config_ids'])) {
+                try {
+                    $profitConfigIds = json_decode($row['profit_config_ids'], true);
+                    if (!is_array($profitConfigIds)) {
+                        $profitConfigIds = [];
+                    }
+                } catch (Exception $e) {
+                    $profitConfigIds = [];
+                }
+            }
+            // 如果profit_config_ids为空但有单个profit_config_id，就转换一下
+            if (empty($profitConfigIds) && !empty($row['profit_config_id'])) {
+                $profitConfigIds = [$row['profit_config_id']];
+            }
+            
+            // 处理多选奖品供应商IDs
+            $jiangpinGongyingshangIds = [];
+            if (!empty($row['jiangpin_gongyingshang_ids'])) {
+                try {
+                    $jiangpinGongyingshangIds = json_decode($row['jiangpin_gongyingshang_ids'], true);
+                    if (!is_array($jiangpinGongyingshangIds)) {
+                        $jiangpinGongyingshangIds = [];
+                    }
+                } catch (Exception $e) {
+                    $jiangpinGongyingshangIds = [];
+                }
+            }
+            // 如果新字段为空但有单个奖品供应商ID，就转换一下
+            if (empty($jiangpinGongyingshangIds) && !empty($row['jiangpin_gongyingshang_id'])) {
+                $jiangpinGongyingshangIds = [$row['jiangpin_gongyingshang_id']];
+            }
+            
+            // 确保角色列表数据被正确分配
+            // 动态获取所有角色组的用户列表
+            $roleGroups = \app\admin\model\AuthGroup::where('status', 'normal')->select();
+            $roleData = [];
+            
+            foreach ($roleGroups as $group) {
+                // 根据角色名称映射到对应的变量名
+                $listName = $this->getRoleListName($group->name);
+                if ($listName) {
+                    $roleData[$listName] = $this->getRoleUsers($group->id);
+                }
+            }
+            
+            // 获取省市区数据
+            $provinceList = $this->getProvinceList();
+            $cityList = [];
+            $districtList = [];
+            
+            // 如果设备已有省市区信息，加载对应的城市和区县列表
+            if (!empty($row['province_code'])) {
+                $cityList = $this->getCityList($row['province_code']);
+            }
+            if (!empty($row['city_code'])) {
+                $districtList = $this->getDistrictList($row['city_code']);
+            }
+            
+            $assignData = array_merge([
+                'row' => $row,
+                'lotteryAmountsJson' => json_encode($lotteryAmounts, JSON_UNESCAPED_UNICODE),
+                'qrcodeUrl' => $qrcodeUrl,
+                'profitConfigList' => $profitConfigList,
+                'profitConfigIds' => $profitConfigIds,  // 添加分润配置IDs
+                'jiangpinGongyingshangIds' => $jiangpinGongyingshangIds, // 添加多选供应商IDs
+                'provinceList' => $provinceList,
+                'cityList' => $cityList,
+                'districtList' => $districtList,
+            ], $roleData);
+            
+            $this->view->assign($assignData);
+            
+            return $this->view->fetch();
+        }
+        $params = $this->request->post('row/a');
+        
+        if (empty($params)) {
+            $this->error(__('Parameter %s can not be empty', ''));
+        }
+        
+        $params = $this->preExcludeFields($params);
+        
+        // 处理抽奖金额数组
+        if (isset($params['lottery_amounts']) && is_array($params['lottery_amounts'])) {
+            // 新格式：带id、金额和多个奖品(含概率)的对象数组
+            $amounts = [];
+            foreach ($params['lottery_amounts'] as $id => $item) {
+                if (is_array($item) && isset($item['amount']) && $item['amount'] !== '' && $item['amount'] > 0) {
+                    $amountConfig = [
+                        'id' => (int)$id,
+                        'amount' => $item['amount'],
+                        'prizes' => []
+                    ];
+                    
+                    // 处理奖品配置（支持多个奖品及概率）
+                    if (isset($item['prize_id']) && !empty($item['prize_id'])) {
+                        $prizeData = $item['prize_id'];
+                        
+                        // 如果是JSON字符串，解析为数组（新的多奖品格式）
+                        if (is_string($prizeData) && strpos($prizeData, '[') === 0) {
+                            $prizesArray = json_decode($prizeData, true);
+                            if (is_array($prizesArray)) {
+                                foreach ($prizesArray as $prize) {
+                                    $amountConfig['prizes'][] = [
+                                        'id' => (int)$prize['id'],
+                                        'name' => $prize['name'],
+                                        'probability' => floatval($prize['probability']),
+                                        'type' => $prize['type']
+                                    ];
+                                }
+                            }
+                        } else {
+                            // 兼容旧的单奖品格式
+                            $amountConfig['prizes'][] = [
+                                'id' => (int)$prizeData,
+                                'name' => isset($item['prize_name']) ? $item['prize_name'] : '',
+                                'probability' => 100.0, // 单奖品默认100%概率
+                                'type' => isset($item['prize_type']) ? $item['prize_type'] : ''
+                            ];
+                        }
+                    }
+                    
+                    $amounts[] = $amountConfig;
+                }
+            }
+            $params['lottery_amounts'] = json_encode($amounts, JSON_UNESCAPED_UNICODE);
+        } else {
+            $params['lottery_amounts'] = json_encode([]);
+        }
+        
+        // 处理分润配置IDs数组
+        if (isset($params['profit_config_ids']) && is_array($params['profit_config_ids'])) {
+            $params['profit_config_ids'] = json_encode($params['profit_config_ids']);
+        } else {
+            $params['profit_config_ids'] = json_encode([]);
+        }
+        
+        // 处理多选奖品供应商IDs数组
+        if (isset($params['jiangpin_gongyingshang_ids']) && is_array($params['jiangpin_gongyingshang_ids'])) {
+            $params['jiangpin_gongyingshang_ids'] = json_encode($params['jiangpin_gongyingshang_ids']);
+        } else {
+            $params['jiangpin_gongyingshang_ids'] = json_encode([]);
+        }
+        
+        // 防止设备ID被修改
+        if (isset($params['device_id'])) {
+            unset($params['device_id']);
+        }
+        
+        $result = false;
+        Db::startTrans();
+        try {
+            //是否采用模型验证
+            if ($this->modelValidate) {
+                $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
+                $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.edit' : $name) : $this->modelValidate;
+                $row->validateFailException()->validate($validate);
+            }
+            $result = $row->allowField(true)->save($params);
+            Db::commit();
+        } catch (ValidateException|PDOException|Exception $e) {
+            Db::rollback();
+            $this->error($e->getMessage());
+        }
+        if (false === $result) {
+            $this->error(__('No rows were updated'));
+        }
+        $this->success();
+    }
+    
+    /**
+     * 删除
+     */
+    public function del($ids = null)
+    {
+        if (!$this->request->isPost()) {
+            $this->error(__("Invalid parameters"));
+        }
+        $ids = $ids ?: $this->request->post("ids");
+        if (empty($ids)) {
+            $this->error(__('Parameter %s can not be empty', 'ids'));
+        }
+        $pk = $this->model->getPk();
+        $list = $this->model->where($pk, 'in', $ids)->select();
+        
+        // 权限检查：非超级管理员只能删除自己相关的设备
+        if (!$this->auth->isSuperAdmin()) {
+            $agentRegionService = new \app\admin\service\AgentRegionService();
+            $userGroups = \app\admin\model\AuthGroupAccess::where('uid', $this->auth->id)
+                ->column('group_id');
+                
+            foreach ($list as $item) {
+                $hasPermission = false;
+                foreach ($userGroups as $groupId) {
+                    switch ($groupId) {
+                        case 7: // 省代理
+                        case 8: // 市代理
+                        case 9: // 区县代理
+                            // 检查设备地区是否在代理管辖范围内
+                            $devicePermissionService = new \app\admin\service\DevicePermissionService();
+                            $manageableAreas = $devicePermissionService->getUserManageableAreaIds($this->auth->id);
+                            if (!empty($manageableAreas)) {
+                                $deviceAreas = [$item['province_code'], $item['city_code'], $item['district_code']];
+                                if (array_intersect($deviceAreas, $manageableAreas)) {
+                                    $hasPermission = true;
+                                }
+                            }
+                            break;
+                            break;
+                        case 10: // 设备购买者
+                            if ($item['shebei_goumaizhe_id'] == $this->auth->id) $hasPermission = true;
+                            break;
+                        case 11: // 设备铺设者
+                            if ($item['shebei_pushezhe_id'] == $this->auth->id) $hasPermission = true;
+                            break;
+                        case 12: // 实体商家
+                            if ($item['shiti_shangjia_id'] == $this->auth->id) $hasPermission = true;
+                            break;
+                        case 13: // 奖品供应商
+                            if ($item['jiangpin_gongyingshang_id'] == $this->auth->id) $hasPermission = true;
+                            break;
+                    }
+                }
+                if (!$hasPermission) {
+                    $this->error(__('You have no permission'));
+                }
+            }
+        }
+        
+        $count = 0;
+        Db::startTrans();
+        try {
+            foreach ($list as $item) {
+                $count += $item->delete();
+            }
+            Db::commit();
+        } catch (PDOException|Exception $e) {
+            Db::rollback();
+            $this->error($e->getMessage());
+        }
+        if ($count) {
+            $this->success();
+        } else {
+            $this->error(__('No rows were deleted'));
+        }
+    }
+    
+    /**
+     * 生成或获取设备二维码
+     */
+    private function generateDeviceQrcode($device_id)
+    {
+        try {
+            // 先查看数据库是否已有二维码
+            $qrcode_url = Db::name('device')->where('device_id', $device_id)->value('qrcode_url');
+            if ($qrcode_url && stripos($qrcode_url, 'http') === 0) {
+                return $qrcode_url;
+            }
+            
+            // 调用API接口生成二维码
+            $url = request()->domain() . '/api/qrcode/generate';
+            $data = [
+                'device_code' => $device_id,
+                'page' => 'pages/index/index'
+            ];
+            
+            $result = $this->httpPost($url, $data);
+            if ($result && isset($result['code']) && $result['code'] == 1) {
+                return $result['data']['qrcode_url'] ?? null;
+            }
+            
+            return null;
+        } catch (Exception $e) {
+            // 生成失败时返回null，页面可以显示错误信息
+            return null;
+        }
+    }
+    
+    /**
+     * HTTP POST请求
+     */
+    private function httpPost($url, $data)
+    {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        
+        $response = curl_exec($ch);
+        curl_close($ch);
+        
+        return $response ? json_decode($response, true) : null;
+    }
+
+    /**
+     * 获取供应商奖品数据
+     */
+    public function getSupplierPrizes()
+    {
+        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
+                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
+            }
+        }
+        
+        $supplierId = $this->request->param('supplier_id');
+        // （已删除）调试日志：请求参数
+        
+        if (!$supplierId) {
+            // （已删除）调试日志：供应商ID为空
+            return json(['code' => 0, 'msg' => '供应商ID不能为空', 'data' => []]);
+        }
+        
+        try {
+            // 查询奖品供应商的奖品数据
+            $prizes = Db::name('prize')
+                ->where('supplier_user_id', $supplierId)
+                ->where('status', 1) // 只查询正常状态的奖品
+                ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                ->order('sort asc, id asc')
+                ->select();
+            // （已删除）调试日志：查询数量统计
+            
+            // 处理奖品数据格式
+            foreach ($prizes as &$prize) {
+                $prize['type'] = 'supplier';
+                $prize['price'] = floatval($prize['price']); // 中奖概率当作价值显示
+            }
+            
+            return json(['code' => 1, 'msg' => '获取成功', 'data' => $prizes]);
+        } catch (Exception $e) {
+            // （已删除）调试日志：异常信息
+            return json(['code' => 0, 'msg' => '获取奖品数据失败: ' . $e->getMessage(), 'data' => []]);
+        }
+    }
+    
+    /**
+     * 获取商家奖品数据
+     */
+    public function getMerchantPrizes()
+    {
+        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
+                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
+            }
+        }
+        
+        $merchantId = $this->request->param('merchant_id');
+        
+        if (!$merchantId) {
+            return json(['code' => 0, 'msg' => '商家ID不能为空', 'data' => []]);
+        }
+        
+        try {
+            // 查询实体商家的奖品数据
+            $prizes = Db::name('prize')
+                ->where('merchant_user_id', $merchantId)
+                ->where('status', 1) // 只查询正常状态的奖品
+                ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                ->order('sort asc, id asc')
+                ->select();
+            
+            // 处理奖品数据格式
+            foreach ($prizes as &$prize) {
+                $prize['type'] = 'merchant';
+                $prize['price'] = floatval($prize['price']); // 中奖概率当作价值显示
+            }
+            
+            return json(['code' => 1, 'msg' => '获取成功', 'data' => $prizes]);
+        } catch (Exception $e) {
+            return json(['code' => 0, 'msg' => '获取奖品数据失败: ' . $e->getMessage(), 'data' => []]);
+        }
+    }
+
+    /**
+     * 保存分润配置奖品
+     */
+    public function savePrizes()
+    {
+        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
+                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
+            }
+        }
+        
+        $profitConfigId = $this->request->param('profit_config_id');
+        $prizesJson = $this->request->param('prizes'); // 奖品JSON字符串
+        $prizeType = $this->request->param('prize_type'); // supplier 或 merchant
+        
+        if (!$profitConfigId) {
+            return json(['code' => 0, 'msg' => '分润配置ID不能为空', 'data' => []]);
+        }
+        
+        if (!$prizesJson) {
+            return json(['code' => 0, 'msg' => '奖品数据不能为空', 'data' => []]);
+        }
+        
+        // 解码JSON字符串为数组
+        $prizes = json_decode($prizesJson, true);
+        if (!is_array($prizes)) {
+            return json(['code' => 0, 'msg' => '奖品数据格式错误', 'data' => []]);
+        }
+        
+        if (!in_array($prizeType, ['supplier', 'merchant'])) {
+            return json(['code' => 0, 'msg' => '奖品类型错误', 'data' => []]);
+        }
+        
+        // 使用分润服务处理奖品保存
+        $profitService = new \app\admin\service\ProfitService();
+        $result = $profitService->saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $this->auth->id);
+        
+        if ($result['success']) {
+            return json(['code' => 1, 'msg' => null, 'data' => $result['data']]);
+        } else {
+            return json(['code' => 0, 'msg' => $result['message'], 'data' => []]);
+        }
+    }
+
+    /**
+     * 获取分润配置奖品
+     */
+    public function getConfigPrizes()
+    {
+        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
+                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
+            }
+        }
+        
+        $profitConfigId = $this->request->param('profit_config_id');
+        
+        if (!$profitConfigId) {
+            return json(['code' => 0, 'msg' => '分润配置ID不能为空', 'data' => []]);
+        }
+        
+        // 使用分润服务获取奖品配置
+        $profitService = new \app\admin\service\ProfitService();
+        $result = $profitService->getProfitConfigPrizes($profitConfigId);
+        
+        if ($result['success']) {
+            return json(['code' => 1, 'msg' => $result['message'], 'data' => $result['data']]);
+        } else {
+            return json(['code' => 0, 'msg' => $result['message'], 'data' => []]);
+        }
+    }
+
+    /**
+     * 获取省份列表（带权限控制）
+     */
+    private function getProvinceList()
+    {
+        $permissionService = new \app\admin\service\DevicePermissionService();
+        return $permissionService->getUserProvinceList($this->auth->id);
+    }
+
+    /**
+     * 获取城市列表（带权限控制）
+     */
+    private function getCityList($provinceCode)
+    {
+        $permissionService = new \app\admin\service\DevicePermissionService();
+        return $permissionService->getUserCityList($this->auth->id, $provinceCode);
+    }
+
+    /**
+     * 获取区县列表（带权限控制）
+     */
+    private function getDistrictList($cityCode)
+    {
+        $permissionService = new \app\admin\service\DevicePermissionService();
+        return $permissionService->getUserDistrictList($this->auth->id, $cityCode);
+    }
+
+    /**
+     * AJAX获取城市列表（带权限控制）
+     */
+    public function getCities()
+    {
+        $provinceCode = $this->request->param('province_code');
+        if (!$provinceCode) {
+            return json(['code' => 0, 'msg' => '省份代码不能为空', 'data' => []]);
+        }
+        
+        $permissionService = new \app\admin\service\DevicePermissionService();
+        $cityList = $permissionService->getUserCityList($this->auth->id, $provinceCode);
+        
+        $result = [];
+        foreach ($cityList as $code => $name) {
+            $result[] = ['code' => $code, 'name' => $name];
+        }
+        
+        return json(['code' => 1, 'msg' => null, 'data' => $result]);
+    }
+
+    /**
+     * AJAX获取区县列表（带权限控制）
+     */
+    public function getDistricts()
+    {
+        $cityCode = $this->request->param('city_code');
+        if (!$cityCode) {
+            return json(['code' => 0, 'msg' => '城市代码不能为空', 'data' => []]);
+        }
+        
+        $permissionService = new \app\admin\service\DevicePermissionService();
+        $districtList = $permissionService->getUserDistrictList($this->auth->id, $cityCode);
+        
+        $result = [];
+        foreach ($districtList as $code => $name) {
+            $result[] = ['code' => $code, 'name' => $name];
+        }
+        
+        return json(['code' => 1, 'msg' => null, 'data' => $result]);
+    }
+
+}

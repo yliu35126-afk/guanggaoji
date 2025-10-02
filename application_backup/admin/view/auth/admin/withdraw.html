@@ -1,0 +1,126 @@
+<form id="withdraw-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+    {:token()}
+    
+    <!-- 模式提示 -->
+    <div class="alert alert-info">
+        <h4><i class="fa fa-info-circle"></i> 微信提现自动到账说明</h4>
+        <p>系统已启用自动到账模式，发起后将直接转入对方零钱账户。</p>
+        <ul>
+            <li>✅ 转账实时提交，正常情况下无需用户确认</li>
+            <li>🔐 商户侧可能需要出资确认（可在微信支付商家助手设置免密额度）</li>
+            <li>💰 金额限制与微信侧规则一致，超限会提示失败原因</li>
+        </ul>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">管理员:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input class="form-control" type="text" value="{$admin.nickname}" readonly>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">当前余额:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input class="form-control" type="text" value="￥{$admin.balance}" readonly>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">微信OpenID:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-openid" data-rule="required" class="form-control" name="row[openid]" type="text" value="{$admin.openid|default=''}">
+            <span class="help-block">已自动绑定管理员OpenID，必要时可手动修改</span>
+            <div style="margin-top:8px">
+                <a class="btn btn-default btn-sm" href="/bind_wechat.html" target="_blank">绑定微信</a>
+                <button type="button" class="btn btn-info btn-sm" id="btn-refresh-openid">刷新绑定</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">提现金额:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-amount" data-rule="required" class="form-control" step="0.01" name="row[amount]" type="number" min="1" max="200">
+            <span class="help-block">当前余额：￥{$admin.balance}，最大可提现：￥{php}echo min($admin['balance'], 200);{/php}</span>
+        </div>
+    </div>
+
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('立即转账')}</button>
+        </div>
+    </div>
+</form>
+
+<script>
+$(function(){
+    var form = $("#withdraw-form");
+    form.validator({
+        timely: 2,
+        theme: 'yellow_right_effect',
+        rules: {
+            required: [/\S+/, '必填']
+        },
+        callback: function(ret) {
+            if (ret) {
+                form.submit();
+            }
+        }
+    });
+    
+    form.on('submit', function(e) {
+        e.preventDefault();
+        var formData = form.serialize();
+        
+        // 禁用提交按钮，防止重复提交
+        var submitBtn = $('button[type="submit"]');
+        submitBtn.prop('disabled', true).text('处理中...');
+        
+        $.post(form.attr('action') || window.location.href, formData, function(ret) {
+            if (ret.code == 1) {
+                var message = ret.msg || '转账已提交';
+                if (ret.data) {
+                    if (ret.data.batch_id) {
+                        message += '<br><br>批次号：' + ret.data.batch_id;
+                    }
+                    if (ret.data.out_batch_no) {
+                        message += '<br>商户批次号：' + ret.data.out_batch_no;
+                    }
+                    if (ret.data.transfer_bill_no) {
+                        message += '<br>微信转账单号：' + ret.data.transfer_bill_no;
+                    }
+                }
+                layer.alert(message, {
+                    icon: 1,
+                    title: '转账已提交',
+                    btn: ['知道了'],
+                    yes: function() {
+                        parent.layer.closeAll();
+                        if (parent.$(".btn-refresh").length > 0) {
+                            parent.$(".btn-refresh").trigger("click");
+                        }
+                    }
+                });
+            } else {
+                Toastr.error(ret.msg);
+                submitBtn.prop('disabled', false).text('立即转账');
+            }
+        }, 'json').fail(function() {
+            Toastr.error('网络错误');
+            submitBtn.prop('disabled', false).text('立即转账');
+        });
+    });
+
+    // 刷新最新OpenID（从服务端拉取当前管理员信息）
+    $('#btn-refresh-openid').on('click', function(){
+        $.getJSON('/gWRGDVqZTd.php/auth/admin/index', function(){
+            // 简化处理：重新加载当前页面以拿到最新的admin.openid
+            location.reload();
+        }).fail(function(){
+            location.reload();
+        });
+    });
+});
+</script>

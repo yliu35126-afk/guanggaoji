@@ -1,0 +1,170 @@
+{extend name="admin@layout/default" /}
+
+{block name="content"}
+<div class="panel panel-default panel-intro">
+    <div class="panel-heading">
+        <ul class="nav nav-tabs" data-field="type">
+            <li class="active"><a href="#one" data-toggle="tab" data-value="record">单个验证</a></li>
+            <li><a href="#two" data-toggle="tab" data-value="batch">批量验证</a></li>
+        </ul>
+    </div>
+    <div class="panel-body">
+        <div id="myTabContent" class="tab-content">
+            <div class="tab-pane fade active in" id="one">
+                <form id="validate-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+                    <div class="form-group">
+                        <label class="control-label col-xs-12 col-sm-2">分润记录ID:</label>
+                        <div class="col-xs-12 col-sm-8">
+                            <input id="record-id" name="ids" type="text" class="form-control" placeholder="请输入分润记录ID">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="control-label col-xs-12 col-sm-2"></label>
+                        <div class="col-xs-12 col-sm-8">
+                            <button type="submit" class="btn btn-success btn-embossed">开始验证</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="tab-pane fade" id="two">
+                <form id="batch-validate-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+                    <div class="form-group">
+                        <label class="control-label col-xs-12 col-sm-2">记录ID列表:</label>
+                        <div class="col-xs-12 col-sm-8">
+                            <textarea id="batch-ids" name="ids" class="form-control" rows="5" placeholder="请输入分润记录ID，多个ID用逗号分隔"></textarea>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="control-label col-xs-12 col-sm-2"></label>
+                        <div class="col-xs-12 col-sm-8">
+                            <button type="submit" class="btn btn-success btn-embossed">批量验证</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+        
+        <!-- 验证结果显示区域 -->
+        <div id="validation-result" style="display: none; margin-top: 20px;">
+            <div class="panel panel-default">
+                <div class="panel-heading">
+                    <h4 class="panel-title">验证结果</h4>
+                </div>
+                <div class="panel-body">
+                    <div id="result-content"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+$(function() {
+    // 单个验证表单提交
+    $('#validate-form').on('submit', function(e) {
+        e.preventDefault();
+        var recordId = $('#record-id').val();
+        if (!recordId) {
+            Toastr.error('请输入分润记录ID');
+            return;
+        }
+        
+        validateRecords([recordId], 'record');
+    });
+    
+    // 批量验证表单提交
+    $('#batch-validate-form').on('submit', function(e) {
+        e.preventDefault();
+        var batchIds = $('#batch-ids').val();
+        if (!batchIds) {
+            Toastr.error('请输入分润记录ID');
+            return;
+        }
+        
+        var ids = batchIds.split(',').map(function(id) {
+            return id.trim();
+        }).filter(function(id) {
+            return id !== '';
+        });
+        
+        if (ids.length === 0) {
+            Toastr.error('请输入有效的分润记录ID');
+            return;
+        }
+        
+        validateRecords(ids, 'batch');
+    });
+    
+    // 验证分润记录
+    function validateRecords(ids, type) {
+        Fast.api.ajax({
+            url: 'profitrecord/validateRecord',
+            data: {
+                ids: ids,
+                type: type
+            }
+        }, function(data, ret) {
+            displayValidationResult(data);
+        }, function(data, ret) {
+            Toastr.error(ret.msg || '验证失败');
+        });
+    }
+    
+    // 显示验证结果
+    function displayValidationResult(result) {
+        var html = '';
+        
+        if (result.valid) {
+            html += '<div class="alert alert-success"><i class="fa fa-check-circle"></i> 验证通过</div>';
+        } else {
+            html += '<div class="alert alert-danger"><i class="fa fa-times-circle"></i> 验证失败</div>';
+        }
+        
+        // 显示错误信息
+        if (result.errors && result.errors.length > 0) {
+            html += '<div class="panel panel-danger"><div class="panel-heading">错误信息</div><div class="panel-body"><ul>';
+            result.errors.forEach(function(error) {
+                html += '<li>' + error + '</li>';
+            });
+            html += '</ul></div></div>';
+        }
+        
+        // 显示警告信息
+        if (result.warnings && result.warnings.length > 0) {
+            html += '<div class="panel panel-warning"><div class="panel-heading">警告信息</div><div class="panel-body"><ul>';
+            result.warnings.forEach(function(warning) {
+                html += '<li>' + warning + '</li>';
+            });
+            html += '</ul></div></div>';
+        }
+        
+        // 显示详细信息
+        if (result.details) {
+            html += '<div class="panel panel-info"><div class="panel-heading">详细信息</div><div class="panel-body">';
+            for (var recordId in result.details) {
+                var detail = result.details[recordId];
+                html += '<h5>记录ID: ' + recordId + '</h5>';
+                
+                if (detail.valid) {
+                    html += '<span class="label label-success">验证通过</span>';
+                } else {
+                    html += '<span class="label label-danger">验证失败</span>';
+                    if (detail.errors && detail.errors.length > 0) {
+                        html += '<ul>';
+                        detail.errors.forEach(function(error) {
+                            html += '<li>' + error + '</li>';
+                        });
+                        html += '</ul>';
+                    }
+                }
+                html += '<hr>';
+            }
+            html += '</div></div>';
+        }
+        
+        $('#result-content').html(html);
+        $('#validation-result').show();
+    }
+});
+</script>
+{/block}

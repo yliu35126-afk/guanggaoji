@@ -1,0 +1,51 @@
+                                    <div class="profit-detail-content">
+                                        <h5><i class="fa fa-info-circle"></i> {$config.config_name} 分润详情</h5>
+                                        <p><strong>抽奖金额:</strong> ￥{$config.lottery_amount}</p>
+                                        <div class="config-data" id="config_data_{$config.id}">
+                                            {php}
+                                                $configData = json_decode($config['config_data'], true);
+                                                if ($configData) {
+                                                    echo '<div style="max-height: 200px; overflow-y: auto;">';
+                                                    
+                                                    // 处理分润配置数据
+                                                    if (is_array($configData)) {
+                                                        foreach ($configData as $key => $item) {
+                                                            if ($key === 'prizes') {
+                                                                // 跳过奖品数据，这里只显示分润配置
+                                                                continue;
+                                                            }
+                                                            
+                                                            if (is_array($item) && isset($item['role_name']) && isset($item['amount'])) {
+                                                                // 原有的分润配置格式
+                                                                echo '<div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #eee;">';
+                                                                echo '<span>' . $item['role_name'] . ':</span>';
+                                                                echo '<span class="text-primary"><strong>' . $item['amount'] . '%</strong></span>';
+                                                                echo '</div>';
+                                                            }
+                                                        }
+                                                    }
+                                                    
+                                                    // 显示奖品配置信息
+                                                    if (isset($configData['prizes'])) {
+                                                        echo '<div style="padding: 10px 0; border-top: 2px solid #ddd; margin-top: 10px;">';
+                                                        echo '<div style="font-weight: bold; color: #666; margin-bottom: 5px;">奖品配置:</div>';
+                                                        
+                                                        if (isset($configData['prizes']['supplier'])) {
+                                                            $supplierCount = count($configData['prizes']['supplier']['data']);
+                                                            echo '<div style="padding: 2px 0;">供应商奖品: ' . $supplierCount . ' 个</div>';
+                                                        }
+                                                        
+                                                        if (isset($configData['prizes']['merchant'])) {
+                                                            $merchantCount = count($configData['prizes']['merchant']['data']);
+                                                            echo '<div style="padding: 2px 0;">商家奖品: ' . $merchantCount . ' 个</div>';
+                                                        }
+                                                        echo '</div>';
+                                                    }
+                                                    
+                                                    echo '</div>';
+                                                } else {
+                                                    echo '<div class="text-danger">配置数据格式错误</div>';
+                                                }
+                                            {/php}
+                                        </div>
+                                    </div>
