@@ -2,16 +2,16 @@
 module.exports = {
     // 服务器配置
     server: {
-        port: 3001,
-        apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api'
+        port: 2346,
+        apiBaseUrl: 'http://127.0.0.1:8000/api'
     },
     
     // 数据库配置
     database: {
         host: 'localhost',
-        user: '10_1test',
-        password: '6yswCY4CaHsjGZzn',
-        database: '10_1test',
+        user: 'tv923',
+        password: '123456',
+        database: 'tv923',
         charset: 'utf8mb4',
         timezone: '+08:00'
     },

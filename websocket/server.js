@@ -4,32 +4,26 @@ const socketIo = require('socket.io');
 const cors = require('cors');
 const axios = require('axios');
 const mysql = require('mysql2/promise');
+const config = require('./config');
 
 const app = express();
 const server = http.createServer(app);
 
-// MySQL数据库配置
-const dbConfig = {
-    host: 'localhost',
-    user: '10_1test',
-    password: '6yswCY4CaHsjGZzn',
-    database: '10_1test',
-    charset: 'utf8mb4',
-    timezone: '+08:00'
-};
+// MySQL数据库配置 - 从config.js获取
+const dbConfig = config.database;
 
 // 创建数据库连接池
 const pool = mysql.createPool(dbConfig);
 
-// 配置CORS
+// 配置CORS - 从config.js获取
 app.use(cors({
-    origin: ['https://yiqilishi.com.cn', 'https://yiqilishi.com.cn', 'http://localhost:3000'],
+    origin: config.cors.origins,
     credentials: true
 }));
 
 const io = socketIo(server, {
     cors: {
-        origin: ['https://yiqilishi.com.cn', 'https://yiqilishi.com.cn', 'http://localhost:3000'],
+        origin: config.cors.origins,
         methods: ['GET', 'POST'],
         credentials: true
     }
@@ -41,12 +35,6 @@ app.use(express.json());
 const devices = new Map(); // 设备连接信息
 const users = new Map();   // 用户连接信息
 const deviceRooms = new Map(); // 设备房间管理
-
-// 配置
-const config = {
-    port: 3001,
-    apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api'
-};
 
 // 数据库操作函数
 async function saveOrderToDB(orderData) {
@@ -1035,11 +1023,11 @@ app.get('/orders/:id', async (req, res) => {
 });
 
 // 启动服务器
-server.listen(config.port, async () => {
+server.listen(config.server.port, async () => {
     console.log(`🚀 TV Demo WebSocket服务器启动成功!`);
-    console.log(`📡 端口: ${config.port}`);
-    console.log(`🌐 状态接口: http://localhost:${config.port}/status`);
-    console.log(`📱 设备列表: http://localhost:${config.port}/devices`);
+    console.log(`📡 端口: ${config.server.port}`);
+    console.log(`🌐 状态接口: http://localhost:${config.server.port}/status`);
+    console.log(`📱 设备列表: http://localhost:${config.server.port}/devices`);
     console.log(`⏰ 启动时间: ${new Date().toLocaleString()}`);
     
     // 测试数据库连接

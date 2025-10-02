@@ -2,7 +2,7 @@
 // 获取当前后台显示的菜单排序情况
 echo "开始连接数据库...\n";
 try {
-    $pdo = new PDO('mysql:host=127.0.0.1;port=3306;dbname=tv923;charset=utf8mb4', 'root', '123456');
+    $pdo = new PDO('mysql:host=127.0.0.1;port=3306;dbname=tv923;charset=utf8mb4', 'tv923', '123456');
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     echo "数据库连接成功\n";
     
