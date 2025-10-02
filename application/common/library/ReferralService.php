@@ -574,7 +574,7 @@ class ReferralService
             ];
             $result = self::curlPost($apiUrl, $payload);
             if (is_array($result) && isset($result['code']) && intval($result['code']) === 1 && isset($result['data']['qrcode_url'])) {
-                $landingUrl = rtrim($domain ?: request()->domain(), '/') . '/gWRGDVqZTd.php/index/user/register?referral=' . urlencode($code);
+                $landingUrl = rtrim($domain ?: request()->domain(), '/') . '/index.php/index/user/register?referral=' . urlencode($code);
                 return [
                     'code' => 1,
                     'msg' => '生成成功',

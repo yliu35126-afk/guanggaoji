@@ -201,7 +201,7 @@ $(function(){
   // 去除右上角代理名称预览，保留输入框即可
   // 兜底：当模板注入的 areaData 为空或层级不完整时，从后端接口拉取
   function loadProvincesFallback(done){
-    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/gWRGDVqZTd.php/agent/getProvinceList' : Fast.api.fixurl('agent/getProvinceList');
+    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/api/agent/getProvinceList' : Fast.api.fixurl('agent/getProvinceList');
     $.get(url, function(resp){
       var list = (resp && resp.code === 1) ? (resp.data || []) : [];
       done(list.map(function(x){ return { code:String(x.code), name:x.name, id:x.code }; }));
@@ -209,7 +209,7 @@ $(function(){
   }
   function loadCitiesFallback(provinceCode, done){
     var params = { province_code: provinceCode };
-    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/gWRGDVqZTd.php/agent/getCities' : Fast.api.fixurl('agent/getCities');
+    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/api/agent/getCities' : Fast.api.fixurl('agent/getCities');
     $.get(url, params, function(resp){
       var list = (resp && resp.code === 1) ? (resp.data || []) : [];
       done(list.map(function(x){ return { code:String(x.code), name:x.name, id:x.code }; }));
@@ -217,7 +217,7 @@ $(function(){
   }
   function loadDistrictsFallback(cityCode, done){
     var params = { city_code: cityCode };
-    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/gWRGDVqZTd.php/agent/getDistricts' : Fast.api.fixurl('agent/getDistricts');
+    var url = (typeof Fast === 'undefined' || !Fast.api) ? '/api/agent/getDistricts' : Fast.api.fixurl('agent/getDistricts');
     $.get(url, params, function(resp){
       var list = (resp && resp.code === 1) ? (resp.data || []) : [];
       done(list.map(function(x){ return { code:String(x.code), name:x.name, id:x.code }; }));

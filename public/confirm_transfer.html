@@ -307,7 +307,7 @@
             btn.textContent = '🔄 查询中...';
             btn.disabled = true;
             
-            fetch(`/gWRGDVqZTd.php/auth/admin/queryWithdrawStatus?out_bill_no=${outBillNo}`)
+            fetch(`/api/admin/queryWithdrawStatus?out_bill_no=${outBillNo}`)
                 .then(response => response.json())
                 .then(data => {
                     console.log('查询结果:', data);

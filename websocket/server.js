@@ -688,15 +688,15 @@ io.on('connection', (socket) => {
         let existingOrder = null;
         try {
             const [rows] = await connection.execute(
-                `SELECT id, order_amount FROM fa_order 
-                 WHERE openid = ? AND order_status = 1 AND prize_id = 0 
+                `SELECT id, order_amount, order_id FROM fa_order 
+                 WHERE openid = ? AND pay_status = 'paid' AND prize_id = 0 
                  ORDER BY createtime DESC LIMIT 1`,
                 [openid || '']
             );
             
             if (rows.length > 0) {
                 existingOrder = rows[0];
-                console.log(`🔍 找到已支付订单: ID=${existingOrder.id}, 金额=${existingOrder.order_amount}元`);
+                console.log(`🔍 找到已支付订单: ID=${existingOrder.id}, 订单号=${existingOrder.order_id}, 金额=${existingOrder.order_amount}元`);
             }
         } catch (error) {
             console.error('❌ 查询已支付订单失败:', error);
@@ -707,17 +707,17 @@ io.on('connection', (socket) => {
         // 如果没有找到已支付订单，返回错误
         if (!existingOrder) {
             socket.emit('error', { 
-                message: '未找到已支付订单，请先支付再开始游戏',
+                message: '未找到可用的已支付订单，请先支付再开始游戏',
                 code: 'NO_PAID_ORDER'
             });
-            console.warn(`⚠️ 用户${user_id}未找到已支付订单，openid=${openid}`);
+            console.warn(`⚠️ 用户${user_id}未找到已支付订单，openid=${openid}，查询条件：pay_status='paid' AND prize_id=0`);
             return;
         }
         
         // 使用已支付订单
         const saveResult = { success: true, order_id: existingOrder.id };
         const orderAmount = parseFloat(existingOrder.order_amount);
-        console.log(`🎮 使用已支付订单: 订单ID=${existingOrder.id}, 金额=${orderAmount}元`);
+        console.log(`🎮 使用已支付订单: 订单ID=${existingOrder.id}, 订单号=${existingOrder.order_id}, 金额=${orderAmount}元`);
         
         // 抽奖时不立即分润，等中奖结果确定后再分润
         console.log(`⏰ 延迟分润: 等待抽奖结果确定后再进行分润处理`);

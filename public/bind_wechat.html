@@ -24,7 +24,7 @@
     </div>
 
     <button id="bindBtn" class="btn btn-primary">绑定到我的管理员账户</button>
-    <a id="oauthBtn" class="btn btn-success" href="/gWRGDVqZTd.php/index/wechat/startBindAdmin">微信一键绑定（需在微信内打开）</a>
+    <a id="oauthBtn" class="btn btn-success" href="/index.php/index/wechat/startBindAdmin">微信一键绑定（需在微信内打开）</a>
     <a id="backBtn" class="btn btn-default" href="/gWRGDVqZTd.php/auth/admin/withdraw?id={{adminId}}">返回提现页</a>
 
     <div id="result" class="alert" style="margin-top:15px;display:none"></div>
@@ -64,7 +64,7 @@
     function bind(v){
       bindBtn.disabled = true;
       bindBtn.textContent = '绑定中…';
-      post('/gWRGDVqZTd.php/auth/admin/bindwechat', {openid: v}).then(function(ret){
+      post('/api/admin/bindwechat', {openid: v}).then(function(ret){
         if(ret.code == 1){
           show('绑定成功：' + (ret.data && ret.data.openid ? ret.data.openid : v), 'alert-success');
         } else {

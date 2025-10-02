@@ -123,14 +123,14 @@ class Orders extends Api
         // 判断是否还有更多
         $hasMore = ($page * $pageSize) < $total;
 
-        return UnifiedResponse::success('获取成功', [
+        return UnifiedResponse::success([
             'list' => $list,
             'total' => $total,
             'page' => $page,
             'page_size' => $pageSize,
             'has_more' => $hasMore,
             'filter_counts' => $filterCounts
-        ]);
+        ], '获取成功');
     }
 
     /**
@@ -225,7 +225,7 @@ class Orders extends Api
             'game_type' => 'lottery'
         ];
 
-        return UnifiedResponse::success('获取成功', $data);
+        return UnifiedResponse::success($data, '获取成功');
     }
 
     /**

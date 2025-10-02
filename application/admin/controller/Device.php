@@ -567,8 +567,15 @@ class Device extends Backend
                 }
             }
             
-            // 生成或获取设备二维码
-            $qrcodeUrl = $this->generateDeviceQrcode($row['device_id']);
+            // 生成或获取设备二维码（异步处理，避免阻塞页面加载）
+            $qrcodeUrl = null;
+            $existingQrcode = Db::name('device')->where('device_id', $row['device_id'])->value('qrcode_url');
+            if ($existingQrcode && stripos($existingQrcode, 'http') === 0) {
+                $qrcodeUrl = $existingQrcode;
+            } else {
+                // 如果没有二维码，先显示占位符，后续可通过AJAX异步生成
+                $qrcodeUrl = null;
+            }
             
             // 获取分润配置列表
             $profitConfigList = Db::name('profit_config')
@@ -875,7 +882,7 @@ class Device extends Backend
                 return $qrcode_url;
             }
             
-            // 调用API接口生成二维码
+            // 调用API接口生成二维码，设置较短的超时时间
             $url = request()->domain() . '/api/qrcode/generate';
             $data = [
                 'device_code' => $device_id,
@@ -887,6 +894,7 @@ class Device extends Backend
                 return $result['data']['qrcode_url'] ?? null;
             }
             
+            // 如果生成失败，返回一个占位符URL，避免页面报错
             return null;
         } catch (Exception $e) {
             // 生成失败时返回null，页面可以显示错误信息
@@ -905,10 +913,19 @@ class Device extends Backend
         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 5); // 减少超时时间到5秒
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3); // 连接超时3秒
         
         $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
         curl_close($ch);
+        
+        // 如果有curl错误或HTTP状态码不是200，记录日志但不抛出异常
+        if ($error || $httpCode !== 200) {
+            \think\Log::error("HTTP请求失败: URL=$url, HTTP_CODE=$httpCode, ERROR=$error");
+            return null;
+        }
         
         return $response ? json_decode($response, true) : null;
     }
@@ -1140,6 +1157,41 @@ class Device extends Backend
         }
         
         return json(['code' => 1, 'msg' => null, 'data' => $result]);
+    }
+
+    /**
+     * 异步生成设备二维码
+     */
+    public function generateQrcode()
+    {
+        $device_id = $this->request->post('device_id');
+        
+        if (!$device_id) {
+            $this->error('缺少设备ID参数');
+        }
+        
+        // 权限检查
+        $device = $this->model->where('device_id', $device_id)->find();
+        if (!$device) {
+            $this->error('设备不存在');
+        }
+        
+        if (!$this->auth->isSuperAdmin()) {
+            if (!\app\common\library\PermissionService::canAccessDevice($device, $this->auth->id)) {
+                $this->error('您没有权限操作此设备');
+            }
+        }
+        
+        try {
+            $qrcodeUrl = $this->generateDeviceQrcode($device_id);
+            if ($qrcodeUrl) {
+                $this->success('二维码生成成功', ['qrcode_url' => $qrcodeUrl]);
+            } else {
+                $this->error('二维码生成失败，请稍后重试');
+            }
+        } catch (Exception $e) {
+            $this->error('二维码生成失败：' . $e->getMessage());
+        }
     }
 
 }

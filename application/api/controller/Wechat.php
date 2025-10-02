@@ -119,14 +119,14 @@ class Wechat extends Api
             ], $expire_time);
 
             // 6. 返回登录结果（包含openid供前端使用）
-            return UnifiedResponse::success('登录成功', [
+            return UnifiedResponse::success([
                 'token' => $token,
                 'user_id' => $user->id,
                 'openid' => $openid,
                 'nickname' => $user->nickname,
                 'avatar' => $user->avatar,
                 'is_new' => !isset($user->logintime) || $user->logintime == time()
-            ]);
+            ], '登录成功');
 
         } catch (Exception $e) {
             return UnifiedResponse::error('登录失败：' . $e->getMessage());

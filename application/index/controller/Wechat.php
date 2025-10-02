@@ -26,7 +26,7 @@ class Wechat extends Controller
             : (isset($site['wechat_official_appid']) ? $site['wechat_official_appid'] : '');
         $callback = isset($official['oauth_callback']) && $official['oauth_callback'] !== ''
             ? $official['oauth_callback']
-            : (isset($site['wechat_oauth_callback']) ? $site['wechat_oauth_callback'] : (request()->domain() . '/gWRGDVqZTd.php/index/wechat/oauthCallbackForAdmin'));
+            : (isset($site['wechat_oauth_callback']) ? $site['wechat_oauth_callback'] : (request()->domain() . '/index.php/index/wechat/oauthCallbackForAdmin'));
 
         if ($appid === '') {
             return json(['code' => 0, 'msg' => '未配置公众号AppID，无法进行网页授权']);
