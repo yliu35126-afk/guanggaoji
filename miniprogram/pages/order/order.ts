@@ -1,6 +1,8 @@
 // order.ts
 // 订单记录页面逻辑
 
+const apiConfig = require('../../config/api.js');
+
 interface OrderItem {
   orderId: string;
   internal_id: string;
@@ -221,7 +223,7 @@ Page({
 
     // 使用正确的订单列表API地址（根据API文档）
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/orders/getList',
+      url: `${apiConfig.adminUrl}/orders/getList`,
       method: 'GET',
       data: requestData,
       success: (res: any) => {
