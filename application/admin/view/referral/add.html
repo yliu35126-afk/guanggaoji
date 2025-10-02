@@ -1,0 +1,49 @@
+<form id="add-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="{:url('referral/createRelation')}">
+
+<style>
+/* 调整弹窗尺寸，保持与分润配置弹窗一致 */
+.layui-layer-iframe {
+    width: 900px !important;
+    height: 600px !important;
+}
+</style>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">推荐人ID:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input type="number" class="form-control" name="referrer_id" id="referrer_id" placeholder="请输入推荐人用户ID" required>
+            <span class="help-block">推荐人的用户ID</span>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">被推荐人ID:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input type="number" class="form-control" name="referee_id" id="referee_id" placeholder="请输入被推荐人用户ID" required>
+            <span class="help-block">被推荐人的用户ID</span>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">推荐码:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input type="text" class="form-control" name="referral_code" id="referral_code" placeholder="请输入推荐码" required>
+            <span class="help-block">用于建立推荐关系的推荐码</span>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">备注:</label>
+        <div class="col-xs-12 col-sm-8">
+            <textarea class="form-control" name="remark" id="remark" rows="3" placeholder="请输入备注信息"></textarea>
+        </div>
+    </div>
+
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-success btn-embossed">{:__('OK')}</button>
+            <button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button>
+        </div>
+    </div>
+</form>

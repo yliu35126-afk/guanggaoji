@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <style>
+      .bg{fill:#e9ecef}
+      .face{fill:#adb5bd}
+    </style>
+  </defs>
+  <circle cx="64" cy="64" r="64" class="bg"/>
+  <circle cx="64" cy="48" r="24" class="face"/>
+  <path d="M16 112c12-24 36-32 48-32s36 8 48 32" class="face"/>
+</svg>

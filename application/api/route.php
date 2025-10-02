@@ -1,0 +1,81 @@
+<?php
+
+use think\Route;
+
+// 微信相关
+Route::post('wechat/login', 'wechat/login');
+Route::get('wechat/userinfo', 'wechat/userinfo');
+
+// 小程序码生成
+Route::post('minicode/generate', 'minicode/generate');  // 真实生成
+Route::post('minicode/demo', 'minicode/demo');          // 演示版本
+
+// 微信支付
+Route::post('pay/create', 'pay/create');        // 创建支付订单
+Route::post('pay/query', 'pay/query');          // 查询支付状态
+Route::post('pay/notify', 'pay/notify');        // 微信支付回调（无需token）
+
+// 调试辅助接口
+Route::get('debug/profits', 'debug/profits');
+Route::get('debug/orders', 'debug/orders');
+Route::post('debug/createorder', 'debug/createorder');
+Route::get('debug/ordercolumns', 'debug/ordercolumns');
+
+// 小程序二维码相关路由
+Route::post('qrcode/generate', 'api/Qrcode/generate');
+Route::get('qrcode/getDeviceQr', 'api/Qrcode/getDeviceQr');
+
+// 小程序码生成（测试）
+Route::get('minicode/test', 'api/MiniQrcode/test');
+Route::post('minicode/generate', 'api/MiniQrcode/generate');
+
+// 代理相关API路由 - 直接路由配置
+Route::post('setAgent', 'Agent/setAgent');
+Route::get('getAgentInfo', 'Agent/getAgentInfo');
+Route::post('verifyOrder', 'Agent/verifyOrder');
+Route::get('getVerificationRecords', 'Agent/getVerificationRecords');
+
+// 代理相关API路由 - 兼容性路由（支持agent前缀）
+Route::post('agent/setAgent', 'Agent/setAgent');
+Route::get('agent/getAgentInfo', 'Agent/getAgentInfo');
+Route::post('agent/verifyOrder', 'Agent/verifyOrder');
+Route::get('agent/getVerificationRecords', 'Agent/getVerificationRecords');
+
+// 设备相关API路由
+Route::group('device', function () {
+    // 设备注册
+    Route::post('register', 'device/register');
+    
+    // 获取设备信息
+    Route::get('info/:device_id', 'device/info');
+    
+    // 设备列表
+    Route::get('list', 'api/device/lists');
+    
+    // 启动游戏
+    Route::post('start_game', 'api/device/start_game');
+});
+
+// 提现记录API路由
+Route::group('withdraw', function () {
+    // 获取提现记录列表
+    Route::get('records', 'Withdraw/records');
+    
+    // 获取待确认的提现记录
+    Route::get('pending', 'Withdraw/pending');
+    
+    // 更新提现记录状态
+Route::post('updateStatus', 'Withdraw/updateStatus');
+});
+
+// 商户转账相关（本地/线上统一测试入口）
+Route::get('transfer/health', 'transferhealth/status');   // 自检转账环境
+Route::post('transfer/create', 'transfertest/create');    // 创建测试转账（需开启pay.test_mode）
+Route::post('transfer/query', 'transfertest/query');      // 查询测试转账（需开启pay.test_mode）
+
+// 抽奖相关API路由
+Route::post('lottery/scan', 'Lottery/scan');              // 扫码核销：解析核销码并返回订单信息
+Route::get('lottery/result', 'Lottery/result');           // 获取抽奖结果
+Route::get('lottery/records', 'Lottery/records');         // 获取抽奖记录列表
+Route::get('lottery/stats', 'Lottery/stats');             // 获取抽奖统计信息
+Route::get('lottery/recent', 'Lottery/recent');           // 获取最近抽奖记录

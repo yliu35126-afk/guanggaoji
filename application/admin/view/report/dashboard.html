@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>数据报表 - 综合看板</title>
+    <meta name="renderer" content="webkit">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <link rel="stylesheet" href="__CDN__/assets/css/backend.min.css?v={$site.version}">
+    <style>
+        .dashboard-card {
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .stat-item {
+            text-align: center;
+            padding: 15px;
+        }
+        .stat-number {
+            font-size: 28px;
+            font-weight: bold;
+            color: #1890ff;
+            margin-bottom: 5px;
+        }
+        .stat-label {
+            color: #666;
+            font-size: 14px;
+        }
+        .chart-container {
+            height: 300px;
+            margin-top: 20px;
+        }
+        .filter-form {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        .alert-item {
+            padding: 10px;
+            margin-bottom: 10px;
+            border-left: 4px solid #ff4d4f;
+            background: #fff2f0;
+        }
+        .device-status {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        .status-online { background-color: #52c41a; }
+        .status-offline { background-color: #ff4d4f; }
+        .status-unstable { background-color: #faad14; }
+    </style>
+</head>
+<body>
+    <div class="layui-fluid">
+        <!-- 筛选条件 -->
+        <div class="filter-form">
+            <form class="layui-form" lay-filter="filter-form">
+                <div class="layui-form-item">
+                    <div class="layui-inline">
+                        <label class="layui-form-label">开始日期</label>
+                        <div class="layui-input-inline">
+                            <input type="text" name="start_date" id="start_date" class="layui-input" placeholder="开始日期">
+                        </div>
+                    </div>
+                    <div class="layui-inline">
+                        <label class="layui-form-label">结束日期</label>
+                        <div class="layui-input-inline">
+                            <input type="text" name="end_date" id="end_date" class="layui-input" placeholder="结束日期">
+                        </div>
+                    </div>
+                    <div class="layui-inline">
+                        <button type="button" class="layui-btn" id="btn-search">
+                            <i class="layui-icon layui-icon-search"></i> 查询
+                        </button>
+                        <button type="button" class="layui-btn layui-btn-primary" id="btn-refresh">
+                            <i class="layui-icon layui-icon-refresh"></i> 刷新
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- 核心指标卡片 -->
+        <div class="layui-row layui-col-space15">
+            <div class="layui-col-md3">
+                <div class="dashboard-card">
+                    <div class="stat-item">
+                        <div class="stat-number" id="total-orders">0</div>
+                        <div class="stat-label">总订单数</div>
+                    </div>
+                </div>
+            </div>
+            <div class="layui-col-md3">
+                <div class="dashboard-card">
+                    <div class="stat-item">
+                        <div class="stat-number" id="total-amount">¥0</div>
+                        <div class="stat-label">总交易额</div>
+                    </div>
+                </div>
+            </div>
+            <div class="layui-col-md3">
+                <div class="dashboard-card">
+                    <div class="stat-item">
+                        <div class="stat-number" id="prize-rate">0%</div>
+                        <div class="stat-label">中奖率</div>
+                    </div>
+                </div>
+            </div>
+            <div class="layui-col-md3">
+                <div class="dashboard-card">
+                    <div class="stat-item">
+                        <div class="stat-number" id="online-devices">0</div>
+                        <div class="stat-label">在线设备</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表区域 -->
+        <div class="layui-row layui-col-space15">
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>订单趋势</h3>
+                    <div id="order-trend-chart" class="chart-container"></div>
+                </div>
+            </div>
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>中奖率分析</h3>
+                    <div id="prize-rate-chart" class="chart-container"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="layui-row layui-col-space15">
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>设备收入排行</h3>
+                    <div id="device-revenue-chart" class="chart-container"></div>
+                </div>
+            </div>
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>分润统计</h3>
+                    <div id="profit-chart" class="chart-container"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 设备状态和监控告警 -->
+        <div class="layui-row layui-col-space15">
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>设备状态</h3>
+                    <div id="device-status-list"></div>
+                </div>
+            </div>
+            <div class="layui-col-md6">
+                <div class="dashboard-card">
+                    <h3>监控告警</h3>
+                    <div id="monitor-alerts"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    
+</body>
+</html>

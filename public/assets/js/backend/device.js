@@ -1,0 +1,361 @@
+define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize-selector'], function ($, undefined, Backend, Table, Form, DevicePrizeSelector) {
+
+    var Controller = {
+        index: function () {
+        // 初始化表格参数配置
+        Table.api.init({
+            extend: {
+                index_url: 'device/index' + location.search,
+                add_url: 'device/add',
+                edit_url: 'device/edit',
+                del_url: 'device/del',
+                multi_url: 'device/multi',
+                import_url: 'device/import',
+                detail_url: 'device/detail',
+                table: 'device',
+            }
+        });
+
+        var table = $("#table");
+
+            // 初始化表格
+            table.bootstrapTable({
+                url: $.fn.bootstrapTable.defaults.extend.index_url,
+                pk: 'id',
+                sortName: 'id',
+                sidePagination: 'server',
+                // 统一兼容后端返回：支持 {code,msg,data:{total,rows}} 或 {total,rows}
+                responseHandler: function(res) {
+                    try {
+                        // 已是对象
+                        if (res && res.code === 1 && res.data) {
+                            return { total: res.data.total || 0, rows: res.data.rows || [] };
+                        }
+                        if (res && (typeof res.total !== 'undefined' || typeof res.rows !== 'undefined')) {
+                            return res;
+                        }
+                    } catch (e) {}
+                    // 兜底：返回空数据，避免“未知的数据格式”报错
+                    return { total: 0, rows: [] };
+                },
+                onLoadSuccess: function(data) {
+                    // 更新统计信息
+                    Controller.updateStats(data.rows);
+                },
+                columns: [
+                    [
+                        {checkbox: true},
+                        {field: 'id', title: __('Id')},
+                        {field: 'device_id', title: __('Device_id'), operate: 'LIKE'},
+                        {field: 'province_name', title: '省份', operate: 'LIKE', formatter: function(value, row, index) {
+                            return value || '-';
+                        }},
+                        {field: 'city_name', title: '城市', operate: 'LIKE', formatter: function(value, row, index) {
+                            return value || '-';
+                        }},
+                        {field: 'district_name', title: '区县', operate: 'LIKE', formatter: function(value, row, index) {
+                            return value || '-';
+                        }},
+                        {field: 'is_online', title: '在线状态', operate: false, formatter: function(value, row, index) {
+                            if (row.is_online == 1) {
+                                var statusClass = row.heartbeat_status == 'healthy' ? 'success' : 'warning';
+                                var statusText = row.heartbeat_status == 'healthy' ? '在线' : '心跳异常';
+                                return '<span class="label label-' + statusClass + '">' + statusText + '</span>';
+                            } else {
+                                return '<span class="label label-danger">离线</span>';
+                            }
+                        }},
+                        {field: 'last_heartbeat', title: '最后心跳', operate: false, formatter: function(value, row, index) {
+                            if (row.last_heartbeat) {
+                                var date = new Date(row.last_heartbeat);
+                                return date.toLocaleString('zh-CN');
+                            }
+                            return '-';
+                        }},
+                        {field: 'createtime', title: __('Createtime'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'updatetime', title: __('Updatetime'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, 
+                            buttons: [
+                                {
+                                    name: 'detail',
+                                    title: '设备详情',
+                                    classname: 'btn btn-xs btn-info btn-dialog',
+                                    icon: 'fa fa-info-circle',
+                                    url: $.fn.bootstrapTable.defaults.extend.detail_url
+                                }
+                            ],
+                            formatter: Table.api.formatter.operate
+                        }
+                    ]
+                ]
+            });
+
+            // 为表格绑定事件
+            Table.api.bindevent(table);
+            
+            // 设置添加和编辑按钮弹窗尺寸
+            $(".btn-add").data("area", ["2000px", "1000px"]);
+            table.on('post-body.bs.table', function (e, settings, json, xhr) {
+                $(".btn-editone").data("area", ["2000px", "1000px"]);
+            });
+        },
+        add: function () {
+            Controller._initLotteryAmounts([]);
+            Controller.api.bindevent();
+        },
+        edit: function () {
+            
+            // 从隐藏字段获取抽奖金额数据
+            var lotteryAmountsJson = $('#lottery-amounts-data').val() || '[]';
+            console.log('从隐藏字段获取JSON:', lotteryAmountsJson);
+            
+            try {
+                var lotteryAmounts = JSON.parse(lotteryAmountsJson);
+                console.log('解析后的抽奖金额数据:', lotteryAmounts);
+                Controller._initLotteryAmounts(lotteryAmounts);
+            } catch (e) {
+                console.log('解析JSON失败:', e);
+                Controller._initLotteryAmounts([]);
+            }
+            
+            Controller.api.bindevent();
+        },
+        _initLotteryAmounts: function (defaultList) {
+            console.log('_initLotteryAmounts 被调用，参数:', defaultList);
+            var $list = $('#lottery-amounts-list');
+            var nextId = 1;
+            
+            // 计算下一个ID
+            if (defaultList && defaultList.length > 0) {
+                defaultList.forEach(function(item) {
+                    if (item.id && item.id >= nextId) {
+                        nextId = item.id + 1;
+                    }
+                });
+            }
+            
+            function render(list) {
+                console.log('render 被调用，参数:', list);
+                var html = '';
+                if (!list || !list.length) {
+                    list = [{id: nextId++, amount: '', prize_id: '', prize_name: '', prize_type: ''}];
+                }
+                
+                for (var i = 0; i < list.length; i++) {
+                    var item = list[i];
+                    // 确保item有必要的属性
+                    if (typeof item === 'string' || typeof item === 'number') {
+                        item = {id: nextId++, amount: item.toString(), prize_id: '', prize_name: '', prize_type: ''};
+                        list[i] = item;
+                    }
+                    if (!item.id) {
+                        item.id = nextId++;
+                    }
+                    if (!item.prize_id) item.prize_id = '';
+                    if (!item.prize_name) item.prize_name = '';
+                    if (!item.prize_type) item.prize_type = '';
+                    // 处理奖品显示（支持新的多奖品格式）
+                    var prizeDisplayText = '';
+                    var prizeDataValue = '';
+                    
+                    if (item.prizes && Array.isArray(item.prizes) && item.prizes.length > 0) {
+                        var prizeNames = [];
+                        item.prizes.forEach(function (prize) {
+                            prizeNames.push(prize.name + '(权重:' + prize.probability + ')');
+                        });
+                        prizeDisplayText = prizeNames.join('，');
+                        prizeDataValue = JSON.stringify(item.prizes);
+                    } else if (item.prize_name) {
+                        // 兼容旧格式：单奖品
+                        prizeDisplayText = item.prize_name;
+                        prizeDataValue = item.prize_id || '';
+                    } else {
+                        prizeDisplayText = '';
+                        prizeDataValue = '';
+                    }
+                    
+                    html += '<div class="panel panel-default lottery-amount-item" style="margin-bottom:10px;" data-id="'+item.id+'">';
+                    html += '<div class="panel-body">';
+                    html += '<div class="row">';
+                    html += '<div class="col-md-3">';
+                    html += '<label>抽奖金额</label>';
+                    html += '<input type="number" step="0.01" min="0.01" class="form-control" name="row[lottery_amounts]['+item.id+'][amount]" value="'+item.amount+'" placeholder="请输入金额">';
+                    html += '</div>';
+                    html += '<div class="col-md-6">';
+                    html += '<label>绑定奖品</label>';
+                    html += '<div class="input-group">';
+                    html += '<input id="lottery-prize-' + item.id + '" class="form-control" name="row[lottery_amounts]['+item.id+'][prize_name]" value="'+prizeDisplayText+'" readonly placeholder="请选择奖品">';
+                    html += '<input type="hidden" name="row[lottery_amounts]['+item.id+'][prize_id]" value=\''+(prizeDataValue)+'\' class="prize-id-input">';
+                    html += '<div class="input-group-btn">';
+                    html += '<button class="btn btn-default select-prize-btn" type="button"><i class="fa fa-list"></i> 选择奖品</button>';
+                    html += '</div>';
+                    html += '</div>';
+                    // 显示奖品权重信息（由原“概率”改为“权重”）
+                    if (item.prizes && item.prizes.length > 0) {
+                        var totalWeight = 0;
+                        item.prizes.forEach(function(prize) {
+                            totalWeight += parseFloat(prize.probability);
+                        });
+                        html += '<small class="text-muted">已配置 ' + item.prizes.length + ' 个奖品，总权重：' + totalWeight.toFixed(2) + '</small>';
+                    } else if (item.prize_type) {
+                        html += '<small class="text-muted">类型：' + (item.prize_type === 'supplier' ? '供应商奖品' : '实体商家奖品') + '</small>';
+                    }
+                    html += '</div>';
+                    html += '<div class="col-md-3">';
+                    html += '<label>&nbsp;</label>';
+                    html += '<div>';
+                    html += '<button class="btn btn-danger btn-remove-amount" type="button" style="margin-top:5px;"><i class="fa fa-minus"></i> 删除</button>';
+                    html += '</div>';
+                    html += '</div>';
+                    html += '</div>';
+                    html += '</div>';
+                    html += '</div>';
+                }
+                $list.html(html);
+                console.log('生成的HTML:', html);
+                
+                // 重新绑定selectpage
+                Controller.bindSelectPage();
+            }
+            
+            // 初始化渲染
+            render(defaultList);
+            
+            // 添加商品按钮事件
+            $('#btn-add-amount').off('click').on('click', function(){
+                var list = [];
+                $list.find('.lottery-amount-item').each(function(){
+                    var $item = $(this);
+                    var id = $item.attr('data-id');
+                    var amount = $item.find('input[name$="[amount]"]').val();
+                    var prize_id = $item.find('input[name$="[prize_id]"]').val();
+                    var prize_name = $item.find('input[name$="[prize_name]"]').val();
+                    var prize_type = $item.find('small:contains("类型")').text().includes('供应商') ? 'supplier' : 'merchant';
+                    
+                    list.push({
+                        id: parseInt(id), 
+                        amount: amount, 
+                        prize_id: prize_id, 
+                        prize_name: prize_name,
+                        prize_type: prize_type
+                    });
+                });
+                list.push({id: nextId++, amount: '', prize_id: '', prize_name: '', prize_type: ''});
+                render(list);
+            });
+            
+            // 删除商品按钮事件
+            $list.off('click', '.btn-remove-amount').on('click', '.btn-remove-amount', function(){
+                $(this).closest('.lottery-amount-item').remove();
+            });
+        },
+        // 绑定SelectPage组件  
+        bindSelectPage: function() {
+            // 获取设备绑定的供应商ID和实体商家ID
+            // 获取绑定的供应商（多选）与实体商家ID
+            var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+            var merchantId = $('#c-shiti_shangjia_id').val() || '';
+            // 兼容单选返回字符串的情况，统一转为数组
+            if (typeof supplierIds === 'string' && supplierIds) {
+                supplierIds = [supplierIds];
+            }
+            
+            console.log('bindSelectPage 被调用');
+            console.log('绑定的供应商ID列表:', supplierIds, '实体商家ID:', merchantId);
+            
+            // 绑定选择按钮事件
+            $('.input-group-btn button').off('click.prize-select').on('click.prize-select', function(e) {
+                e.preventDefault();
+                
+                var $btn = $(this);
+                var $item = $btn.closest('.lottery-amount-item');
+                var $prizeNameInput = $item.find('input[name*="[prize_name]"]');
+                var $prizeIdInput = $item.find('.prize-id-input');
+                
+                console.log('选择奖品按钮被点击');
+                
+                // 检查是否已绑定供应商或实体商家
+                if ((!supplierIds || supplierIds.length === 0) && !merchantId) {
+                    alert('请先绑定奖品供应商或实体商家');
+                    return false;
+                }
+                
+                // 构建过滤参数（传入供应商ID数组；商家ID通过 options 传递）
+                var supplierUserIdParam = supplierIds;
+                
+                // 移除直接字符串URL，统一使用 Fast.api.fixurl
+                // var url = "prize/index?dialog=1&supplier_user_id=" + supplierUserIdParam;
+                var url = Fast.api.fixurl('prize/index');
+                console.log('打开奖品选择弹窗, URL:', url);
+                
+                // 创建自定义奖品选择弹窗，委托到 DevicePrizeSelector（统一使用 API 获取数据）
+                DevicePrizeSelector.showPrizeSelector(supplierUserIdParam, function(selectedPrizes) {
+                    if (selectedPrizes && selectedPrizes.length > 0) {
+                        // 支持多奖品配置，将所有选中的奖品及权重保存
+                        var prizesData = [];
+                        var prizeNames = [];
+                        var totalWeight = 0;
+                        
+                        selectedPrizes.forEach(function(prize) {
+                            prizesData.push({
+                                id: prize.id,
+                                name: prize.prize_name,
+                                probability: prize.probability,
+                                supplier_user_id: prize.supplier_user_id,
+                                // 判断来源：若奖品的 supplier_user_id 属于绑定的供应商ID，则视为供应商奖品，否则为商家奖品
+                                type: (supplierIds && supplierIds.map(function(x){return x.toString();}).indexOf(String(prize.supplier_user_id)) !== -1) ? 'supplier' : 'merchant'
+                            });
+                            prizeNames.push(prize.prize_name + '(权重:' + prize.probability + ')');
+                            totalWeight += parseFloat(prize.probability);
+                        });
+                        
+                        // 将奖品数据保存到隐藏字段
+                        $prizeIdInput.val(JSON.stringify(prizesData));
+                        $prizeNameInput.val(prizeNames.join(', '));
+                        
+                        // 更新显示信息
+                        $item.find('small.text-muted').remove();
+                        var summaryText = '已选择 ' + selectedPrizes.length + ' 个奖品，总权重：' + totalWeight.toFixed(2);
+                        $prizeNameInput.parent().append('<small class="text-muted">' + summaryText + '</small>');
+                        
+                        console.log('奖品配置完成:', prizesData);
+                    }
+                }, { merchantId: merchantId });
+                
+                return false;
+            });
+        },
+        
+        // 显示自定义奖品选择器弹窗
+        showPrizeSelector: function (supplierUserIds, callback, options) {
+            // 统一委托到 device-prize-selector 模块，避免在视图或此文件中堆砌 UI 代码
+            return DevicePrizeSelector.showPrizeSelector(supplierUserIds, callback, options || {});
+        },
+
+// 更新统计信息
+updateStats: function(rows) {
+    var onlineCount = 0;
+    var offlineCount = 0;
+    var totalCount = rows.length;
+    
+    rows.forEach(function(row) {
+        if (row.is_online == 1) {
+            onlineCount++;
+        } else {
+            offlineCount++;
+        }
+    });
+    
+    // 更新页面上的统计信息（与模板中的ID选择器一致）
+    $('#online-count').text(onlineCount);
+    $('#offline-count').text(offlineCount);
+    $('#total-count').text(totalCount);
+},
+api: {
+    bindevent: function () {
+        Form.api.bindevent($("form[role=form]"));
+    }
+}
+};
+return Controller;
+});

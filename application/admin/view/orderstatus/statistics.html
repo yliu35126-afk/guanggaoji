@@ -1,0 +1,226 @@
+<div class="panel panel-default panel-intro">
+    <div class="panel-heading">
+        <div class="panel-lead">
+            <em>订单状态统计分析</em>
+        </div>
+    </div>
+    <div class="panel-body">
+        <!-- 统计概览 -->
+        <div class="row">
+            <div class="col-md-12">
+                <div class="panel panel-info">
+                    <div class="panel-heading">
+                        <h4 class="panel-title">
+                            <i class="fa fa-bar-chart"></i> 订单状态概览
+                            <button type="button" class="btn btn-xs btn-primary pull-right" id="refreshStatsBtn">
+                                <i class="fa fa-refresh"></i> 刷新数据
+                            </button>
+                        </h4>
+                    </div>
+                    <div class="panel-body">
+                        <div class="row" id="overviewStats">
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-blue">
+                                    <span class="info-box-icon"><i class="fa fa-shopping-cart"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">总订单数</span>
+                                        <span class="info-box-number" id="totalOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-yellow">
+                                    <span class="info-box-icon"><i class="fa fa-clock-o"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">待处理</span>
+                                        <span class="info-box-number" id="pendingOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-orange">
+                                    <span class="info-box-icon"><i class="fa fa-spinner"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">处理中</span>
+                                        <span class="info-box-number" id="processingOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-green">
+                                    <span class="info-box-icon"><i class="fa fa-check"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已完成</span>
+                                        <span class="info-box-number" id="completedOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-red">
+                                    <span class="info-box-icon"><i class="fa fa-times"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已取消</span>
+                                        <span class="info-box-number" id="cancelledOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-2 col-sm-4 col-xs-6">
+                                <div class="info-box bg-purple">
+                                    <span class="info-box-icon"><i class="fa fa-undo"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已退款</span>
+                                        <span class="info-box-number" id="refundedOrders">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 支付状态统计 -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="panel panel-success">
+                    <div class="panel-heading">
+                        <h4 class="panel-title"><i class="fa fa-credit-card"></i> 支付状态统计</h4>
+                    </div>
+                    <div class="panel-body">
+                        <div class="row" id="paymentStats">
+                            <div class="col-md-6 col-sm-6 col-xs-6">
+                                <div class="info-box bg-light-blue">
+                                    <span class="info-box-icon"><i class="fa fa-clock-o"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">待支付</span>
+                                        <span class="info-box-number" id="pendingPayment">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-sm-6 col-xs-6">
+                                <div class="info-box bg-green">
+                                    <span class="info-box-icon"><i class="fa fa-check-circle"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已支付</span>
+                                        <span class="info-box-number" id="paidPayment">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-sm-6 col-xs-6">
+                                <div class="info-box bg-red">
+                                    <span class="info-box-icon"><i class="fa fa-times-circle"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已取消</span>
+                                        <span class="info-box-number" id="cancelledPayment">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-sm-6 col-xs-6">
+                                <div class="info-box bg-purple">
+                                    <span class="info-box-icon"><i class="fa fa-undo"></i></span>
+                                    <div class="info-box-content">
+                                        <span class="info-box-text">已退款</span>
+                                        <span class="info-box-number" id="refundedPayment">-</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6">
+                <div class="panel panel-warning">
+                    <div class="panel-heading">
+                        <h4 class="panel-title"><i class="fa fa-pie-chart"></i> 状态分布图表</h4>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="statusChart" width="400" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 详细统计表格 -->
+        <div class="row">
+            <div class="col-md-12">
+                <div class="panel panel-default">
+                    <div class="panel-heading">
+                        <h4 class="panel-title"><i class="fa fa-table"></i> 详细统计数据</h4>
+                    </div>
+                    <div class="panel-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <h5>订单状态详细统计</h5>
+                                <table class="table table-striped table-bordered">
+                                    <thead>
+                                        <tr>
+                                            <th>状态</th>
+                                            <th>数量</th>
+                                            <th>占比</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="orderStatusDetailTable">
+                                        <tr><td colspan="3" class="text-center text-muted">加载中...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <h5>支付状态详细统计</h5>
+                                <table class="table table-striped table-bordered">
+                                    <thead>
+                                        <tr>
+                                            <th>状态</th>
+                                            <th>数量</th>
+                                            <th>占比</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="payStatusDetailTable">
+                                        <tr><td colspan="3" class="text-center text-muted">加载中...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 时间范围统计 -->
+        <div class="row">
+            <div class="col-md-12">
+                <div class="panel panel-primary">
+                    <div class="panel-heading">
+                        <h4 class="panel-title"><i class="fa fa-calendar"></i> 时间范围统计</h4>
+                    </div>
+                    <div class="panel-body">
+                        <div class="form-inline">
+                            <div class="form-group">
+                                <label>统计时间范围：</label>
+                                <select class="form-control" id="timeRangeSelect">
+                                    <option value="today">今天</option>
+                                    <option value="yesterday">昨天</option>
+                                    <option value="week">本周</option>
+                                    <option value="month" selected>本月</option>
+                                    <option value="custom">自定义</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="customDateRange" style="display: none;">
+                                <label>开始日期：</label>
+                                <input type="date" class="form-control" id="startDate">
+                                <label>结束日期：</label>
+                                <input type="date" class="form-control" id="endDate">
+                            </div>
+                            <button type="button" class="btn btn-primary" id="queryTimeRangeBtn">查询</button>
+                        </div>
+                        <div class="row" style="margin-top: 20px;">
+                            <div class="col-md-12">
+                                <canvas id="timeRangeChart" width="800" height="300"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

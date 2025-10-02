@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>绑定微信 OpenID</title>
+  <link rel="stylesheet" href="/assets/css/bootstrap.min.css" />
+  <style>
+    body{padding:20px;}
+    .container{max-width:560px;}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h3>绑定微信 OpenID</h3>
+    <p>请确保已登录后台管理员账户，并在微信内打开本页面。系统会自动绑定您的 OpenID；如自动绑定失败，可手动输入后绑定。</p>
+
+    <div id="auto-bind" class="alert alert-info" style="display:none"></div>
+
+    <div class="form-group">
+      <label>OpenID</label>
+      <input type="text" id="openid" class="form-control" placeholder="填写或自动获取的OpenID" />
+      <small class="help-block">若URL已携带 ?openid=xxx，将自动触发绑定。</small>
+    </div>
+
+    <button id="bindBtn" class="btn btn-primary">绑定到我的管理员账户</button>
+    <a id="oauthBtn" class="btn btn-success" href="/gWRGDVqZTd.php/index/wechat/startBindAdmin">微信一键绑定（需在微信内打开）</a>
+    <a id="backBtn" class="btn btn-default" href="/gWRGDVqZTd.php/auth/admin/withdraw?id={{adminId}}">返回提现页</a>
+
+    <div id="result" class="alert" style="margin-top:15px;display:none"></div>
+  </div>
+
+  <script>
+    function qs(name){
+      const m = location.search.match(new RegExp('[?&]'+name+'=([^&]+)'));
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+    function post(url, data){
+      return fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: new URLSearchParams(data)}).then(r=>r.json());
+    }
+
+    const openidInput = document.getElementById('openid');
+    const bindBtn = document.getElementById('bindBtn');
+    const result = document.getElementById('result');
+    const autoBind = document.getElementById('auto-bind');
+
+    const qOpenid = qs('openid');
+    if (qOpenid){
+      openidInput.value = qOpenid;
+      autoBind.style.display='block';
+      autoBind.textContent = '检测到URL包含OpenID，正在自动绑定…';
+      bind(qOpenid);
+    }
+
+    bindBtn.addEventListener('click', function(){
+      const v = openidInput.value.trim();
+      if(!v){
+        show('请输入OpenID', 'alert-danger');
+        return;
+      }
+      bind(v);
+    });
+
+    function bind(v){
+      bindBtn.disabled = true;
+      bindBtn.textContent = '绑定中…';
+      post('/gWRGDVqZTd.php/auth/admin/bindwechat', {openid: v}).then(function(ret){
+        if(ret.code == 1){
+          show('绑定成功：' + (ret.data && ret.data.openid ? ret.data.openid : v), 'alert-success');
+        } else {
+          show('绑定失败：' + (ret.msg || '未知错误'), 'alert-danger');
+        }
+      }).catch(function(){
+        show('网络异常，请稍后重试', 'alert-danger');
+      }).finally(function(){
+        bindBtn.disabled = false;
+        bindBtn.textContent = '绑定到我的管理员账户';
+      });
+    }
+
+    function show(text, cls){
+      result.className = 'alert ' + cls;
+      result.textContent = text;
+      result.style.display = 'block';
+    }
+  </script>
+</body>
+</html>

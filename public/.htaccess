@@ -1,0 +1,21 @@
+<IfModule mod_rewrite.c>
+  Options +FollowSymlinks -Multiviews
+  RewriteEngine On
+
+  # API 入口：优先路由到 index.php
+  RewriteCond %{REQUEST_URI} ^/api [NC]
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^api(?:/(.*))?$ index.php/api/$1 [QSA,PT,L]
+
+  # admin 入口：路由到 gWRGDVqZTd.php
+  RewriteCond %{REQUEST_URI} ^/admin [NC]
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^admin(?:/(.*))?$ gWRGDVqZTd.php/$1 [QSA,PT,L]
+
+  # 其他请求：路由到 index.php
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(.*)$ index.php/$1 [QSA,PT,L]
+</IfModule>

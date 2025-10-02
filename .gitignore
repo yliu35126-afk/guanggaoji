@@ -1,0 +1,49 @@
+# ThinkPHP 框架文件
+/runtime/
+/vendor/
+/composer.lock
+
+# 配置文件
+/.env
+/application/database.php
+
+# 日志文件
+*.log
+
+# 缓存文件
+/application/runtime/
+/public/uploads/temp/
+
+# IDE 文件
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS 生成的文件
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.temp
+*~
+*.bak
+*.orig
+
+# 上传文件（保留目录结构）
+/public/uploads/*
+!/public/uploads/.gitkeep
+
+# 证书文件（如果有敏感信息）
+# /cert/*.pem
+# /cert/*.p12
+
+# 压缩包
+*.zip
+*.rar
+*.7z
+
+# WebSocket 日志
+/websocket/*.log
+/websocket/node_modules/

@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>确认收款</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            text-align: center;
+            max-width: 400px;
+            width: 100%;
+        }
+        .wechat-icon {
+            font-size: 60px;
+            color: #1aad19;
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 24px;
+        }
+        .amount {
+            font-size: 32px;
+            color: #e74c3c;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+        .info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            text-align: left;
+        }
+        .btn {
+            background: linear-gradient(45deg, #1aad19, #26c281);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 25px;
+            font-size: 18px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+            display: inline-block;
+            text-decoration: none;
+            width: 80%;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(26, 173, 25, 0.4);
+        }
+        .btn-secondary {
+            background: #6c757d;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #ffc107;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 15px 0;
+            border-left: 4px solid #28a745;
+        }
+        .debug {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-size: 12px;
+            text-align: left;
+            font-family: monospace;
+        }
+    </style>
+    <script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="wechat-icon">💳</div>
+        <h1>确认收款</h1>
+        
+        <div class="amount" id="amount">¥1.00</div>
+        
+        <div class="info">
+            <div><strong>转账备注：</strong><span id="remark">管理员提现</span></div>
+            <div><strong>转账单号：</strong><span id="billNo">-</span></div>
+            <div><strong>商户单号：</strong><span id="outBillNo">-</span></div>
+        </div>
+        
+        <div class="warning">
+            ⏰ 转账有效期24小时，超时将自动退回
+        </div>
+        
+        <!-- 主要的确认收款按钮 -->
+        <button class="btn" id="confirmBtn" onclick="requestMerchantTransfer()">
+            🚀 确认收款
+        </button>
+        
+        <!-- 查询状态按钮 -->
+        <br>
+        <button class="btn btn-secondary" onclick="checkTransferStatus()">
+            📊 检查收款状态
+        </button>
+        
+        <!-- 调试信息 -->
+        <div class="debug" id="debugInfo" style="display: none;">
+            <h4>🔍 调试信息</h4>
+            <div id="debugContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // 从URL参数获取转账信息
+        const urlParams = new URLSearchParams(window.location.search);
+        const packageInfo = urlParams.get('package_info') || '';
+        const amount = urlParams.get('amount') || '1.00';
+        const transferBillNo = urlParams.get('transfer_bill_no') || '';
+        const outBillNo = urlParams.get('out_bill_no') || '';
+        const remark = urlParams.get('remark') || '管理员提现';
+        const createTime = urlParams.get('create_time') || '';
+
+        // 更新页面信息
+        document.getElementById('amount').textContent = `¥${amount}`;
+        document.getElementById('remark').textContent = remark;
+        document.getElementById('billNo').textContent = transferBillNo;
+        document.getElementById('outBillNo').textContent = outBillNo;
+
+        // 微信JSAPI调起用户确认收款
+        function requestMerchantTransfer() {
+            if (!packageInfo) {
+                alert('❌ 缺少package_info参数，无法调起确认收款');
+                return;
+            }
+
+            showDebugInfo();
+
+            // 先检查是否在微信环境
+            if (!isWechat()) {
+                alert('❌ 请在微信中打开此页面');
+                return;
+            }
+
+            // 尝试配置微信JS-SDK（H5方式）
+            if (typeof wx !== 'undefined' && wx.config) {
+                console.log('尝试使用wx.config配置JS-SDK');
+                
+                // 获取微信JS-SDK配置
+                getWxConfig().then(config => {
+                    wx.config({
+                        debug: false,
+                        appId: config.appId,
+                        timestamp: config.timestamp,
+                        nonceStr: config.nonceStr,
+                        signature: config.signature,
+                        jsApiList: ['requestMerchantTransfer']
+                    });
+                    
+                    wx.ready(function () {
+                        console.log('wx.ready - 开始检查API支持');
+                        wx.checkJsApi({
+                            jsApiList: ['requestMerchantTransfer'],
+                            success: function (res) {
+                                console.log('checkJsApi结果:', res);
+                                if (res.checkResult['requestMerchantTransfer']) {
+                                    console.log('支持requestMerchantTransfer，开始调用');
+                                    WeixinJSBridge.invoke('requestMerchantTransfer', {
+                                        mchId: '1726343561',
+                                        appId: 'wxef836aa4e178fbe2',
+                                        package: packageInfo
+                                    }, function (res) {
+                                        console.log('requestMerchantTransfer结果:', res);
+                                        if (res.err_msg === 'requestMerchantTransfer:ok') {
+                                            showSuccess('✅ 收款确认成功！正在检查状态...');
+                                            setTimeout(checkTransferStatus, 2000);
+                                        } else if (res.err_msg === 'requestMerchantTransfer:cancel') {
+                                            alert('❌ 用户取消了收款确认');
+                                        } else {
+                                            alert('❌ 确认收款失败：' + res.err_msg);
+                                        }
+                                    });
+                                } else {
+                                    alert('❌ 您的微信版本过低，请更新至最新版本。');
+                                }
+                            },
+                            fail: function(res) {
+                                console.log('checkJsApi失败:', res);
+                                alert('❌ 检查API支持失败：' + JSON.stringify(res));
+                            }
+                        });
+                    });
+                    
+                    wx.error(function (res) {
+                        console.log('wx.error:', res);
+                        alert('❌ 微信JS-SDK配置失败：' + res.errMsg);
+                    });
+                }).catch(error => {
+                    console.error('获取微信配置失败:', error);
+                    // 降级到直接使用WeixinJSBridge
+                    tryDirectWeixinJSBridge();
+                });
+            } else {
+                // 降级到直接使用WeixinJSBridge
+                tryDirectWeixinJSBridge();
+            }
+        }
+
+        // 直接使用WeixinJSBridge的方式
+        function tryDirectWeixinJSBridge() {
+            if (typeof WeixinJSBridge !== 'undefined') {
+                console.log('直接使用WeixinJSBridge调起确认收款');
+                WeixinJSBridge.invoke('requestMerchantTransfer', {
+                    mchId: '1726343561',
+                    appId: 'wxef836aa4e178fbe2',
+                    package: packageInfo
+                }, function (res) {
+                    console.log('WeixinJSBridge确认收款结果:', res);
+                    if (res.err_msg === 'requestMerchantTransfer:ok') {
+                        showSuccess('✅ 收款确认成功！正在检查状态...');
+                        setTimeout(checkTransferStatus, 2000);
+                    } else if (res.err_msg === 'requestMerchantTransfer:cancel') {
+                        alert('❌ 用户取消了收款确认');
+                    } else {
+                        alert('❌ 确认收款失败：' + res.err_msg);
+                    }
+                });
+            } else if (typeof wx !== 'undefined' && wx.canIUse && wx.canIUse('requestMerchantTransfer')) {
+                // 小程序环境
+                console.log('使用小程序wx.requestMerchantTransfer调起确认收款');
+                wx.requestMerchantTransfer({
+                    mchId: '1726343561',
+                    appId: 'wxef836aa4e178fbe2',
+                    package: packageInfo,
+                    success: (res) => {
+                        console.log('小程序确认收款成功:', res);
+                        showSuccess('✅ 收款确认成功！正在检查状态...');
+                        setTimeout(checkTransferStatus, 2000);
+                    },
+                    fail: (res) => {
+                        console.log('小程序确认收款失败:', res);
+                        alert('❌ 确认收款失败：' + JSON.stringify(res));
+                    }
+                });
+            } else {
+                alert('❌ 当前环境不支持微信支付JSAPI\n\n请确保：\n1. 在微信中打开此页面\n2. 微信版本支持此功能');
+                console.log('WeixinJSBridge可用:', typeof WeixinJSBridge !== 'undefined');
+                console.log('wx可用:', typeof wx !== 'undefined');
+            }
+        }
+
+        // 获取微信JS-SDK配置
+        async function getWxConfig() {
+            try {
+                const response = await fetch('/api/wechat/jsconfig', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        url: window.location.href.split('#')[0]
+                    })
+                });
+                
+                const data = await response.json();
+                if (data.code === 1) {
+                    return data.data;
+                } else {
+                    throw new Error(data.msg || '获取配置失败');
+                }
+            } catch (error) {
+                console.error('获取微信配置失败:', error);
+                // 返回一个默认配置用于测试
+                return {
+                    appId: 'wxef836aa4e178fbe2',
+                    timestamp: Math.floor(Date.now() / 1000),
+                    nonceStr: 'test' + Math.random().toString(36).substr(2, 15),
+                    signature: 'test_signature'
+                };
+            }
+        }
+
+        // 检查转账状态
+        function checkTransferStatus() {
+            const btn = event.target;
+            const originalText = btn.textContent;
+            btn.textContent = '🔄 查询中...';
+            btn.disabled = true;
+            
+            fetch(`/gWRGDVqZTd.php/auth/admin/queryWithdrawStatus?out_bill_no=${outBillNo}`)
+                .then(response => response.json())
+                .then(data => {
+                    console.log('查询结果:', data);
+                    if (data.code === 1) {
+                        if (data.data && data.data.state === 'SUCCESS') {
+                            showSuccess('🎉 收款确认成功！资金已到账');
+                            if (confirm('收款成功！是否返回管理页面？')) {
+                                window.history.back();
+                            }
+                        } else {
+                            const state = data.data ? data.data.state : 'UNKNOWN';
+                            alert(`当前状态：${state}\n\n如果状态是 WAIT_USER_CONFIRM，请点击"确认收款"按钮`);
+                        }
+                    } else {
+                        alert('查询失败：' + (data.msg || '未知错误'));
+                    }
+                })
+                .catch(error => {
+                    console.error('查询失败:', error);
+                    alert('查询失败，请检查网络连接');
+                })
+                .finally(() => {
+                    btn.textContent = originalText;
+                    btn.disabled = false;
+                });
+        }
+
+        // 显示成功信息
+        function showSuccess(message) {
+            const container = document.querySelector('.container');
+            const successDiv = document.createElement('div');
+            successDiv.className = 'success';
+            successDiv.textContent = message;
+            container.insertBefore(successDiv, document.getElementById('confirmBtn'));
+        }
+
+        // 显示调试信息
+        function showDebugInfo() {
+            const debugInfo = {
+                'Package Info': packageInfo,
+                'Package Info Length': packageInfo.length,
+                'Amount': amount,
+                'Transfer Bill No': transferBillNo,
+                'Out Bill No': outBillNo,
+                'Create Time': createTime,
+                'User Agent': navigator.userAgent,
+                'Is Wechat': isWechat(),
+                'WeixinJSBridge Available': typeof WeixinJSBridge !== 'undefined',
+                'wx Available': typeof wx !== 'undefined',
+                'wx.canIUse Available': typeof wx !== 'undefined' && typeof wx.canIUse === 'function',
+                'Supports requestMerchantTransfer': typeof wx !== 'undefined' && typeof wx.canIUse === 'function' && wx.canIUse('requestMerchantTransfer')
+            };
+            
+            console.log('调试信息:', debugInfo);
+            
+            let debugText = '';
+            for (let key in debugInfo) {
+                debugText += `<div><strong>${key}:</strong> ${debugInfo[key]}</div>`;
+            }
+            
+            document.getElementById('debugContent').innerHTML = debugText;
+            document.getElementById('debugInfo').style.display = 'block';
+        }
+
+        // 检测微信环境
+        function isWechat() {
+            const ua = navigator.userAgent.toLowerCase();
+            return ua.indexOf('micromessenger') !== -1;
+        }
+
+        // 页面加载完成后的初始化
+        window.onload = function() {
+            if (packageInfo) {
+                if (isWechat()) {
+                    document.getElementById('confirmBtn').innerHTML = '🚀 确认收款（微信内）';
+                } else {
+                    document.getElementById('confirmBtn').innerHTML = '❌ 请在微信中打开';
+                    document.getElementById('confirmBtn').disabled = true;
+                }
+            } else {
+                document.getElementById('confirmBtn').innerHTML = '❌ 缺少转账信息';
+                document.getElementById('confirmBtn').disabled = true;
+            }
+        };
+    </script>
+</body>
+</html>
