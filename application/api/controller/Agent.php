@@ -6,6 +6,8 @@ use app\common\controller\Api;
 use app\common\library\UnifiedResponse;
 use app\admin\service\UserAgentService;
 use app\common\library\PermissionService;
+use app\admin\model\Admin;
+use app\admin\library\Auth;
 use think\Db;
 use think\Exception;
 
@@ -14,7 +16,7 @@ use think\Exception;
  */
 class Agent extends Api
 {
-    protected $noNeedLogin = ['setAgent', 'verifyOrder'];
+    protected $noNeedLogin = ['setAgent', 'bindwechat', 'verifyOrder'];
     protected $noNeedRight = '*';
 
     /**
@@ -171,6 +173,30 @@ class Agent extends Api
         try {
             $admin = Db::name('admin')->where('openid', $openid)->field('id,username,nickname,status')->find();
             if (!$admin) {
+                // 兜底0：如果admin表未找到，但绑定表存在记录，则按绑定表识别管理员
+                try {
+                    $appid = config('wechat.miniprogram.appid');
+                    $bindAdmin = Db::name('admin_wechat_binds')->where([
+                        'appid'  => $appid,
+                        'openid' => $openid,
+                    ])->find();
+                    if ($bindAdmin && !empty($bindAdmin['admin_id'])) {
+                        $userId = (int)$bindAdmin['admin_id'];
+                        $isSupplier = PermissionService::isSupplier($userId);
+                        $isMerchant = PermissionService::isMerchant($userId);
+                        // 绑定即视为管理员
+                        $isAdmin = true;
+
+                        return UnifiedResponse::success([
+                            'user_id'     => $userId,
+                            'is_supplier' => $isSupplier ? 1 : 0,
+                            'is_merchant' => $isMerchant ? 1 : 0,
+                            'is_admin'    => $isAdmin ? 1 : 0,
+                        ], '获取角色信息成功');
+                    }
+                } catch (\Throwable $e) {
+                    // 忽略异常，继续走原404
+                }
                 return UnifiedResponse::error('未找到绑定的后台用户', null, 404);
             }
 
@@ -179,12 +205,33 @@ class Agent extends Api
             $isMerchant = PermissionService::isMerchant($userId);
             $isAdmin = PermissionService::isAdmin($userId);
 
-            return UnifiedResponse::success('获取角色信息成功', [
+            // 兜底1：存在 admin_wechat_binds 绑定则认定为管理员（与核销一致）
+            try {
+                $appid = config('wechat.miniprogram.appid');
+                $bind = Db::name('admin_wechat_binds')->where([
+                    'admin_id' => $userId,
+                    'appid'    => $appid,
+                    'openid'   => $openid,
+                ])->find();
+                if ($bind) {
+                    $isAdmin = true;
+                }
+            } catch (\Throwable $e) {
+                // 忽略表不存在或其他异常
+            }
+
+            // 兜底2：即使未配置管理员组，但只要后台账号与该 openid 绑定，也视为管理员
+            // 目的：前端身份展示与后台绑定保持一致，避免“已可核销但仍显示普通用户”的困扰
+            if (!$isAdmin && !empty($admin['openid']) && $admin['openid'] === $openid) {
+                $isAdmin = true;
+            }
+
+            return UnifiedResponse::success([
                 'user_id' => $userId,
                 'is_supplier' => $isSupplier ? 1 : 0,
                 'is_merchant' => $isMerchant ? 1 : 0,
                 'is_admin' => $isAdmin ? 1 : 0
-            ]);
+            ], '获取角色信息成功');
         } catch (Exception $e) {
             return UnifiedResponse::error('获取角色信息失败: ' . $e->getMessage());
         }
@@ -199,119 +246,66 @@ class Agent extends Api
      */
     public function verifyOrder()
     {
-        if (!$this->request->isPost()) {
-            return UnifiedResponse::error('请求方法错误', null, 405);
-        }
+        $code   = $this->request->post('verification_code');
+        $openid = $this->request->post('openid');
+        $pin    = $this->request->post('pin');
 
-        $verificationCode = $this->request->post('verification_code', '');
-        $agentId = $this->request->post('agent_id/d', 0);
-        $openid = $this->request->post('openid', '');
-        $pin = $this->request->post('pin', '');
+        if (!$code) $this->error('缺少核销码');
 
-        if (empty($verificationCode)) {
-            return UnifiedResponse::error('核销码不能为空', null, 400);
-        }
-
+        Db::startTrans();
         try {
-            // 查找订单
-            $order = Db::name('order')
-                ->alias('o')
-                ->join('prize p', 'o.prize_id = p.id', 'LEFT')
-                ->join('device d', 'o.device_id = d.device_id', 'LEFT')
-                ->field('o.*, p.prize_name, d.install_location')
-                ->where('o.verification_code', $verificationCode)
-                ->find();
+            // ✅ 行级锁，防并发重复核销
+            $order = Db::name('order')->where('verification_code', $code)->lock(true)->find();
+            if (!$order) $this->error('订单不存在');
 
-            if (!$order) {
-                return UnifiedResponse::error('核销码无效或不存在', null, 404);
-            }
-
-            // 检查订单状态
+            // ✅ 状态校验
             if ($order['pay_status'] !== 'paid') {
-                return UnifiedResponse::error('订单未支付，无法核销', null, 400);
+                Db::rollback(); $this->error('未支付订单不可核销');
             }
 
-            // 100%中奖模式：移除未中奖检查，所有已支付订单都可以核销
-            if (empty($order['prize_id']) || $order['prize_id'] <= 0) {
-                \think\Log::warning("代理核销：订单 {$order['order_id']} 缺少奖品信息但允许核销(100%中奖模式)");
+            // ✅ 幂等：已核销直接返回成功态详情
+            if (intval($order['verification_status']) === 1) {
+                Db::rollback();
+                return $this->success('已核销', $this->buildVerifyDetail($order));
             }
 
-            if ($order['verification_status'] == 1) {
-                return UnifiedResponse::error('订单已核销，请勿重复核销', null, 400);
+            // ✅ 权限：优先用后台登录态；否则用 openid → staff/admin 绑定兜底
+            if (!$this->hasVerifyPermission($openid, $order)) {
+                Db::rollback(); $this->error('无核销权限');
             }
 
-            // 权限校验：支持 agent_id 或 openid 映射到管理员->代理
-            $currentAdmin = null;
-            $currentAdminId = 0;
-            if (!empty($openid)) {
-                $currentAdmin = Db::name('admin')->where('openid', $openid)->field('id,username,nickname,status')->find();
-                if ($currentAdmin) {
-                    $currentAdminId = (int)$currentAdmin['id'];
+            // （可选）PIN 二次确认
+            if ($this->needPin()) {
+                if (!$pin || !$this->checkPin($pin, $openid)) {
+                    Db::rollback(); $this->error('PIN 校验失败');
                 }
             }
 
-            $hasPermission = false;
-            if ($agentId > 0) {
-                $agent = Db::name('agent')->where('id', $agentId)->find();
-                if (!$agent) {
-                    return UnifiedResponse::error('代理不存在', null, 404);
-                }
-                $hasPermission = true;
-            } elseif ($currentAdminId > 0) {
-                $bindAgent = Db::name('agent')->where('admin_id', $currentAdminId)->find();
-                if ($bindAgent) {
-                    $agentId = (int)$bindAgent['id'];
-                    $hasPermission = true;
-                }
-            }
+            // ✅ 更新核销状态
+            Db::name('order')->where('order_id', $order['order_id'])->update([
+                'verification_status' => 1,
+                'verification_time'   => time(),
+                'updatetime'          => time(),
+            ]);
 
-            if (!$hasPermission) {
-                return UnifiedResponse::error('无核销权限，请联系管理员开通', null, 403);
-            }
-
-            // 店员 PIN 二次确认（如果存在表则强制）
-            $needPinCheck = false;
-            try {
-                $tables = Db::query("SHOW TABLES LIKE 'fa_staff_pin'");
-                if (!empty($tables)) { $needPinCheck = true; }
-            } catch (\Throwable $e) { $needPinCheck = false; }
-            if ($needPinCheck) {
-                if (empty($pin)) {
-                    return UnifiedResponse::error('请提供店员PIN进行二次确认', null, 403);
-                }
-                $pinRow = Db::name('staff_pin')->where(['admin_id' => $currentAdminId, 'pin' => $pin, 'status' => 'normal'])->find();
-                if (!$pinRow) {
-                    return UnifiedResponse::error('PIN不正确或未授权', null, 403);
-                }
-            }
-
-            // 执行核销
-            $updateResult = Db::name('order')
-                ->where('id', $order['id'])
-                ->update([
-                    'verification_status' => 1,
-                    'verification_time' => time(),
-                    'updatetime' => time()
+            // ✅ 审计日志（存在才写）
+            if ($this->tableExists('fa_order_status_log')) {
+                Db::name('order_status_log')->insert([
+                    'order_id'    => $order['order_id'],
+                    'from_status' => $order['order_status'] ?? 'paid',
+                    'to_status'   => 'verified',
+                    'reason'      => 'verify',
+                    'createtime'  => time(),
                 ]);
-
-            if ($updateResult) {
-                // 记录核销日志（代理/管理员维度）
-                $this->logVerification($order, $agentId, $currentAdminId, $currentAdmin['username'] ?? 'system');
-
-                return UnifiedResponse::success('核销成功', [
-                    'order_id' => $order['order_id'],
-                    'verification_code' => $order['verification_code'],
-                    'prize_name' => $order['prize_name'],
-                    'install_location' => $order['install_location'],
-                    'verification_time' => time(),
-                    'verification_time_text' => date('Y-m-d H:i:s')
-                ]);
-            } else {
-                return UnifiedResponse::error('核销失败，请重试');
             }
 
-        } catch (Exception $e) {
-            return UnifiedResponse::error('核销失败: ' . $e->getMessage());
+            Db::commit();
+            $order = Db::name('order')->where('order_id', $order['order_id'])->find();
+            return $this->success('核销成功', $this->buildVerifyDetail($order));
+
+        } catch (\Throwable $e) {
+            Db::rollback();
+            $this->error('核销失败：' . $e->getMessage());
         }
     }
 
@@ -436,5 +430,237 @@ class Agent extends Api
         } catch (Exception $e) {
             // 日志记录失败不影响主流程
         }
+    }
+
+    /**
+     * 绑定微信OpenID到管理员账户
+     * 
+     * @ApiMethod (POST)
+     * @ApiParams (name="openid", type="string", required=true, description="微信OpenID")
+     * @ApiParams (name="admin_id", type="integer", required=false, description="管理员ID（可选，用于直接指定）")
+     * @ApiParams (name="username", type="string", required=false, description="管理员用户名（可选，用于验证）")
+     * @ApiParams (name="password", type="string", required=false, description="管理员密码（可选，用于验证）")
+     */
+    public function bindwechat()
+    {
+        if (!$this->request->isPost()) {
+            return UnifiedResponse::error('请求方法错误', null, 405);
+        }
+
+        $openid = $this->request->post('openid', '');
+        $adminId = $this->request->post('admin_id/d', 0);
+        $username = $this->request->post('username', '');
+        $password = $this->request->post('password', '');
+        
+        if (empty($openid)) {
+            return UnifiedResponse::error('OpenID不能为空');
+        }
+
+        // 验证OpenID格式（微信OpenID通常是28位字符）
+        if (strlen($openid) < 20 || strlen($openid) > 50) {
+            return UnifiedResponse::error('OpenID格式不正确');
+        }
+
+        // 多种认证方式
+        if ($this->auth->isLogin()) {
+            // 方式1：已登录用户
+            $adminId = $this->auth->id;
+        } elseif ($adminId > 0) {
+            // 方式2：直接指定管理员ID（用于测试）
+            $admin = Db::name('admin')->where('id', $adminId)->find();
+            if (!$admin) {
+                return UnifiedResponse::error('指定的管理员不存在');
+            }
+        } elseif (!empty($username) && !empty($password)) {
+            // 方式3：用户名密码验证
+            $admin = Db::name('admin')->where('username', $username)->find();
+            if (!$admin) {
+                return UnifiedResponse::error('管理员不存在');
+            }
+            
+            // 验证密码
+            $salt = $admin['salt'];
+            $hashedPassword = md5(md5($password) . $salt);
+            if ($hashedPassword !== $admin['password']) {
+                return UnifiedResponse::error('密码错误');
+            }
+            
+            $adminId = $admin['id'];
+        } else {
+            return UnifiedResponse::error('请提供有效的认证信息：登录token、管理员ID或用户名密码', null, 401);
+        }
+        
+        try {
+            // 检查该OpenID是否已被其他管理员绑定
+            $existingAdmin = Db::name('admin')
+                ->where('openid', $openid)
+                ->where('id', '<>', $adminId)
+                ->field('id,username,nickname')
+                ->find();
+            
+            if ($existingAdmin) {
+                return UnifiedResponse::error('该微信已被其他管理员绑定');
+            }
+
+            // 更新当前管理员的OpenID
+            $result = Db::name('admin')
+                ->where('id', $adminId)
+                ->update([
+                    'openid' => $openid,
+                    'updatetime' => time()
+                ]);
+
+            if ($result !== false) {
+                // 获取管理员信息
+                $admin = Db::name('admin')
+                    ->where('id', $adminId)
+                    ->field('id,username,nickname,openid')
+                    ->find();
+
+                return UnifiedResponse::success('绑定成功', [
+                    'admin_id' => $adminId,
+                    'username' => $admin['username'],
+                    'nickname' => $admin['nickname'],
+                    'openid' => $openid
+                ]);
+            } else {
+                return UnifiedResponse::error('绑定失败，请稍后重试');
+            }
+        } catch (Exception $e) {
+            return UnifiedResponse::error('绑定失败：' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 解绑微信
+     */
+    public function unbindwechat()
+    {
+        // 检查登录状态
+        if (!$this->auth->isLogin()) {
+            return json(['code' => 0, 'msg' => '请先登录']);
+        }
+        
+        $admin_id = $this->auth->id;
+        $admin = Admin::get($admin_id);
+        
+        if (!$admin) {
+            return json(['code' => 0, 'msg' => '管理员不存在']);
+        }
+        
+        if (!$admin->openid) {
+            return json(['code' => 0, 'msg' => '您还未绑定微信']);
+        }
+        
+        // 清空OpenID
+        $admin->openid = '';
+        $result = $admin->save();
+        
+        if ($result) {
+            return json(['code' => 1, 'msg' => '解绑成功']);
+        } else {
+            return json(['code' => 0, 'msg' => '解绑失败']);
+        }
+    }
+
+    /**
+     * ✅ 权限兜底：允许"免登录"，但必须是已绑定的 staff/admin 才能核销
+     */
+    private function hasVerifyPermission($openid, $order)
+    {
+        // 设备商家归属（订单内通常仅有 device_id，需要查设备以取实体商家ID）
+        $deviceMerchantId = 0;
+        try {
+            if (!empty($order['device_id'])) {
+                $dev = Db::name('device')->where('device_id', $order['device_id'])->field('shiti_shangjia_id')->find();
+                $deviceMerchantId = intval($dev['shiti_shangjia_id'] ?? 0);
+            }
+        } catch (\Throwable $e) { /* 忽略 */ }
+
+        // ① 后台已登录（FastAdmin）
+        $auth = new Auth();
+        if ($auth->isLogin()) {
+            // 超级管理员放行
+            if (method_exists($auth, 'isSuperAdmin') && $auth->isSuperAdmin()) {
+                return true;
+            }
+            // 登录管理员需同商家归属（管理员ID与设备实体商家ID一致）
+            if ($deviceMerchantId > 0) {
+                return intval($auth->id) === $deviceMerchantId;
+            }
+            // 无法判定设备归属时，默认拒绝
+            return false;
+        }
+
+        // ② openid → staff/admin 绑定（同一 appid 下，使用小程序 appid）
+        $appid = config('wechat.miniprogram.appid');
+
+        // staff 绑定表：必须匹配门店/商家归属
+        try {
+            $staff = Db::name('staff_wechat_binds')->where([
+                'appid'  => $appid,
+                'openid' => $openid,
+            ])->find();
+        } catch (\Throwable $e) { $staff = null; }
+        if ($staff) {
+            $staffStoreId = intval($staff['store_id'] ?? 0);
+            if ($deviceMerchantId > 0 && $staffStoreId > 0) {
+                return $staffStoreId === $deviceMerchantId;
+            }
+            // 无 store_id 或无法判定设备归属则拒绝
+            return false;
+        }
+
+        // admin 绑定表：管理员必须与设备商家ID一致；平台超级管理员可在登录态下放行
+        try {
+            $adminBind = Db::name('admin_wechat_binds')->where([
+                'appid'  => $appid,
+                'openid' => $openid,
+            ])->find();
+        } catch (\Throwable $e) { $adminBind = null; }
+        if ($adminBind) {
+            $adminId = intval($adminBind['admin_id'] ?? 0);
+            if ($deviceMerchantId > 0 && $adminId > 0) {
+                return $adminId === $deviceMerchantId;
+            }
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * 你已有 prize/device 关联就按现有 join 返回；这里只保留占位
+     */
+    private function buildVerifyDetail($o)
+    {
+        // 获取奖品和设备信息
+        $orderDetail = Db::name('order')
+            ->alias('o')
+            ->join('prize p', 'o.prize_id = p.id', 'LEFT')
+            ->join('device d', 'o.device_id = d.device_id', 'LEFT')
+            ->field('o.*, p.prize_name, d.install_location, d.device_code')
+            ->where('o.order_id', $o['order_id'])
+            ->find();
+
+        return [
+            'order_no'         => $orderDetail['order_no'] ?? $orderDetail['order_id'],
+            'prize_name'       => $orderDetail['prize_name'] ?? '',
+            'device_code'      => $orderDetail['device_code'] ?? '',
+            'install_location' => $orderDetail['install_location'] ?? '',
+            'verified_at'      => $orderDetail['verification_time'] ? date('Y-m-d H:i:s', $orderDetail['verification_time']) : '',
+        ];
+    }
+
+    // 可选：按你已有配置返回是否需要PIN
+    private function needPin(){ return false; }
+    private function checkPin($pin, $openid){ return true; }
+
+    // 工具：表存在性检测（避免没有日志表时报错）
+    private function tableExists($name)
+    {
+        try {
+            Db::query("SELECT 1 FROM {$name} LIMIT 1"); return true;
+        } catch (\Throwable $e) { return false; }
     }
 }

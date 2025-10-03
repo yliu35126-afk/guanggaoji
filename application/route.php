@@ -17,6 +17,11 @@ return [
     //变量规则
     '__pattern__' => [
     ],
+    // 清理旧测试与选择器页面相关路由映射
+    // 已移除对 qrbind/index 的 admin 模块映射与 /api/qrbind/list 友好路由
+
+    // API兼容路由：历史入口别名（POST方法）
+    'POST api/orders/verify'  => 'api/agent/verifyOrder',
         //域名绑定到模块 - 重新启用域名绑定
         '__domain__'  => [
             'admin' => 'admin',

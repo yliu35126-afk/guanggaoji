@@ -97,6 +97,10 @@ $files = [
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_area_id_to_agent.sql',
     // 新增：为分润记录表添加审核与配置相关字段
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'add_audit_fields_to_profit_record.sql',
+    // 新增：创建缺失的微信绑定表
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_wechat_bind_tables.sql',
+    // 新增：为微信绑定表补充 appid 字段与索引
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_appid_to_wechat_binds.sql',
 ];
 
 $applied = 0;

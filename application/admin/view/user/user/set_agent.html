@@ -125,6 +125,20 @@
                                 <textarea id="remark" name="remark" class="form-control" rows="3">通过用户转换创建</textarea>
                             </div>
                         </div>
+
+                        <!-- 微信绑定（改为手动输入，移除点击选择与扫码绑定） -->
+                        <div class="form-group">
+                            <label class="control-label col-xs-12 col-sm-2">微信绑定:</label>
+                            <div class="col-xs-12 col-sm-8">
+                                <div class="input-group">
+                                    <input id="wechat_openid" name="row[wechat_openid]" type="text" class="form-control" placeholder="请输入要绑定的OpenID">
+                                </div>
+                                <div id="wechat_user_preview" class="help-block" style="margin-top:8px; display:none;">
+                                    <img id="wechat_avatar" src="" alt="头像" style="width:28px;height:28px;border-radius:50%;vertical-align:middle;"> 
+                                    <span id="wechat_nickname" style="margin-left:6px;vertical-align:middle;"></span>
+                                </div>
+                            </div>
+                        </div>
                         
                         <div class="form-group layer-footer">
                             <label class="control-label col-xs-12 col-sm-2"></label>
@@ -432,6 +446,7 @@ $(function(){
 });
 });
 </script>
+<!-- 已移除“选择微信用户”弹窗与脚本，改为手动输入OpenID -->
                 </div>
             </div>
         </div>

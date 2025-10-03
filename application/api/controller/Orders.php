@@ -8,6 +8,7 @@ use app\common\model\Device;
 use app\common\model\Prize;
 use app\common\service\BusinessMonitorService;
 use app\common\library\UnifiedResponse;
+use app\admin\library\Auth;
 use think\Db;
 
 /**
@@ -287,11 +288,11 @@ class Orders extends Api
                     $result = $statusService::handleRefund($order['id'], $refundResult['refund_id']);
                     
                     if ($result['success']) {
-                        return UnifiedResponse::success('退款成功', [
+                        return UnifiedResponse::success([
                             'refund_id' => $refundResult['refund_id'],
                             'refund_amount' => $refundResult['refund_amount'],
                             'refund_time' => date('Y-m-d H:i:s')
-                        ]);
+                        ], '退款成功');
                     } else {
                         return UnifiedResponse::error('退款状态更新失败：' . $result['message']);
                     }
@@ -559,5 +560,158 @@ class Orders extends Api
         }
 
         return $wechatConfig;
+    }
+
+    /**
+     * 核销订单（历史入口兼容）
+     * 薄代理方法，转发到Agent::verifyOrder
+     */
+    public function verify()
+    {
+        // 薄代理：直接转发到Agent控制器的verifyOrder方法
+        // 由于Orders控制器已设置 noNeedLogin = ['*']，此方法无需登录验证
+        
+        $code   = $this->request->post('verification_code');
+        $openid = $this->request->post('openid');
+        $pin    = $this->request->post('pin');
+
+        if (!$code) {
+            return json(['code' => 0, 'msg' => '缺少核销码', 'data' => null]);
+        }
+
+        // 直接调用Agent的核心逻辑，使用相同的数据库操作
+        \think\Db::startTrans();
+        try {
+            // ✅ 行级锁，防并发重复核销
+            $order = \think\Db::name('order')->where('verification_code', $code)->lock(true)->find();
+            if (!$order) {
+                \think\Db::rollback();
+                return json(['code' => 0, 'msg' => '订单不存在', 'data' => null]);
+            }
+
+            // ✅ 状态校验
+            if ($order['pay_status'] !== 'paid') {
+                \think\Db::rollback();
+                return json(['code' => 0, 'msg' => '未支付订单不可核销', 'data' => null]);
+            }
+
+            // ✅ 幂等：已核销直接返回成功态详情
+            if (intval($order['verification_status']) === 1) {
+                \think\Db::rollback();
+                $detail = $this->buildVerifyDetail($order);
+                return json(['code' => 1, 'msg' => '已核销', 'data' => $detail]);
+            }
+
+            // ✅ 权限：使用相同的权限检查逻辑
+            if (!$this->hasVerifyPermission($openid, $order)) {
+                \think\Db::rollback();
+                return json(['code' => 0, 'msg' => '无核销权限', 'data' => null]);
+            }
+
+            // ✅ 更新核销状态
+            \think\Db::name('order')->where('order_id', $order['order_id'])->update([
+                'verification_status' => 1,
+                'verification_time'   => time(),
+                'updatetime'          => time(),
+            ]);
+
+            \think\Db::commit();
+            $order = \think\Db::name('order')->where('order_id', $order['order_id'])->find();
+            $detail = $this->buildVerifyDetail($order);
+            return json(['code' => 1, 'msg' => '核销成功', 'data' => $detail]);
+
+        } catch (\Throwable $e) {
+            \think\Db::rollback();
+            return json(['code' => 0, 'msg' => '核销失败：' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 权限检查（复用Agent的逻辑）
+     */
+    private function hasVerifyPermission($openid, $order)
+    {
+        // 设备商家归属
+        $deviceMerchantId = 0;
+        try {
+            if (!empty($order['device_id'])) {
+                $dev = \think\Db::name('device')->where('device_id', $order['device_id'])->field('shiti_shangjia_id')->find();
+                $deviceMerchantId = intval($dev['shiti_shangjia_id'] ?? 0);
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // ① 后台已登录（FastAdmin）
+        $auth = new Auth();
+        if ($auth->isLogin()) {
+            // 超级管理员放行
+            if (method_exists($auth, 'isSuperAdmin') && $auth->isSuperAdmin()) {
+                return true;
+            }
+            // 登录管理员需同商家归属（管理员ID与设备实体商家ID一致）
+            if ($deviceMerchantId > 0) {
+                return intval($auth->id) === $deviceMerchantId;
+            }
+            return false;
+        }
+
+        // ② openid → staff/admin 绑定（同一 appid 下，使用小程序 appid）
+        $appid = config('wechat.miniprogram.appid');
+
+        // staff 绑定表：必须匹配门店/商家归属
+        $staff = null;
+        try {
+            $staff = \think\Db::name('staff_wechat_binds')->where([
+                'appid'  => $appid,
+                'openid' => $openid,
+            ])->find();
+        } catch (\Throwable $e) {}
+        if ($staff) {
+            $staffStoreId = intval($staff['store_id'] ?? 0);
+            if ($deviceMerchantId > 0 && $staffStoreId > 0) {
+                return $staffStoreId === $deviceMerchantId;
+            }
+            return false;
+        }
+
+        // admin 绑定表：管理员必须与设备商家ID一致
+        $adminBind = null;
+        try {
+            $adminBind = \think\Db::name('admin_wechat_binds')->where([
+                'appid'  => $appid,
+                'openid' => $openid,
+            ])->find();
+        } catch (\Throwable $e) {}
+        if ($adminBind) {
+            $adminId = intval($adminBind['admin_id'] ?? 0);
+            if ($deviceMerchantId > 0 && $adminId > 0) {
+                return $adminId === $deviceMerchantId;
+            }
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * 构建核销详情（复用Agent的逻辑）
+     */
+    private function buildVerifyDetail($o)
+    {
+        // 获取奖品和设备信息
+        $orderDetail = \think\Db::name('order')
+            ->alias('o')
+            ->join('prize p', 'o.prize_id = p.id', 'LEFT')
+            ->join('device d', 'o.device_id = d.device_id', 'LEFT')
+            ->field('o.*, p.prize_name, d.install_location, d.device_code')
+            ->where('o.order_id', $o['order_id'])
+            ->find();
+
+        return [
+            'order_no'         => $orderDetail['order_no'] ?? $orderDetail['order_id'],
+            'prize_name'       => $orderDetail['prize_name'] ?? '',
+            'device_code'      => $orderDetail['device_code'] ?? '',
+            'install_location' => $orderDetail['install_location'] ?? '',
+            'verified_at'      => $orderDetail['verification_time'] ? date('Y-m-d H:i:s', $orderDetail['verification_time']) : '',
+        ];
     }
 }

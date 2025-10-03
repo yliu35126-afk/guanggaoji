@@ -8,6 +8,7 @@ use app\common\model\Attachment;
 use fast\Random;
 use think\Session;
 use think\Validate;
+use think\Db;
 
 /**
  * 个人配置
@@ -16,7 +17,7 @@ use think\Validate;
  */
 class Profile extends Backend
 {
-
+    protected $noNeedRight = ['unbindwechat','bindwechat'];
     protected $searchFields = 'id,title';
 
     /**
@@ -114,5 +115,116 @@ class Profile extends Backend
             $this->error();
         }
         return;
+    }
+
+    /**
+     * 绑定微信（手动输入OpenID）
+     */
+    public function bindwechat()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方式错误']);
+        }
+
+        if (!$this->auth->isLogin()) {
+            return json(['code' => 0, 'msg' => '请先登录']);
+        }
+
+        $openid = trim($this->request->post('openid', ''));
+        if ($openid === '') {
+            return json(['code' => 0, 'msg' => 'OpenID不能为空']);
+        }
+        if (strlen($openid) < 20 || strlen($openid) > 64) {
+            return json(['code' => 0, 'msg' => 'OpenID格式不正确']);
+        }
+
+        // 检查是否已被其他管理员占用
+        $exist = Admin::where('openid', $openid)->where('id', '<>', $this->auth->id)->find();
+        if ($exist) {
+            return json(['code' => 0, 'msg' => '该OpenID已被其他账号绑定']);
+        }
+
+        try {
+            Db::startTrans();
+            $admin = Admin::get($this->auth->id);
+            $admin->save(['openid' => $openid]);
+
+            // 同步写入 admin_wechat_binds 表，供小程序权限识别
+            try {
+                $appid = config('wechat.miniprogram.appid');
+                // 先删除旧记录（同一管理员）
+                \think\Db::name('admin_wechat_binds')->where(['admin_id' => $admin->id])->delete();
+                // 再插入新绑定
+                \think\Db::name('admin_wechat_binds')->insert([
+                    'admin_id'   => $admin->id,
+                    'appid'      => $appid,
+                    'openid'     => $openid,
+                    'nickname'   => '',
+                    'headimgurl' => '',
+                    'status'     => 'completed',
+                    'bind_time'  => time(),
+                    'create_time'=> time(),
+                    'update_time'=> time(),
+                ]);
+            } catch (\Throwable $e) {
+                // 表不存在或其它错误时忽略，不影响基础绑定
+            }
+
+            // 更新Session
+            Session::set("admin", $admin->toArray());
+            Session::set("admin.safecode", $this->auth->getEncryptSafecode($admin));
+
+            Db::commit();
+            return json(['code' => 1, 'msg' => '绑定成功', 'data' => ['openid' => $openid]]);
+        } catch (\Exception $e) {
+            Db::rollback();
+            return json(['code' => 0, 'msg' => '绑定失败：' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 解绑微信
+     */
+    public function unbindwechat()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方式错误']);
+        }
+        
+        if (!$this->auth->isLogin()) {
+            return json(['code' => 0, 'msg' => '请先登录']);
+        }
+        
+        $admin = Admin::get($this->auth->id);
+        if (empty($admin['openid'])) {
+            return json(['code' => 0, 'msg' => '当前账号未绑定微信']);
+        }
+        
+        try {
+            // 开始事务
+            Db::startTrans();
+            
+            // 清空openid
+            $admin->save(['openid' => '']);
+            
+            // 同步删除 admin_wechat_binds 记录
+            try {
+                \think\Db::name('admin_wechat_binds')->where(['admin_id' => $admin['id']])->delete();
+            } catch (\Throwable $e) {
+                // 忽略错误（如表不存在）
+            }
+
+            // 更新session中的用户信息
+            Session::set("admin", $admin->toArray());
+            Session::set("admin.safecode", $this->auth->getEncryptSafecode($admin));
+            
+            Db::commit();
+            
+            return json(['code' => 1, 'msg' => '微信解绑成功']);
+            
+        } catch (\Exception $e) {
+            Db::rollback();
+            return json(['code' => 0, 'msg' => '解绑失败：' . $e->getMessage()]);
+        }
     }
 }

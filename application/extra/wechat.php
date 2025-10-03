@@ -6,6 +6,10 @@ use think\Env;
  * 微信小程序配置
  */
 return array (
+  // 微信公众号配置（用于OAuth2.0授权）
+  'appid' => Env::get('wechat.appid', 'wxef836aa4e178fbe2'),
+  'appsecret' => Env::get('wechat.appsecret', '39acf7e10110fe7cea97c7701b4a4aab'),
+  
   'miniprogram' => 
   array (
     'appid' => Env::get('wechat.miniprogram_appid', 'wxef836aa4e178fbe2'),

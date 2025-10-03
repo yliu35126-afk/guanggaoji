@@ -83,7 +83,7 @@ class Wechat extends Controller
 
         $openid = $data['openid'];
 
-        // 前台控制器不依赖后台登录态，统一跳到绑定页进行绑定/确认
-        return $this->redirect('/bind_wechat.html?openid=' . urlencode($openid));
+        // 前台控制器不依赖后台登录态，跳转到移动端绑定确认页面
+        return $this->redirect('/bind_confirm.html?openid=' . urlencode($openid));
     }
 }

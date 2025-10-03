@@ -148,6 +148,8 @@ define(['jquery', 'bootstrap', 'fast', 'backend', 'table', 'form'], function ($,
                     });
                 });
             });
+
+            // 已移除“绑定为我的微信”按钮逻辑：请前往“个人资料”页手动绑定
         },
         add: function () {
             Controller.api.bindevent();

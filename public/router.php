@@ -15,8 +15,29 @@ if (is_file($_SERVER["DOCUMENT_ROOT"] . $_SERVER["SCRIPT_NAME"])) {
     return false;
 }
 
+$method = isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : 'GET';
+// 全局CORS，避免跨域干扰（开发环境）
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+if ($method === 'OPTIONS') {
+    http_response_code(204);
+    return;
+}
+
 $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
 $path = parse_url($uri, PHP_URL_PATH) ?: '';
+
+// 已移除旧的扫码绑定兼容路由（/gWRGDVqZTd.php/qrbind/index）
+
+
+
+// 以 /gWRGDVqZTd.php 开头的请求（显式后台入口）强制走后台入口文件
+if (preg_match('#^/gWRGDVqZTd\.php\b#i', $path)) {
+    $_SERVER["SCRIPT_FILENAME"] = __DIR__ . '/gWRGDVqZTd.php';
+    require __DIR__ . '/gWRGDVqZTd.php';
+    return;
+}
 
 // 以 /admin 开头的请求统一走 gWRGDVqZTd.php（后台入口）
 if (preg_match('#^/admin\b#i', $path)) {

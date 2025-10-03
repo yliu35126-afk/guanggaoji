@@ -77,6 +77,57 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'upload'], function (
                     area: ['800px', '600px']
                 });
             });
+
+
+
+            // 改为手动输入OpenID绑定
+            $(document).on('click', '#btn-bind-wechat', function() {
+                // 获取入口脚本确保同源
+                function getBaseScript(){
+                    var p = window.location.pathname || '';
+                    var m = p.match(/\/[^\/]+\.php/);
+                    return m ? m[0] : '/index.php';
+                }
+                var openid = $.trim($('#openid').val() || '');
+                if (!openid) { Toastr.error('请输入要绑定的微信OpenID'); return; }
+                $.ajax({
+                    url: 'general/profile/bindwechat',
+                    type: 'POST',
+                    data: {openid: openid},
+                    success: function(ret){
+                        if (ret && ret.code === 1) {
+                            Toastr.success('绑定成功');
+                            setTimeout(function(){ location.reload(); }, 800);
+                        } else {
+                            Toastr.error((ret && (ret.msg||ret.message)) || '绑定失败');
+                        }
+                    },
+                    error: function(){ Toastr.error('网络错误，请重试'); }
+                });
+            });
+
+            // 绑定微信解绑按钮点击事件
+            $(document).on('click', '#btn-unbind-wechat', function() {
+                Layer.confirm('确定要解绑微信吗？解绑后将无法使用微信提现功能。', function(index) {
+                    Fast.api.ajax({
+                        url: 'general/profile/unbindwechat',
+                        type: 'POST',
+                        data: {},
+                        success: function(data) {
+                            if (data.code === 1) {
+                                Toastr.success('解绑成功');
+                                location.reload(); // 刷新页面显示最新状态
+                            } else {
+                                Toastr.error(data.msg || '解绑失败');
+                            }
+                        },
+                        error: function() {
+                            Toastr.error('网络错误，请重试');
+                        }
+                    });
+                    Layer.close(index);
+                });
+            });
         },
     };
     return Controller;

@@ -63,4 +63,8 @@ class Admin extends Backend
     {
         return $this->forwardToAuth(__FUNCTION__, func_get_args());
     }
+
+    // 移除旧的扫码绑定兼容方法：不再提供 /admin/admin/qrbind 入口
+
+
 }

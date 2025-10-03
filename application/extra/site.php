@@ -45,10 +45,10 @@ return array (
   'lottery_amount' => '20',
   'wechat_official_appid' => '',
   'wechat_official_secret' => '',
-  'wechat_oauth_callback' => 'https://yiqilishi.com.cn/index.php/index/wechat/oauthCallbackForAdmin',
+  'wechat_oauth_callback' => 'https://yiqilishi.com.cn/gWRGDVqZTd.php/index/wechat/oauthCallbackForAdmin',
   'wechat_mch_id' => '1726343561',
   'wechat_api_key' => 'L20250911SuccessForever123456789',
   'wechat_apiv3_key' => '',
   'wechat_transfer_mode' => 'auto_v3',
-  'wechat_notify_url' => 'http://127.0.0.1:8000/index.php/api/pay/notify',
+  'wechat_notify_url' => 'https://yiqilishi.com.cn/api/pay/notify',
 );

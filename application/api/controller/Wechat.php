@@ -5,6 +5,8 @@ namespace app\api\controller;
 use app\common\controller\Api;
 use app\common\library\UnifiedResponse;
 use app\common\model\User;
+use app\common\library\PermissionService;
+use think\Db;
 use think\Exception;
 use think\Cache;
 
@@ -24,6 +26,27 @@ class Wechat extends Api
             'appid' => $config['appid'] ?? '',
             'secret' => $config['secret'] ?? ''
         ];
+    }
+
+    /**
+     * 获取微信用户列表
+     */
+    public function users()
+    {
+        try {
+            $users = \think\Db::name('user')
+                ->field('id,openid,nickname,headimgurl,sex,createtime')
+                ->order('createtime desc')
+                ->limit(20)
+                ->select();
+
+            return UnifiedResponse::success([
+                'list' => $users,
+                'total' => count($users)
+            ], '获取成功');
+        } catch (\Exception $e) {
+            return UnifiedResponse::error('获取失败: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -118,14 +141,46 @@ class Wechat extends Api
                 'expire_time' => time() + $expire_time
             ], $expire_time);
 
-            // 6. 返回登录结果（包含openid供前端使用）
+            // 6. 计算并附加角色标识（基于绑定与后台权限）
+            $isAdmin = false; $isMerchant = false; $isSupplier = false;
+            try {
+                $appid = config('wechat.miniprogram.appid');
+                // 优先按绑定表识别（同一小程序）
+                $bind = Db::name('admin_wechat_binds')->where([
+                    'appid'  => $appid,
+                    'openid' => $openid,
+                ])->find();
+                if ($bind && !empty($bind['admin_id'])) {
+                    $adminId = (int)$bind['admin_id'];
+                    $isSupplier = PermissionService::isSupplier($adminId);
+                    $isMerchant = PermissionService::isMerchant($adminId);
+                    $isAdmin = true;
+                } else {
+                    // 其次尝试直接匹配后台管理员表的openid
+                    $admin = Db::name('admin')->where('openid', $openid)->field('id,status')->find();
+                    if ($admin) {
+                        $adminId = (int)$admin['id'];
+                        $isSupplier = PermissionService::isSupplier($adminId);
+                        $isMerchant = PermissionService::isMerchant($adminId);
+                        // 如果管理员账号绑定了该openid，则视为管理员（与核销逻辑一致）
+                        $isAdmin = true;
+                    }
+                }
+            } catch (\Throwable $e) {
+                // 忽略角色识别异常，保持登录返回
+            }
+
+            // 7. 返回登录结果（包含openid与角色供前端使用）
             return UnifiedResponse::success([
                 'token' => $token,
                 'user_id' => $user->id,
                 'openid' => $openid,
                 'nickname' => $user->nickname,
                 'avatar' => $user->avatar,
-                'is_new' => !isset($user->logintime) || $user->logintime == time()
+                'is_new' => !isset($user->logintime) || $user->logintime == time(),
+                'is_admin' => $isAdmin ? 1 : 0,
+                'is_merchant' => $isMerchant ? 1 : 0,
+                'is_supplier' => $isSupplier ? 1 : 0,
             ], '登录成功');
 
         } catch (Exception $e) {

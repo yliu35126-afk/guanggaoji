@@ -29,17 +29,28 @@ Route::get('qrcode/getDeviceQr', 'api/Qrcode/getDeviceQr');
 Route::get('minicode/test', 'api/MiniQrcode/test');
 Route::post('minicode/generate', 'api/MiniQrcode/generate');
 
+// 微信绑定选择器直达API（免登录，避免 admin 干扰）
+Route::get('qrbind/list', 'api/QrBind/listWechatUsers');
+Route::post('qrbind/bind', 'api/QrBind/bindByAdminId');
+Route::post('qrbind/unbind', 'api/QrBind/unbindByAdminId');
+
 // 代理相关API路由 - 直接路由配置
 Route::post('setAgent', 'Agent/setAgent');
 Route::get('getAgentInfo', 'Agent/getAgentInfo');
 Route::post('verifyOrder', 'Agent/verifyOrder');
 Route::get('getVerificationRecords', 'Agent/getVerificationRecords');
 
+// 管理员相关API路由
+Route::post('admin/bindwechat', 'Agent/bindwechat');
+
 // 代理相关API路由 - 兼容性路由（支持agent前缀）
 Route::post('agent/setAgent', 'Agent/setAgent');
 Route::get('agent/getAgentInfo', 'Agent/getAgentInfo');
 Route::post('agent/verifyOrder', 'Agent/verifyOrder');
 Route::get('agent/getVerificationRecords', 'Agent/getVerificationRecords');
+
+// 历史入口兼容：将 /index.php/api/orders/verify 映射到Orders控制器的薄代理方法
+Route::post('orders/verify', 'Orders/verify');
 
 // 设备相关API路由
 Route::group('device', function () {
