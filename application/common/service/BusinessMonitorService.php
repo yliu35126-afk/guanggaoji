@@ -31,13 +31,33 @@ class BusinessMonitorService
     public static function recordEvent($type, $level, $title, $content, $relatedId = 0, $deviceId = '')
     {
         try {
+            // 设备ID统一：business_monitor_log.device_id 为整型，需将设备码映射为设备内部ID
+            $numericDeviceId = 0;
+            if (!empty($deviceId)) {
+                if (is_numeric($deviceId)) {
+                    $numericDeviceId = intval($deviceId);
+                } else {
+                    try {
+                        $dev = Db::name('device')
+                            ->whereOr(['device_id' => $deviceId, 'device_code' => $deviceId])
+                            ->field('id')
+                            ->find();
+                        if ($dev) {
+                            $numericDeviceId = intval($dev['id']);
+                        }
+                    } catch (\Throwable $e2) {
+                        // 映射失败不阻断主流程
+                    }
+                }
+            }
+            
             $data = [
                 'type' => $type,
                 'level' => $level,
                 'title' => $title,
                 'content' => $content,
                 'related_id' => $relatedId,
-                'device_id' => $deviceId,
+                'device_id' => $numericDeviceId,
                 'createtime' => time(),
                 'status' => 0 // 0-未处理, 1-已处理, 2-已忽略
             ];

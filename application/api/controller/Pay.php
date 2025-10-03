@@ -89,7 +89,25 @@ class Pay extends Api
         }
 
         // 兼容 application/json、x-www-form-urlencoded 等多种请求体
-        $amount = $this->request->param('amount', 0); // 单位：分
+        // 金额解析：支持前端传分(amount)或元(lottery_amount/amount为小数)
+        $amountParam = $this->request->param('amount', null); // 可为分或小数元
+        $lotteryAmountParam = $this->request->param('lottery_amount', null); // 元
+        $amount = 0;
+        if ($amountParam !== null && $amountParam !== '') {
+            // 若为小数（元），转换为分
+            if (is_string($amountParam) && strpos((string)$amountParam, '.') !== false) {
+                $amount = (int)round(floatval($amountParam) * 100);
+            } else {
+                $amount = (int)$amountParam;
+            }
+        }
+        if ($amount <= 0 && $lotteryAmountParam !== null && $lotteryAmountParam !== '') {
+            $amount = (int)round(floatval($lotteryAmountParam) * 100);
+        }
+        // 记录解析结果，定位 total_fee 问题
+        try {
+            \think\Log::info('金额解析: raw_amount=' . var_export($amountParam, true) . ', lottery_amount=' . var_export($lotteryAmountParam, true) . ', parsed_cents=' . $amount);
+        } catch (\Exception $e) {}
         $body = $this->request->param('body', '抽奖支付');
         $device_id = $this->request->param('device_id', 'PAY_DEVICE'); // 接收设备ID
         $config_id = $this->request->param('config_id', 0); // 接收分润配置ID
@@ -144,9 +162,24 @@ class Pay extends Api
             
             Db::name('order')->insert($orderData);
             
-            // 检查是否为测试模式
-            if ($config['test_mode'] ?? false) {
-                // 测试模式，模拟成功响应
+            // 检查是否为测试模式（允许通过 force_real=1 强制走真实支付）
+            $forceReal = intval($this->request->param('force_real', 0)) === 1;
+            if (($config['test_mode'] ?? false) && !$forceReal) {
+                // 测试模式：直接将订单置为已支付，避免前端轮询超时
+                Db::name('order')
+                    ->where('order_id', $orderId)
+                    ->update([
+                        'pay_status' => 'paid',
+                        'order_status' => 1,
+                        'paid_time' => time(),
+                        'wx_transaction_id' => 'TEST-' . uniqid(),
+                        'updatetime' => time()
+                    ]);
+
+                // 统一处理支付成功后的逻辑（抽奖次数、分润判定等）
+                $this->handlePaySuccess($orderId);
+
+                // 同时返回一套测试支付参数，前端可选择跳过真实调起
                 $testResult = [
                     'orderId' => $orderId,
                     'timeStamp' => (string)time(),
@@ -155,8 +188,8 @@ class Pay extends Api
                     'signType' => 'MD5',
                     'paySign' => 'test_sign_' . md5($orderId)
                 ];
-                
-                return UnifiedResponse::success('测试模式：支付订单创建成功', $testResult);
+
+                return UnifiedResponse::success('测试模式：已自动确认支付并返回参数', $testResult);
             }
             
             // 调用微信支付统一下单
@@ -305,9 +338,23 @@ class Pay extends Api
             // 获取微信支付配置
             $config = $this->getWechatPayConfig();
             
-            // 检查是否为测试模式
-            if ($config['test_mode'] ?? false) {
-                // 测试模式，模拟成功响应
+            // 检查是否为测试模式（允许通过 force_real=1 强制走真实支付）
+            $forceReal = intval($this->request->param('force_real', 0)) === 1;
+            if (($config['test_mode'] ?? false) && !$forceReal) {
+                // 测试模式：直接确认原订单已支付，避免依赖真实微信回调
+                Db::name('order')
+                    ->where('order_id', $order_id)
+                    ->update([
+                        'pay_status' => 'paid',
+                        'order_status' => 1,
+                        'paid_time' => time(),
+                        'wx_transaction_id' => 'TEST-REP-' . uniqid(),
+                        'updatetime' => time()
+                    ]);
+
+                $this->handlePaySuccess($order_id);
+
+                // 仍返回一套参数以兼容前端流程（可忽略不调起）
                 $testResult = [
                     'orderId' => $order_id,
                     'timeStamp' => (string)time(),
@@ -316,8 +363,8 @@ class Pay extends Api
                     'signType' => 'MD5',
                     'paySign' => 'test_repay_sign_' . md5($order_id)
                 ];
-                
-                return UnifiedResponse::success('测试模式：继续支付订单创建成功', $testResult);
+
+                return UnifiedResponse::success('测试模式：已自动确认继续支付并返回参数', $testResult);
             }
             
             // 将订单金额从decimal格式转换为分
@@ -858,7 +905,7 @@ class Pay extends Api
             'appid' => (string)$wechatConfig['miniprogram']['appid'],
             'mch_id' => (string)$wechatConfig['pay']['mch_id'],
             'key' => (string)$wechatConfig['pay']['key'],
-            'notify_url' => 'http://127.0.0.1:8000/index.php/api/pay/notify',
+            'notify_url' => isset($wechatConfig['pay']['notify_url']) ? (string)$wechatConfig['pay']['notify_url'] : 'http://127.0.0.1:8000/index.php/api/pay/notify',
             'test_mode' => $wechatConfig['pay']['test_mode'] ?? false
         ];
         
@@ -1009,42 +1056,97 @@ class Pay extends Api
         
         try {
             // 示例：根据支付金额给用户增加抽奖次数
-            // order_amount现在是decimal格式（如0.10表示10分），直接转为整数次数
+            // order_amount为decimal格式（如0.10表示10分），向下取整，但至少+1次
             $lotteryCount = intval($order['order_amount']);
+            if ($lotteryCount < 1) { $lotteryCount = 1; }
             
             // 通过openid查找用户并增加抽奖次数
             if ($order['openid']) {
                 $user = Db::name('user')->where('openid', $order['openid'])->find();
                 if ($user) {
-                    Db::name('user')
-                        ->where('id', $user['id'])
-                        ->setInc('lottery_count', $lotteryCount);
-                        
-                    Log::info("用户 {$user['id']} 支付成功，增加 {$lotteryCount} 次抽奖机会");
+                    // 兜底：检测并自动创建缺失的 lottery_count 字段，避免 "fields not exists:[lottery_count]"
+                    $hasColumn = false;
+                    try {
+                        $cols = Db::query("SHOW COLUMNS FROM `fa_user` LIKE 'lottery_count'");
+                        $hasColumn = !empty($cols);
+                    } catch (\Exception $e) {
+                        // 忽略探测异常
+                    }
+
+                    if (!$hasColumn) {
+                        try {
+                            Db::execute("ALTER TABLE `fa_user` ADD `lottery_count` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '抽奖次数'");
+                            Log::info('已自动添加用户表字段 lottery_count');
+                            $hasColumn = true;
+                        } catch (\Exception $e) {
+                            Log::warning('自动添加用户字段 lottery_count 失败: ' . $e->getMessage());
+                        }
+                    }
+
+                    if ($hasColumn) {
+                        Db::name('user')
+                            ->where('id', $user['id'])
+                            ->setInc('lottery_count', $lotteryCount);
+                        Log::info("用户 {$user['id']} 支付成功，增加 {$lotteryCount} 次抽奖机会");
+                    } else {
+                        Log::warning('用户表缺少 lottery_count 字段，已跳过抽奖次数累加');
+                    }
                 }
             }
 
-            // 支付成功后触发分润计算与记录写入
+            // 支付成功后触发分润计算与记录写入（调试设备或未绑定分润配置时跳过）
             try {
                 $profitService = new \app\admin\service\ProfitService();
                 $lotteryUserId = isset($user['id']) ? intval($user['id']) : 0;
                 $deviceId = $order['device_id'] ?? '';
                 $orderAmount = floatval($order['order_amount']);
 
-                // 这里暂不传奖品信息（支付后未开奖），由后续流程补充
-                $profitResult = $profitService->calculateProfit(
-                    intval($order['id']),
-                    $deviceId,
-                    $lotteryUserId,
-                    $orderAmount,
-                    null,
-                    null
-                );
+                // 判断是否为调试设备或未绑定分润配置
+                $skipProfit = false;
+                try {
+                    if ($deviceId) {
+                        $device = \think\Db::name('device')
+                            ->where('device_id', $deviceId)
+                            ->field('profit_config_ids')
+                            ->find();
+                        if ($device) {
+                            // 未绑定或空的分润配置也跳过分润
+                            $profitIds = [];
+                            if (!empty($device['profit_config_ids'])) {
+                                try {
+                                    $profitIds = json_decode($device['profit_config_ids'], true);
+                                } catch (\Exception $e2) {
+                                    $profitIds = [];
+                                }
+                            }
+                            if (empty($profitIds)) {
+                                $skipProfit = true;
+                            }
+                        }
+                    }
+                } catch (\Exception $eDev) {
+                    // 设备信息查询异常不阻断主流程，仅记录
+                    \think\Log::warning('查询设备分润配置失败: ' . $eDev->getMessage());
+                }
 
-                if (isset($profitResult['success']) && $profitResult['success']) {
-                    Log::info("订单 {$orderId} 支付后分润写入成功，记录数: " . ($profitResult['total_records'] ?? 0));
+                if ($skipProfit) {
+                    \think\Log::info("设备 {$deviceId} 处于调试或未绑定分润配置，跳过订单 {$orderId} 支付后分润");
                 } else {
-                    Log::warning("订单 {$orderId} 支付后分润写入失败: " . ($profitResult['message'] ?? '未知错误'));
+                    // 这里暂不传奖品信息（支付后未开奖），由后续流程补充
+                    $profitResult = $profitService->calculateProfit(
+                        intval($order['id']),
+                        $deviceId,
+                        $lotteryUserId,
+                        $orderAmount,
+                        null,
+                        null
+                    );
+
+                    if (isset($profitResult['success']) && $profitResult['success']) {
+                        Log::info("订单 {$orderId} 支付后分润写入成功，记录数: " . ($profitResult['total_records'] ?? 0));
+                    } else {
+                        Log::warning("订单 {$orderId} 支付后分润写入失败: " . ($profitResult['message'] ?? '未知错误'));
+                    }
                 }
             } catch (\Exception $e) {
                 Log::error("订单 {$orderId} 支付后分润计算异常: " . $e->getMessage());
@@ -1053,6 +1155,59 @@ class Pay extends Api
             Log::info("订单 {$orderId} 支付成功处理完成");
         } catch (\Exception $e) {
             Log::error("订单 {$orderId} 支付成功后处理异常: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * 开发环境模拟微信支付回调：直接将订单置为已支付，并走支付成功逻辑
+     * 仅用于本地联调，建议限制来源为本机或开启test_mode开关
+     */
+    public function mockNotify()
+    {
+        try {
+            $request = request();
+            $orderId = $request->post('out_trade_no') ?: $request->post('order_id');
+            if (!$orderId) {
+                return \app\common\library\UnifiedResponse::error('缺少order_id');
+            }
+
+            // 仅允许本机调试（127.0.0.1）
+            $clientIp = $request->ip();
+            if ($clientIp !== '127.0.0.1' && $clientIp !== '::1') {
+                \think\Log::warning("mockNotify 拒绝非本机来源: {$clientIp}");
+                return \app\common\library\UnifiedResponse::error('仅限本机调试');
+            }
+
+            // 查询订单
+            $order = \think\Db::name('order')->where('order_id', $orderId)->find();
+            if (!$order) {
+                return \app\common\library\UnifiedResponse::error('订单不存在');
+            }
+
+            // 已支付则直接返回
+            if ($order['pay_status'] === 'paid') {
+                return \app\common\library\UnifiedResponse::success(['order_id' => $orderId], '订单已是已支付状态');
+            }
+
+            // 标记为已支付，更新支付时间与状态
+            \think\Db::name('order')
+                ->where('order_id', $orderId)
+                ->update([
+                    'pay_status' => 'paid',
+                    'order_status' => 1,
+                    'paid_time' => time(),
+                    'updatetime' => time(),
+                    'wx_transaction_id' => $request->post('transaction_id') ?: 'MOCK-' . uniqid(),
+                ]);
+
+            // 走统一的支付成功后处理（含抽奖次数与分润判定）
+            $this->handlePaySuccess($orderId);
+
+            \think\Log::info("mockNotify 成功: {$orderId}");
+            return \app\common\library\UnifiedResponse::success(['order_id' => $orderId], '模拟支付成功');
+        } catch (\Exception $e) {
+            \think\Log::error('mockNotify 异常: ' . $e->getMessage());
+            return \app\common\library\UnifiedResponse::error('模拟回调异常: ' . $e->getMessage());
         }
     }
 

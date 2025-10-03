@@ -9,7 +9,6 @@
                         {:build_toolbar('refresh,edit,del')}
                         <a class="btn btn-success btn-setagent btn-disabled disabled {:$auth->isSuperAdmin()?'':'hide'}" href="javascript:;" title="设置为代理"><i class="fa fa-user-plus"></i> 设置为代理</a>
                         <a class="btn btn-warning btn-removeagent btn-disabled disabled {:$auth->isSuperAdmin()?'':'hide'}" href="javascript:;" title="取消代理"><i class="fa fa-user-minus"></i> 取消代理</a>
-                        <a class="btn btn-info btn-bindwechat btn-disabled disabled" href="javascript:;" title="绑定为我的微信"><i class="fa fa-wechat"></i> 绑定为我的微信</a>
                         <div class="dropdown btn-group {:$auth->check('user/user/multi')?'':'hide'}">
                             <a class="btn btn-primary btn-more dropdown-toggle btn-disabled disabled" data-toggle="dropdown"><i class="fa fa-cog"></i> {:__('More')}</a>
                             <ul class="dropdown-menu text-left" role="menu">

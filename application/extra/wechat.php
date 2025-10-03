@@ -17,7 +17,7 @@ return array (
   ),
   'pay' => 
   array (
-    'test_mode' => false,
+    'test_mode' => true,
     'mch_id' => '1726343561',
     'key' => 'L20250911SuccessForever123456789',
     // 更新为本机项目中的证书路径（Windows）

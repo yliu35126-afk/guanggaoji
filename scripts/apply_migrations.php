@@ -95,6 +95,8 @@ $files = [
     // 其它结构调整（原有）
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_user_id_to_agent.sql',
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_area_id_to_agent.sql',
+    // 新增：为用户表补充抽奖计次数字段
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_lottery_count_to_user.sql',
     // 新增：为分润记录表添加审核与配置相关字段
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'add_audit_fields_to_profit_record.sql',
     // 新增：创建缺失的微信绑定表

@@ -656,7 +656,7 @@ io.on('connection', (socket) => {
     socket.on('start_lottery', async (data) => {
         console.log('收到抽奖请求:', data);
         
-        const { device_id, user_id, openid, game_type = 'lottery', config_id } = data;
+        const { device_id, user_id, openid, game_type = 'lottery', config_id, order_id } = data;
         
         // 如果没有指定设备ID，返回错误
         if (!device_id) {
@@ -687,12 +687,51 @@ io.on('connection', (socket) => {
         const connection = await pool.getConnection();
         let existingOrder = null;
         try {
-            const [rows] = await connection.execute(
-                `SELECT id, order_amount, order_id FROM fa_order 
-                 WHERE openid = ? AND pay_status = 'paid' AND prize_id = 0 
-                 ORDER BY createtime DESC LIMIT 1`,
-                [openid || '']
-            );
+            // 统一设备标识：兼容前端传入的设备码（DEV_...）与数据库中的设备ID
+            let effectiveDeviceId = device_id;
+            try {
+                const [devRows] = await connection.execute(
+                    `SELECT device_id FROM fa_device WHERE device_id = ? OR device_code = ? LIMIT 1`,
+                    [device_id, device_id]
+                );
+                if (devRows && devRows.length > 0) {
+                    if (String(devRows[0].device_id) !== String(device_id)) {
+                        console.log(`🔁 设备ID映射: 传入=${device_id} → 表device.device_id=${devRows[0].device_id}`);
+                    }
+                    effectiveDeviceId = devRows[0].device_id;
+                } else {
+                    console.warn(`⚠️ 未在设备表找到映射: device_id/device_code=${device_id}，继续使用传入值进行房间通信与订单查询`);
+                }
+            } catch (devErr) {
+                console.warn('⚠️ 设备ID映射查询失败（忽略继续）:', devErr.message || devErr);
+            }
+
+            let rows = [];
+            if (order_id) {
+                // 优先按订单ID匹配（支持内部id或订单号），并兼容 prize_id 为空的情况
+                const [byOrderId] = await connection.execute(
+                    `SELECT id, order_amount, order_id FROM fa_order 
+                     WHERE (order_id = ? OR id = ?) 
+                       AND pay_status = 'paid' 
+                       AND (prize_id = 0 OR prize_id IS NULL) 
+                     LIMIT 1`,
+                    [order_id, order_id]
+                );
+                rows = byOrderId;
+                if (rows.length === 0) {
+                    console.warn(`⚠️ 指定订单未匹配到: order_id=${order_id}，尝试按openid+device_id回退查询`);
+                }
+            }
+            if (!rows || rows.length === 0) {
+                const [byOpenid] = await connection.execute(
+                    `SELECT id, order_amount, order_id FROM fa_order 
+                     WHERE openid = ? AND device_id = ? AND pay_status = 'paid' 
+                       AND (prize_id = 0 OR prize_id IS NULL) 
+                     ORDER BY createtime DESC LIMIT 1`,
+                    [openid || '', effectiveDeviceId]
+                );
+                rows = byOpenid;
+            }
             
             if (rows.length > 0) {
                 existingOrder = rows[0];
@@ -710,7 +749,7 @@ io.on('connection', (socket) => {
                 message: '未找到可用的已支付订单，请先支付再开始游戏',
                 code: 'NO_PAID_ORDER'
             });
-            console.warn(`⚠️ 用户${user_id}未找到已支付订单，openid=${openid}，查询条件：pay_status='paid' AND prize_id=0`);
+            console.warn(`⚠️ 用户${user_id}未找到已支付订单，openid=${openid}，device_id=${device_id}，order_id=${order_id || '未提供'}，查询条件：pay_status='paid' AND (prize_id=0 OR prize_id IS NULL)`);
             return;
         }
         
@@ -729,7 +768,8 @@ io.on('connection', (socket) => {
             openid: openid || '',
             game_type: game_type,
             config_id: config_id || null, // 新增：保存分润配置ID
-            order_id: saveResult.order_id,
+            order_id: saveResult.order_id, // 内部订单ID
+            order_no: existingOrder.order_id, // 外部订单号
             order_amount: orderAmount, // 保存订单金额，用于后续分润
             joined_at: new Date()
         });

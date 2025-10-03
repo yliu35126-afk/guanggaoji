@@ -90,3 +90,10 @@ Route::get('lottery/result', 'Lottery/result');           // 获取抽奖结果
 Route::get('lottery/records', 'Lottery/records');         // 获取抽奖记录列表
 Route::get('lottery/stats', 'Lottery/stats');             // 获取抽奖统计信息
 Route::get('lottery/recent', 'Lottery/recent');           // 获取最近抽奖记录
+
+// 二维码生成相关
+Route::post('qrcode/generate', 'Qrcode/generate');        // 通用二维码生成
+Route::get('qrcode/verify', 'Qrcode/verify');             // 核销码二维码生成
+
+// 支付调试相关（仅本地联调使用）
+Route::post('pay/mockNotify', 'Pay/mockNotify');          // 模拟微信支付通知，置订单为已支付并触发后续逻辑

@@ -63,8 +63,10 @@ class Prizeapi extends Api
             // 检查是否绑定了"20元专区活动（默认活动）"配置 (ID: 5)
             $defaultConfigId = 5;
             $hasBoundDefaultConfig = in_array($defaultConfigId, $profitConfigIds);
+            // 测试设备允许使用默认奖池（无需绑定），register 时写入 is_debug=1
+            $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
             
-            if (!$hasBoundDefaultConfig) {
+            if (!$hasBoundDefaultConfig && !$isDebugDevice) {
                 return json(['code' => 0, 'msg' => '该设备未绑定默认分润配置（20元专区活动），无法获取奖品', 'data' => null]);
             }
 

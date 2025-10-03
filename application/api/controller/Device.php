@@ -182,63 +182,72 @@ class Device extends Api
             }
             
             // 设备分润与奖品检测 - 检测是否绑定默认活动配置
+            // 测试设备跳过奖品不足检查（register 时写入 is_debug=1）
+            $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
             $prizeCheck = [
                 'sufficient' => false,
                 'current_count' => 0,
                 'required_count' => 16,
                 'message' => ''
             ];
-            
-            // 检查设备是否绑定了分润配置
-            $profitConfigIds = [];
-            if (!empty($device['profit_config_ids'])) {
-                try {
-                    $profitConfigIds = json_decode($device['profit_config_ids'], true);
-                    if (!is_array($profitConfigIds)) {
+
+            if ($isDebugDevice) {
+                // 测试设备：不进行奖品数量与分润配置检查，直接视为充足
+                $prizeCheck['sufficient'] = true;
+                $prizeCheck['message'] = '测试设备模式（is_debug=1），已跳过奖品数量检查';
+            } else {
+                // 非测试设备，执行原有分润配置与奖品数量检测
+                // 检查设备是否绑定了分润配置
+                $profitConfigIds = [];
+                if (!empty($device['profit_config_ids'])) {
+                    try {
+                        $profitConfigIds = json_decode($device['profit_config_ids'], true);
+                        if (!is_array($profitConfigIds)) {
+                            $profitConfigIds = [];
+                        }
+                    } catch (\Exception $e) {
                         $profitConfigIds = [];
                     }
-                } catch (\Exception $e) {
-                    $profitConfigIds = [];
                 }
-            }
-            
-            // 检查是否绑定了"20元专区活动（默认活动）"配置 (ID: 5)
-            $defaultConfigId = 5;
-            $hasBoundDefaultConfig = in_array($defaultConfigId, $profitConfigIds);
-            
-            if (!$hasBoundDefaultConfig) {
-                // 未绑定默认分润配置
-                $prizeCheck['message'] = '设备未绑定默认分润配置（20元专区活动），请先绑定';
-            } else {
-                // 已绑定默认配置，检测该配置中的奖品数量
-                $profitConfig = \think\Db::name('profit_config')->where('id', $defaultConfigId)->find();
-                
-                if (!$profitConfig || empty($profitConfig['config_data'])) {
-                    $prizeCheck['message'] = '默认分润配置（20元专区活动）数据异常，请联系管理员';
+
+                // 检查是否绑定了"20元专区活动（默认活动）"配置 (ID: 5)
+                $defaultConfigId = 5;
+                $hasBoundDefaultConfig = in_array($defaultConfigId, $profitConfigIds);
+
+                if (!$hasBoundDefaultConfig) {
+                    // 未绑定默认分润配置
+                    $prizeCheck['message'] = '设备未绑定默认分润配置（20元专区活动），请先绑定';
                 } else {
-                    // 检测默认配置中的奖品数量
-                    $configData = json_decode($profitConfig['config_data'], true);
-                    $totalPrizeCount = 0;
+                    // 已绑定默认配置，检测该配置中的奖品数量
+                    $profitConfig = \think\Db::name('profit_config')->where('id', $defaultConfigId)->find();
                     
-                    if (isset($configData['prizes'])) {
-                        // 统计商家奖品
-                        if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
-                            $totalPrizeCount += count($configData['prizes']['merchant']['data']);
+                    if (!$profitConfig || empty($profitConfig['config_data'])) {
+                        $prizeCheck['message'] = '默认分润配置（20元专区活动）数据异常，请联系管理员';
+                    } else {
+                        // 检测默认配置中的奖品数量
+                        $configData = json_decode($profitConfig['config_data'], true);
+                        $totalPrizeCount = 0;
+                        
+                        if (isset($configData['prizes'])) {
+                            // 统计商家奖品
+                            if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                                $totalPrizeCount += count($configData['prizes']['merchant']['data']);
+                            }
+                            
+                            // 统计供应商奖品
+                            if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                                $totalPrizeCount += count($configData['prizes']['supplier']['data']);
+                            }
                         }
                         
-                        // 统计供应商奖品
-                        if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
-                            $totalPrizeCount += count($configData['prizes']['supplier']['data']);
+                        $prizeCheck['current_count'] = $totalPrizeCount;
+                        
+                        if ($totalPrizeCount >= 16) {
+                            $prizeCheck['sufficient'] = true;
+                            $prizeCheck['message'] = "默认活动奖品充足，当前有 {$totalPrizeCount} 个奖品";
+                        } else {
+                            $prizeCheck['message'] = "默认活动奖品不足，当前有 {$totalPrizeCount} 个奖品，至少需要 16 个奖品";
                         }
-                    }
-                    
-                    $prizeCheck['current_count'] = $totalPrizeCount;
-                    
-                    if ($totalPrizeCount >= 16) {
-                        $prizeCheck['sufficient'] = true;
-                        $prizeCheck['message'] = "默认活动奖品充足，当前有 {$totalPrizeCount} 个奖品";
-                    } else {
-                        $prizeCheck['message'] = "默认活动奖品不足，当前有 {$totalPrizeCount} 个奖品，至少需要 16 个奖品";
                     }
                 }
             }
