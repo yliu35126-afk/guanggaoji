@@ -120,6 +120,7 @@
         <view wx:elif="{{order.pay_status === 'paid' && order.order_status === 2}}" class="action-buttons">
           <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
           <button wx:if="{{order.verification_code && order.lotteryResult === 'winner'}}" class="action-btn primary" data-code="{{order.verification_code}}" bindtap="copyVerificationCode" size="mini">复制核销码</button>
+          <button wx:if="{{order.verification_code && order.lotteryResult === 'winner'}}" class="action-btn secondary" data-code="{{order.verification_code}}" bindtap="showVerificationQr" size="mini">核销二维码</button>
         </view>
         
         <!-- 待支付状态的操作 -->
@@ -190,6 +191,7 @@
             <view class="verification-title">核销码</view>
             <view class="verification-code-display">{{currentOrder.verification_code}}</view>
             <button class="detail-copy-code-btn" data-code="{{currentOrder.verification_code}}" bindtap="copyVerificationCode" size="mini">复制核销码</button>
+            <button class="detail-copy-code-btn secondary" data-code="{{currentOrder.verification_code}}" bindtap="showVerificationQr" size="mini">显示二维码</button>
           </view>
         </view>
         
@@ -209,6 +211,7 @@
       <button class="detail-action-btn secondary" data-orderid="{{currentOrder.orderId}}" bindtap="copyOrderId">复制订单号</button>
       <!-- 只有已支付且非取消、非退款状态的中奖订单才显示复制核销码按钮 -->
       <button wx:if="{{currentOrder.pay_status === 'paid' && currentOrder.order_status !== 3 && currentOrder.order_status !== 4 && currentOrder.verification_code && (currentOrder.lotteryResult === 'winner' || currentOrder.prizeName)}}" class="detail-action-btn primary" data-code="{{currentOrder.verification_code}}" bindtap="copyVerificationCode">复制核销码</button>
+      <button wx:if="{{currentOrder.pay_status === 'paid' && currentOrder.order_status !== 3 && currentOrder.order_status !== 4 && currentOrder.verification_code && (currentOrder.lotteryResult === 'winner' || currentOrder.prizeName)}}" class="detail-action-btn secondary" data-code="{{currentOrder.verification_code}}" bindtap="showVerificationQr">核销二维码</button>
       <!--button class="detail-action-btn primary" bindtap="contactService">联系客服</button-->
     </view>
   </view>
@@ -263,12 +266,29 @@
           <view class="verification-label">核销码</view>
           <view class="verification-code">{{currentPrizeOrder.verification_code}}</view>
           <button class="copy-code-btn" data-code="{{currentPrizeOrder.verification_code}}" bindtap="copyVerificationCode" size="mini">复制</button>
+          <button class="copy-code-btn secondary" data-code="{{currentPrizeOrder.verification_code}}" bindtap="showVerificationQr" size="mini">二维码</button>
         </view>
       </view>
     </view>
     
     <view class="prize-actions">
       <button class="prize-action-btn" bindtap="closePrizeModal">关闭</button>
+    </view>
+  </view>
+</view>
+
+<!-- 二维码弹窗 -->
+<view class="qr-modal-mask" wx:if="{{showQrModal}}" bindtap="closeQrModal">
+  <view class="qr-modal-popup" catchtap="stopPropagation">
+    <view class="qr-header">
+      <text class="qr-title">核销码二维码</text>
+      <view class="close-btn" bindtap="closeQrModal">✕</view>
+    </view>
+    <view class="qr-content">
+      <view wx:if="{{qrLoading}}" class="qr-loading">正在生成...</view>
+      <image wx:elif="{{qrImageUrl}}" class="qr-image" src="{{qrImageUrl}}" mode="aspectFit" show-menu-by-longpress="true"></image>
+      <view wx:else class="qr-error">二维码生成失败</view>
+      <view class="qr-tip">长按二维码可保存或识别</view>
     </view>
   </view>
 </view>

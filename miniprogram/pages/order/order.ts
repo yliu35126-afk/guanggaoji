@@ -84,7 +84,12 @@ Page({
     
     // 奖品信息弹窗
     showPrizeModal: false,
-    currentPrizeOrder: null as OrderItem | null
+    currentPrizeOrder: null as OrderItem | null,
+
+    // 核销二维码弹窗
+    showQrModal: false,
+    qrImageUrl: '',
+    qrLoading: false
   },
 
   onLoad(options: any) {
@@ -795,6 +800,40 @@ Page({
         wx.showToast({ title: '已复制核销码', icon: 'success' });
       }
     });
+  },
+
+  // 显示核销码二维码
+  showVerificationQr(e: any) {
+    const code = e.currentTarget.dataset.code || '';
+    if (!code) {
+      wx.showToast({ title: '无核销码', icon: 'none' });
+      return;
+    }
+    this.setData({ qrLoading: true, showQrModal: true, qrImageUrl: '' });
+    wx.request({
+      url: `${apiConfig.adminUrl}/qrcode/verify`,
+      method: 'GET',
+      data: { code },
+      success: (res: any) => {
+        const ok = res.statusCode === 200 && res.data && res.data.code === 1;
+        if (ok) {
+          const url = (res.data.data && res.data.data.qrcode_url) ? res.data.data.qrcode_url : '';
+          this.setData({ qrImageUrl: url, qrLoading: false });
+        } else {
+          this.setData({ qrLoading: false, showQrModal: false });
+          wx.showToast({ title: res.data && res.data.msg ? res.data.msg : '二维码生成失败', icon: 'none' });
+        }
+      },
+      fail: () => {
+        this.setData({ qrLoading: false, showQrModal: false });
+        wx.showToast({ title: '网络错误', icon: 'none' });
+      }
+    });
+  },
+
+  // 关闭二维码弹窗
+  closeQrModal() {
+    this.setData({ showQrModal: false, qrImageUrl: '', qrLoading: false });
   },
 
   // 核销奖品
