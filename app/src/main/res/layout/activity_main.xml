@@ -217,4 +217,12 @@
 
     </LinearLayout>
 
+    <!-- 屏幕边缘黄色发光跑马灯点（覆盖在最上层） -->
+    <com.example.myapplication.ui.MarqueeBorderLightsView
+        android:id="@+id/borderMarqueeLights"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false" />
+
 </FrameLayout>

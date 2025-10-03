@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+// 构建完成后复制并重命名 APK，追加时间戳避免文件名重复（Windows 友好）
+
 android {
     namespace = "com.example.myapplication"
     compileSdk = 36
@@ -35,7 +37,29 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
         }
+        // 可安装的测试版本：使用调试签名，避免签名冲突并便于联调安装
+        create("installable") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+            // 避免和正式包签名/包名冲突（如设备上残留旧包）
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            matchingFallbacks += listOf("release")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+        }
+    }
+    // 启用 BuildConfig 以支持自定义构建常量（如 LOTTERY_DURATION_MS 等）
+    buildFeatures {
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -43,6 +67,35 @@ android {
     }
     kotlinOptions {
         jvmTarget = "11"
+    }
+}
+
+// 为 installable 与 release 构建添加收尾任务：复制到 app/app/ 目录并重命名
+val timestamp: String = System.currentTimeMillis().toString()
+
+tasks.register<Copy>("renameInstallableApk") {
+    val src = layout.buildDirectory.file("outputs/apk/installable/app-installable.apk")
+    from(src)
+    into(file("${project.projectDir}/app"))
+    rename { "yiqilishi-installable-${timestamp}.apk" }
+}
+
+tasks.register<Copy>("renameReleaseApk") {
+    val src = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+    from(src)
+    into(file("${project.projectDir}/app"))
+    rename { "yiqilishi-release-${timestamp}.apk" }
+}
+
+// 某些AGP版本不会生成 assembleInstallable 任务，这里不强行绑定，避免构建失败
+
+// 避免在配置期直接查找任务导致构建失败，改为遍历匹配
+tasks.configureEach {
+    if (name == "assembleRelease") {
+        finalizedBy("renameReleaseApk")
+    }
+    if (name == "assembleInstallable") {
+        finalizedBy("renameInstallableApk")
     }
 }
 

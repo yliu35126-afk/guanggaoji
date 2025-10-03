@@ -16,7 +16,7 @@ import com.example.myapplication.R
 object ImageLoader {
     
     // 后端图片基础URL
-    private const val BASE_IMAGE_URL = "https://yiqilishi.com.cn"
+    private const val BASE_IMAGE_URL = "http://127.0.0.1:8000"
     
     /**
      * 加载奖品图片

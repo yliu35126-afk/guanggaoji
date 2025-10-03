@@ -13,8 +13,8 @@ import java.util.concurrent.TimeUnit
  */
 object ApiManager {
     
-    // 后端基础地址
-    private const val BASE_URL = "https://yiqilishi.com.cn/"
+    // 统一使用 NetworkConfig 解析出的 BASE_URL
+    val baseUrl: String = NetworkConfig.baseUrl()
     
     // Gson配置
     private val gson = GsonBuilder()
@@ -33,7 +33,7 @@ object ApiManager {
     
     // Retrofit实例
     private val retrofit = Retrofit.Builder()
-        .baseUrl(BASE_URL)
+        .baseUrl(baseUrl)
         .client(okHttpClient)
         .addConverterFactory(GsonConverterFactory.create(gson))
         .build()

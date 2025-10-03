@@ -69,7 +69,7 @@ object QRCodeGenerator {
         gameType: String = "lottery",
         userId: String? = null
     ): String {
-        val baseUrl = "https://yiqilishi.com.cn/demo.html"
+        val baseUrl = "http://127.0.0.1:8000/demo.html"
         val params = mutableMapOf<String, String>()
         
         params["device_id"] = deviceId

@@ -50,6 +50,7 @@ class LotteryWheelView @JvmOverloads constructor(
     // 16个格子视图
     private val cellViews = mutableListOf<CardView>()
     private val prizeImageViews = mutableListOf<ImageView>()
+    private val priceTextViews = mutableListOf<TextView>()
 
     // 存储rowGap以便在setupCenterArea中使用
     private var rowGap: Int = 0
@@ -249,6 +250,14 @@ class LotteryWheelView @JvmOverloads constructor(
             }
         }
 
+        // 跑马灯环
+        val marqueeRing = MarqueeRingView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
         val prizeImageView = ImageView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -259,11 +268,47 @@ class LotteryWheelView @JvmOverloads constructor(
             scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
 
+        // 价格角标
+        val priceBadge = TextView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                val m = (context.resources.displayMetrics.density * 6).toInt()
+                setMargins(m, m, m, m)
+            }
+            setPadding(10, 6, 10, 6)
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 16f
+                setColor(0xCCB71C1C.toInt()) // 红色半透明
+            }
+            visibility = View.GONE
+        }
+
+        prizeContainer.addView(marqueeRing)
         prizeContainer.addView(prizeImageView)
+        prizeContainer.addView(priceBadge)
         prizeImageViews.add(prizeImageView)
+        priceTextViews.add(priceBadge)
         cellContainer.addView(prizeContainer)
 
         return cellContainer
+    }
+
+    fun setPrizePrice(index: Int, priceText: String?) {
+        if (index in 0 until priceTextViews.size) {
+            val tv = priceTextViews[index]
+            if (priceText.isNullOrBlank()) {
+                tv.visibility = View.GONE
+            } else {
+                tv.text = priceText
+                tv.visibility = View.VISIBLE
+            }
+        }
     }
 
     private fun setupCenterArea() {

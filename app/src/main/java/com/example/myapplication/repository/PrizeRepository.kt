@@ -147,9 +147,10 @@ class PrizeRepository {
                         val result = response.body()
                         if (result != null && result.code == 1) {
                             // 直接使用返回的奖品列表，添加完整URL前缀
+                            val prefix = com.example.myapplication.network.ApiManager.baseUrl.removeSuffix("/")
                             val prizeList = result.data.list.map { prize ->
                                 prize.copy(
-                                    prizeImage = "https://yiqilishi.com.cn${prize.prizeImage}"
+                                    prizeImage = "$prefix${prize.prizeImage}"
                                 )
                             }
                             

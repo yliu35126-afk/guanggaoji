@@ -46,6 +46,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.*
 import kotlin.random.Random
+import com.example.myapplication.BuildConfig
 
 class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
@@ -69,6 +70,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private var startSound: MediaPlayer? = null
     private var spinSound: MediaPlayer? = null
     private var endSound: MediaPlayer? = null
+    private var soundManager: SoundManager? = null
     
     // 对应Vue项目的16个奖品 - 现在从API获取
     private val prizeList = mutableListOf<Prize>()
@@ -82,6 +84,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     // API数据仓库
     private val prizeRepository = PrizeRepository()
     private val deviceRepository = DeviceRepository()
+    private val qrCodeRepository = QrCodeRepository()
     
     // WebSocket和抽奖逻辑
     private lateinit var webSocketManager: WebSocketManager
@@ -251,6 +254,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             
             // 设置循环播放抽奖中音效
             spinSound?.isLooping = true
+
+            // 新增：三段音乐播放管理
+            soundManager = SoundManager(this).apply { init() }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -365,7 +371,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         setupRecords()
         setupWheel()
         
-        // 4. 生成并设置二维码到轮盘中心
+        // 4. 生成并显示支付二维码（优先小程序码，失败回退通用码）
         generateAndSetQRCode()
         
         // 测试API连接（开发阶段） - 生产环境中已注释
@@ -640,7 +646,14 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     }
                 )
                 
-                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort})")
+                // 设置价格角标（优先显示原价）
+                val priceText = when {
+                    !prize.originalPrice.isNullOrBlank() -> "¥${prize.originalPrice}"
+                    prize.price > 0 -> "¥${String.format("%.2f", prize.price)}"
+                    else -> null
+                }
+                lotteryWheel.setPrizePrice(index, priceText)
+                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText}")
             }
         }
         
@@ -675,7 +688,14 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 // 获取对应的ImageView并加载奖品图片
                 val imageView = lotteryWheel.getPrizeImageView(index)
                 ImageLoader.loadPrizeImage(imageView, prize.prizeImage)
-                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort})")
+                // 设置价格角标（优先显示原价）
+                val priceText = when {
+                    !prize.originalPrice.isNullOrBlank() -> "¥${prize.originalPrice}"
+                    prize.price > 0 -> "¥${String.format("%.2f", prize.price)}"
+                    else -> null
+                }
+                lotteryWheel.setPrizePrice(index, priceText)
+                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText}")
             }
         }
         
@@ -913,11 +933,14 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         
         isRunning = true
         
-        // 播放启动音效
-        playStartSound()
-        
-        // 延迟播放循环音效
-        handler.postDelayed({ playSpinSound() }, 180)
+        // 播放音乐：优先使用三段音乐管理器，否则回退到旧音效
+        val configuredDurationMs = try { BuildConfig.LOTTERY_DURATION_MS } catch (e: Exception) { 5000 }
+        if (soundManager?.isReady() == true) {
+            soundManager?.startSequence(configuredDurationMs.toLong())
+        } else {
+            playStartSound()
+            handler.postDelayed({ playSpinSound() }, 180)
+        }
         
         // 对应Vue项目的抽奖逻辑，但缩短时长增强体验
         val total = 16
@@ -927,9 +950,10 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             Random.nextInt(total) // 随机目标位置
         }
         
-        // 缩短抽奖时长到8秒，增强视觉效果
-        val desiredDuration = 8000L // 8秒，更紧凑刺激
-        val baseCycles = 4  // 减少基础圈数，更快节奏
+        // 使用构建常量控制抽奖总时长（单位ms），默认5秒（已在上方取得 configuredDurationMs）
+        // 放宽时长上限，支持12秒及更长的配置
+        val desiredDuration = configuredDurationMs.coerceIn(3000, 20000).toLong()
+        val baseCycles = if (desiredDuration <= 6000L) 3 else 4
         
         // 计算从当前位置到目标位置需要的步数
         val currentPos = activeIndex
@@ -976,12 +1000,20 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 spinTimer = null
                 lotteryWheel.stopSprinting()
                 
-                // 停止循环音
-                stopSpinSound()
+                // 停止或切换音乐
+                if (soundManager?.isReady() == true) {
+                    soundManager?.stopAll()
+                } else {
+                    stopSpinSound()
+                }
                 
                 // 延迟0.5秒后展示结果
                 handler.postDelayed({
-                    playEndSound()
+                    if (soundManager?.isReady() == true) {
+                        soundManager?.playOutro()
+                    } else {
+                        playEndSound()
+                    }
                     
                     Log.d("MainActivity", "🎯 准备显示结果，当前activeIndex=$activeIndex")
                     
@@ -1042,12 +1074,20 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 spinTimer = null
                 lotteryWheel.stopSprinting()
                 
-                // 停止循环音
-                stopSpinSound()
+                // 停止或切换音乐
+                if (soundManager?.isReady() == true) {
+                    soundManager?.stopAll()
+                } else {
+                    stopSpinSound()
+                }
                 
                 // 延迟0.5秒后展示结果
                 handler.postDelayed({
-                    playEndSound()
+                    if (soundManager?.isReady() == true) {
+                        soundManager?.playOutro()
+                    } else {
+                        playEndSound()
+                    }
                     
                     Log.d("MainActivity", "🎯 准备显示结果，当前activeIndex=$activeIndex")
                     
@@ -1206,9 +1246,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             }
         }
         
-        // 确保冲刺阶段最少10圈
+        // 根据总时长动态确保冲刺阶段最少圈数，短时长减少以避免被拉长
         val total = 16
-        val sprintMinLaps = 10
+        val sprintMinLaps = if (totalDuration <= 6000L) 6 else 10
         val currentLaps = sprintArr.size / total
         if (currentLaps < sprintMinLaps) {
             val neededLaps = sprintMinLaps - currentLaps
@@ -1457,6 +1497,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         
         // 释放音效资源
         releaseAudioPlayers()
+        soundManager?.release()
         
         // 断开WebSocket连接
         if (::webSocketManager.isInitialized) {
@@ -1484,24 +1525,34 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      * 生成并设置二维码到轮盘中心（远程API方式）
      */
     private fun generateAndSetQRCode() {
-        val deviceId = deviceRepository.getCurrentDeviceId(this)
-        val qrCodeRepository = QrCodeRepository()
-        qrCodeRepository.generateQrCode(
-            deviceCode = deviceId,
-            page = "pages/index/index",
-            onSuccess = { qrCodeUrl ->
-                safeRunOnUiThread {
-                    lotteryWheel.setQRCode(qrCodeUrl)
-                    Log.d("MainActivity", "二维码生成成功，设备ID: $deviceId, url: $qrCodeUrl")
+        try {
+            val deviceId = DeviceUtils.getDeviceId(this)
+            val page: String = "pages/index/index" // 按接口文档默认首页
+
+            // 先尝试生成小程序码，失败则回退到通用二维码
+            qrCodeRepository.generateMiniCode(
+                deviceCode = deviceId,
+                page = page,
+                onSuccess = { url ->
+                    safeRunOnUiThread { lotteryWheel.setQRCode(url) }
+                },
+                onError = { err ->
+                    Log.w("MainActivity", "小程序码生成失败：$err，回退到通用二维码")
+                    qrCodeRepository.generateQrCode(
+                        deviceCode = deviceId,
+                        page = page,
+                        onSuccess = { url ->
+                            safeRunOnUiThread { lotteryWheel.setQRCode(url) }
+                        },
+                        onError = { err2 ->
+                            Log.e("MainActivity", "二维码生成失败：$err2")
+                        }
+                    )
                 }
-            },
-            onError = { errorMsg ->
-                safeRunOnUiThread {
-                    Log.e("MainActivity", "二维码生成失败: $errorMsg")
-                    Toast.makeText(this, "二维码生成失败: $errorMsg", Toast.LENGTH_SHORT).show()
-                }
-            }
-        )
+            )
+        } catch (e: Exception) {
+            Log.e("MainActivity", "生成二维码过程异常", e)
+        }
     }
     
     /**

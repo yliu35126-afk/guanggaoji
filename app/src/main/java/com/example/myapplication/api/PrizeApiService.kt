@@ -11,7 +11,8 @@ import retrofit2.http.*
 
 /**
  * API接口
- * 后端地址：https://yiqilishi.com.cn/
+ * 后端地址：http://127.0.0.1:8000/
+ * API模块路径：使用 api/ 前缀
  */
 interface PrizeApiService {
     
@@ -22,7 +23,7 @@ interface PrizeApiService {
      * @param status 状态，1=启用
      * @param deviceId 设备ID
      */
-    @GET("api/prizeapi/list")
+    @GET("index.php/api/prizeapi/list")
     fun getPrizeList(
         @Query("page") page: Int = 1,
         @Query("limit") limit: Int = 5,
@@ -34,7 +35,7 @@ interface PrizeApiService {
      * 获取奖品详情
      * @param id 奖品ID
      */
-    @GET("api/prizeapi/detail")
+    @GET("index.php/api/prizeapi/detail")
     fun getPrizeDetail(
         @Query("id") id: Int
     ): Call<PrizeDetailResponse>
@@ -62,7 +63,7 @@ interface PrizeApiService {
      * @param deviceId 设备ID
      */
     @FormUrlEncoded
-    @POST("api/device/init")
+    @POST("index.php/api/device/init")
     fun initDevice(
         @Field("device_id") deviceId: String
     ): Call<DeviceInitResponse>
@@ -73,7 +74,7 @@ interface PrizeApiService {
      * @param configId 分润配置ID
      * @param limit 每页数量，默认16获取所有奖品
      */
-    @GET("api/prizeapi/list_fenrun")
+    @GET("index.php/api/prizeapi/list_fenrun")
     fun getProfitPrizes(
         @Query("device_id") deviceId: String,
         @Query("config_id") configId: String,
@@ -84,7 +85,7 @@ interface PrizeApiService {
      * 智能抽奖接口
      * @param request 包含设备ID和配置ID的请求
      */
-    @POST("api/device/smartLottery")
+    @POST("index.php/api/device/smartLottery")
     fun smartLottery(
         @Body request: SmartLotteryRequest
     ): Call<SmartLotteryResponse>

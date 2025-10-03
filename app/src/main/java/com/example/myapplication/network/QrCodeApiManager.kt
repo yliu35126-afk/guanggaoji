@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
  * 二维码API管理器
  */
 object QrCodeApiManager {
-    private const val BASE_URL = "https://yiqilishi.com.cn/"
+    private val BASE_URL = NetworkConfig.baseUrl()
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)

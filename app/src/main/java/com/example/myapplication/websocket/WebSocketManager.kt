@@ -30,7 +30,8 @@ class WebSocketManager private constructor() {
     
     companion object {
         private const val TAG = "WebSocketManager"
-        private const val SERVER_URL = "https://yiqilishi.com.cn"
+        // 由 NetworkConfig 动态解析（通过 init 赋值）
+        private var SERVER_URL: String = com.example.myapplication.network.NetworkConfig.socketIoHttpUrl()
         private const val HEARTBEAT_INTERVAL = 30000L // 30秒心跳间隔
         private const val MAX_RECONNECT_ATTEMPTS = 5
         private const val BASE_RECONNECT_DELAY = 1000L // 基础重连延迟1秒
@@ -87,6 +88,8 @@ class WebSocketManager private constructor() {
         this.gameCallback = callback
         this.deviceId = getDeviceId(context)
         this.reconnectAttempts = 0
+        // 重新解析一次，确保与当前环境一致
+        SERVER_URL = com.example.myapplication.network.NetworkConfig.socketIoHttpUrl()
         
         Log.d(TAG, "=== WebSocket管理器初始化 (重构版) ===")
         Log.d(TAG, "设备ID: $deviceId")
@@ -109,13 +112,14 @@ class WebSocketManager private constructor() {
             // 断开现有连接
             disconnect()
             
-            // 配置Socket.IO选项
+            // 配置Socket.IO选项（修复 xhr poll error：强制仅使用 websocket，并校正路径）
             val options = IO.Options().apply {
-                transports = arrayOf("polling", "websocket")
-                timeout = 20000
+                transports = arrayOf("websocket")
+                timeout = 30000
                 reconnection = false // 禁用自动重连，使用自定义重连逻辑
                 forceNew = true
-                path = "//im/socket.io/"
+                // 与服务端/Nginx一致的 Socket.IO 代理路径
+                path = "/im/socket.io/"
             }
             
             socket = IO.socket(SERVER_URL, options)
