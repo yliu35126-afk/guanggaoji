@@ -79,7 +79,7 @@
       <!-- 奖品图片 -->
       <view class="prize-image-container" wx:if="{{winResult.image || (winResult.prize_info && winResult.prize_info.image)}}">
         <image class="prize-image" 
-               src="{{winResult.image || 'https://yiqilishi.com.cn' + winResult.prize_info.image}}" 
+               src="{{winResult.image || winResult.prize_info.image}}" 
                mode="aspectFit"></image>
       </view>
       

@@ -1,45 +1,132 @@
 // pages/verification/index.ts
+const apiConfig = require('../../config/api.js');
+
 Page({
   data: {
     manualCode: '',
     resultMsg: '',
     roleText: '',
     requiresPin: false,
-    pin: ''
+    pin: '',
+    isAdmin: false,
+    isMerchant: false,
+    isSupplier: false
   },
 
   // 支持从微信「扫一扫」进入核销页的自动核销
   onLoad(options: any) {
     const scene = options && options.scene ? decodeURIComponent(options.scene) : '';
-    // 尝试加载当前用户角色，便于区分商家/供应商
-    this.fetchRole();
-    if (scene) {
-      const code = this.extractCodeFromText(scene);
-      if (code) {
-        wx.showToast({ title: '正在自动核销', icon: 'none' });
-        this.autoVerifyFromCode(code);
+    const needLogin = !wx.getStorageSync('openid') || !wx.getStorageSync('token');
+    const proceed = () => {
+      // 拉取当前用户角色，便于区分商家/供应商
+      this.fetchRole();
+      if (scene) {
+        const code = this.extractCodeFromText(scene);
+        if (code) {
+          wx.showToast({ title: '正在自动核销', icon: 'none' });
+          this.autoVerifyFromCode(code);
+        }
       }
+    };
+    if (needLogin) {
+      // 自动静默登录，贯通后端，避免“身份未登录”
+      this.silentLogin().then(proceed).catch(proceed);
+    } else {
+      proceed();
     }
+  },
+
+  // 页面显示时也尝试同步角色（避免首次进入显示“未登录”）
+  onShow() {
+    const hasCred = !!wx.getStorageSync('openid') && !!wx.getStorageSync('token');
+    if (hasCred) {
+      this.fetchRole();
+    }
+  },
+
+  // 静默登录：仅用 code 换取后端 token/openid（无需用户授权头像昵称）
+  silentLogin(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      wx.login({
+        success: (res) => {
+          if (!res.code) {
+            reject(new Error('获取登录凭证失败'));
+            return;
+          }
+          wx.request({
+            url: apiConfig.apiUrl + apiConfig.api.wechatLogin,
+            method: 'POST',
+            data: { code: res.code },
+            success: (resp: any) => {
+              // 兼容后端返回格式：HTTP 200 且 data.code === 1
+              const ok = (resp.statusCode === 200 && resp.data && resp.data.code === 1);
+              const data = ok ? (resp.data.data || {}) : (resp.data || {});
+              const token = data.token || wx.getStorageSync('token') || '';
+              const openid = data.openid || wx.getStorageSync('openid') || '';
+              if (token) wx.setStorageSync('token', token);
+              if (openid) wx.setStorageSync('openid', openid);
+              resolve();
+            },
+            fail: (err: any) => {
+              reject(err);
+            }
+          });
+        },
+        fail: (err) => reject(err)
+      });
+    });
   },
 
   // 角色检测：通过 openid 判断是否为商家或供应商
   fetchRole() {
     const openid = wx.getStorageSync('openid');
-    if (!openid) return;
+    const token = wx.getStorageSync('token');
+    
+    if (!openid) {
+      this.setData({ roleText: '未登录' });
+      return;
+    }
+    
+    // 显示加载状态
+    this.setData({ roleText: '获取身份中...' });
+    
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/agent/getRoleByOpenId',
+      url: `${apiConfig.adminUrl}/${apiConfig.api.getRoleByOpenId}`,
       method: 'GET',
       data: { openid },
+      header: {
+        'Authorization': `Bearer ${token || ''}`
+      },
       success: (res: any) => {
+        console.log('fetchRole response:', res);
         const resp = res.data || {};
+        if (res.statusCode === 401) {
+          // 触发一次静默登录并重试，避免用户手动操作
+          this.setData({ roleText: '重新登录中...' });
+          this.silentLogin()
+            .then(() => this.fetchRole())
+            .catch(() => {
+              this.setData({ roleText: '登录失败' });
+              wx.showToast({ title: '登录已过期，请重新登录', icon: 'none' });
+            });
+          return;
+        }
         if (resp.code === 1) {
           const roles = resp.data || {};
           const isAdmin = !!roles.is_admin;
           const isMerchant = !!roles.is_merchant;
           const isSupplier = !!roles.is_supplier;
           const roleText = isAdmin ? '管理员' : (isMerchant ? '商家' : (isSupplier ? '供应商' : '普通用户'));
-          this.setData({ roleText, requiresPin: isMerchant });
+          console.log('Role updated:', { roleText, isAdmin, isMerchant, isSupplier });
+          this.setData({ roleText, requiresPin: isMerchant, isAdmin, isMerchant, isSupplier });
+        } else {
+          this.setData({ roleText: '身份获取失败' });
+          console.error('fetchRole failed:', resp);
         }
+      },
+      fail: (error: any) => {
+        console.error('fetchRole request failed:', error);
+        this.setData({ roleText: '网络错误' });
       }
     });
   },
@@ -94,13 +181,21 @@ Page({
 
   // 核心核销请求（切换到代理核销接口并返回详情）
   performVerification(openid: string, orderId: string, verificationCode: string) {
+    // 权限拦截：仅管理员或商家可核销
+    if (!(this.data.isAdmin || this.data.isMerchant)) {
+      wx.showToast({ title: '仅商家或管理员可核销', icon: 'none' });
+      return;
+    }
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/agent/verifyOrder',
+      url: `${apiConfig.adminUrl}/${apiConfig.api.verifyOrder}`,
       method: 'POST',
       data: {
         verification_code: verificationCode,
         openid: openid,
         pin: this.data.requiresPin ? (this.data.pin || '') : ''
+      },
+      header: {
+        'Authorization': `Bearer ${wx.getStorageSync('token') || ''}`
       },
       success: (res: any) => {
         const resp = res.data || {};
@@ -175,7 +270,17 @@ Page({
   autoVerifyFromCode(code: string) {
     const openid = wx.getStorageSync('openid');
     if (!openid) {
-      wx.showToast({ title: '请先登录后核销', icon: 'none' });
+      // 缺少 openid 时自动静默登录后再尝试核销
+      this.silentLogin().then(() => {
+        const newOpenid = wx.getStorageSync('openid');
+        if (!newOpenid) {
+          wx.showToast({ title: '请先登录后核销', icon: 'none' });
+          return;
+        }
+        this.performVerification(newOpenid, '', code);
+      }).catch(() => {
+        wx.showToast({ title: '请先登录后核销', icon: 'none' });
+      });
       return;
     }
     if (!code) {
@@ -185,3 +290,5 @@ Page({
     this.performVerification(openid, '', code);
   }
 });
+
+export {};

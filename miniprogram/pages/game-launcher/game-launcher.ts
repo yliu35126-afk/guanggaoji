@@ -1,4 +1,6 @@
 // pages/game-launcher/game-launcher.ts
+const config = require('../../config/api.js');
+
 Page({
   data: {
     // 支付相关信息
@@ -243,7 +245,7 @@ Page({
     wx.showLoading({ title: '处理退款中...', mask: true });
     
     wx.request({
-      url: 'https://yiqilishi.com.cn/api/orders/action',
+      url: `${config.adminUrl}/${config.api.orderAction}`,
       method: 'POST',
       data: {
         openid: openid,
@@ -301,7 +303,7 @@ Page({
       console.log('获取分享内容，设备码:', this.data.deviceCode);
       
       wx.request({
-        url: 'https://yiqilishi.com.cn/api/device/shareContent',
+        url: `${config.adminUrl}/${config.api.getShareContent}`,
         method: 'GET',
         data: {
           device_id: this.data.deviceCode
@@ -315,7 +317,7 @@ Page({
             // 处理媒体文件URL（图片或视频）
             let shareMediaUrl = '';
             if (shareData.share_media_url && !shareData.share_media_url.startsWith('http')) {
-              shareMediaUrl = `https://yiqilishi.com.cn${shareData.share_media_url}`;
+              shareMediaUrl = `${config.resourceDomain}${shareData.share_media_url}`;
             } else {
               shareMediaUrl = shareData.share_media_url || '';
             }
@@ -1197,7 +1199,7 @@ Page({
       let imageUrl = data.prize_info.image;
       if (imageUrl && !imageUrl.startsWith('http')) {
         // 如果不是完整URL，则拼接域名
-        imageUrl = `https://yiqilishi.com.cn${imageUrl}`;
+        imageUrl = `${config.resourceDomain}${imageUrl}`;
       }
       
       // 如果有prize_info，重新组织数据结构
@@ -1313,7 +1315,7 @@ Page({
       if (originalImage.startsWith('http')) {
         imageUrl = originalImage;
       } else {
-        imageUrl = `https://yiqilishi.com.cn${originalImage}`;
+        imageUrl = `${config.resourceDomain}${originalImage}`;
       }
     }
     
@@ -1594,3 +1596,5 @@ Page({
     }
   }
 });
+
+export {};

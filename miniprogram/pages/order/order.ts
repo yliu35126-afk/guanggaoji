@@ -263,7 +263,7 @@ Page({
                 console.log(`订单 ${item.order_id} 是默认占位符图片，不显示`);
               } else if (prizeImageUrl && !prizeImageUrl.startsWith('http')) {
                 // 只有真实的图片路径才拼接域名
-                prizeImageUrl = `https://yiqilishi.com.cn${prizeImageUrl}`;
+                prizeImageUrl = `${apiConfig.resourceDomain}${prizeImageUrl}`;
                 console.log(`订单 ${item.order_id} 处理后图片路径:`, prizeImageUrl);
               } else if (!prizeImageUrl) {
                 // 如果没有奖品图片，设置为undefined
@@ -413,7 +413,7 @@ Page({
     }
 
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/orders/detail',
+      url: `${apiConfig.adminUrl}/${apiConfig.api.getOrderDetail}`,
       method: 'GET',
       data: {
         openid: openid,
@@ -428,7 +428,7 @@ Page({
           console.log(`获取订单详情 ${item.order_id} 原始图片路径:`, item.prize_image);
           
           if (prizeImageUrl && !prizeImageUrl.startsWith('http')) {
-            prizeImageUrl = `https://yiqilishi.com.cn${prizeImageUrl}`;
+            prizeImageUrl = `${apiConfig.resourceDomain}${prizeImageUrl}`;
             console.log(`获取订单详情 ${item.order_id} 处理后图片路径:`, prizeImageUrl);
           } else if (!prizeImageUrl) {
             // 如果没有奖品图片，设置为undefined，避免显示错误路径
@@ -509,7 +509,7 @@ Page({
     console.log('=====================');
 
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/orders/action',
+      url: `${apiConfig.adminUrl}/${apiConfig.api.orderAction}`,
       method: 'POST',
       data: {
         openid: openid,
@@ -856,7 +856,7 @@ Page({
      const openid = wx.getStorageSync('openid');
      
      wx.request({
-       url: 'https://yiqilishi.com.cn/index.php/api/orders/verify',
+       url: `${apiConfig.adminUrl}/${apiConfig.api.verifyOrderCode}`,
       method: 'POST',
       data: {
         openid: openid,
@@ -1000,7 +1000,6 @@ Page({
     console.log('========================');
     
     const token = wx.getStorageSync('token');
-    const config = require('../../config/api.js');
     
     if (!token) {
       wx.showToast({ title: '请先登录', icon: 'none' });
@@ -1025,7 +1024,7 @@ Page({
       
       // 使用专门的重新支付接口
       wx.request({
-        url: config.apiUrl + 'pay/repay',
+        url: apiConfig.apiUrl + 'pay/repay',
         method: 'POST',
         header: {
           'Authorization': `Bearer ${token}`,
@@ -1192,10 +1191,9 @@ Page({
     wx.showLoading({ title: '登录中...' });
     
     // 调用已有的后端登录接口
-    const config = require('../../config/api.js');
     
     wx.request({
-      url: config.apiUrl + config.api.wechatLogin,
+      url: apiConfig.apiUrl + apiConfig.api.wechatLogin,
       method: 'POST',
       data: {
         code: code,
@@ -1295,3 +1293,5 @@ Page({
     };
   }
 });
+
+export {};

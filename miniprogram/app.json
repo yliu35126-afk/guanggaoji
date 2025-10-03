@@ -10,7 +10,6 @@
     "pages/profile/profile",
     "pages/scan-demo/scan-demo",
     "pages/device/device",
-    "pages/test-scan/test-scan",
     "pages/agreement/agreement",
     "pages/verification/index"
   ],

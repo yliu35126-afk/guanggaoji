@@ -90,7 +90,7 @@ Page({
         
         // 处理媒体URL，如果是相对路径则添加域名前缀
         if (shareData.share_media_url && !shareData.share_media_url.startsWith('http')) {
-          shareData.share_media_url = 'https://yiqilishi.com.cn' + shareData.share_media_url;
+          shareData.share_media_url = config.resourceDomain + shareData.share_media_url;
         }
         
         // 根据文件扩展名智能判断媒体类型（如果后端没有正确设置media_type）
@@ -424,3 +424,5 @@ Page({
     // 阻止事件冒泡，防止意外关闭
   }
 });
+
+export {};

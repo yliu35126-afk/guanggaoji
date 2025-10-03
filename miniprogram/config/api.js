@@ -6,6 +6,8 @@ const config = {
   baseUrl: 'http://127.0.0.1:8000/',
   apiUrl: 'http://127.0.0.1:8000/api/',
   adminUrl: 'http://127.0.0.1:8000/index.php/api',
+  // 资源域名配置（用于图片、媒体等静态资源）
+  resourceDomain: 'http://127.0.0.1:8000',
   
   // API接口路径配置（严格按照接口文档）
   api: {
@@ -46,12 +48,25 @@ const config = {
     // 分享相关接口 - 使用API模块
     getShareContent: 'device/shareContent',                      // GET - 获取分享内容
     
-    // 扫码核销相关接口 - 使用API模块
+    // 核销相关接口
     scanCode: 'lottery/scan',                       // POST - 扫码处理接口
     getLotteryResult: 'lottery/result',             // GET - 获取抽奖结果
     getUserOrders: 'orders/getList',                // GET - 获取用户订单列表
-    verifyOrder: 'agent/verifyOrder'                // POST - 核销订单接口
-  },
+    verifyOrder: 'agent/verifyOrder',               // POST - 核销订单接口
+    
+    // 代理商相关接口
+    getRoleByOpenId: 'agent/getRoleByOpenId',       // GET - 根据openid获取角色信息
+    
+    // 提现相关接口
+    getWithdrawRecords: 'withdraw/records',         // GET - 获取提现记录
+    updateWithdrawStatus: 'withdraw/updatestatus',  // POST - 更新提现状态
+    
+    // 订单详情和操作
+    getOrderDetail: 'orders/detail',                // GET - 获取订单详情
+    orderAction: 'orders/action',                   // POST - 订单操作（退款、取消等）
+    verifyOrderCode: 'orders/verify',               // POST - 验证订单核销码
+    
+    },
   
   // 响应格式配置
   responseFormat: {

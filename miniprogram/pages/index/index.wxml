@@ -71,7 +71,7 @@
           <view class="prize-item" wx:for="{{currentPrizes}}" wx:for-item="prize" wx:key="id">
             <image 
               class="prize-image" 
-              src="https://yiqilishi.com.cn{{prize.image}}" 
+              src="{{prize.image}}" 
               mode="aspectFill"
               lazy-load="{{true}}"
             />

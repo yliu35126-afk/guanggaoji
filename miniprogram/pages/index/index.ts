@@ -20,9 +20,17 @@ interface PrizeItem {
   description: string;
 }
 
+// 明确页面内的用户信息结构，避免将对象赋给 null 类型
+interface UserInfo {
+  nickName: string;
+  avatarUrl: string;
+  userId?: string;
+  openid?: string;
+}
+
 Page({
   data: {
-    userInfo: null,
+    userInfo: null as UserInfo | null,
     isLoggedIn: false,
     showLoginCard: true,
     deviceId: '', // 新增，保存扫码或参数传入的device_id
@@ -94,7 +102,7 @@ Page({
   // 检查登录状态
   checkLoginStatus() {
     const token = wx.getStorageSync('token');
-    const userInfo = wx.getStorageSync('userInfo');
+    const userInfo = wx.getStorageSync('userInfo') as UserInfo | null;
     
     if (token && userInfo) {
       this.setData({
@@ -192,8 +200,7 @@ Page({
   doLogin(code: string, userInfo: any) {
     wx.showLoading({ title: '登录中...' });
     
-    // 调用已有的后端登录接口
-    const config = require('../../config/api.js');
+    // 调用已有的后端登录接口（使用顶部已引入的 config）
     
     wx.request({
       url: config.apiUrl + config.api.wechatLogin,
@@ -226,8 +233,8 @@ Page({
           
           // 构造用户信息对象
           const savedUserInfo = {
-            nickName: loginData.nickname || userInfo.nickName,
-            avatarUrl: loginData.avatar || userInfo.avatarUrl,
+            nickName: loginData.nickname || (userInfo ? userInfo.nickName : ''),
+            avatarUrl: loginData.avatar || (userInfo ? userInfo.avatarUrl : ''),
             userId: loginData.user_id,
             openid: loginData.openid
           };
@@ -375,11 +382,16 @@ Page({
             totalPrizes: data.total_prizes || 0
           };
           
-          // 合并供应商奖品和商家奖品
+          // 合并供应商奖品和商家奖品，并处理图片URL
           const allPrizes = [
             ...(data.supplier_prizes || []),
             ...(data.merchant_prizes || [])
-          ];
+          ].map((prize: any) => ({
+            ...prize,
+            image: prize.image && !prize.image.startsWith('http') 
+              ? `${config.resourceDomain}${prize.image}` 
+              : prize.image
+          }));
           
           console.log('获取到配置信息:', configInfo);
           console.log('获取到奖品数据:', allPrizes);
@@ -461,7 +473,7 @@ Page({
     wx.showLoading({ title: '正在下单...' });
     // 1. 先创建订单（调用后端接口），用最新的lotteryAmount
     this.createOrder()
-      .then((orderData) => {
+      .then((orderData: PayOrderData) => {
         wx.hideLoading();
         console.log('订单创建成功:', orderData);
         // 2. 发起微信支付
@@ -518,7 +530,7 @@ Page({
           }
         });
       })
-      .catch((error) => {
+      .catch((error: any) => {
         wx.hideLoading();
         console.error('创建订单失败:', error);
         
@@ -545,7 +557,6 @@ Page({
   createOrder(): Promise<PayOrderData> {
     return new Promise((resolve, reject) => {
       const token = wx.getStorageSync('token');
-      const config = require('../../config/api.js');
       let amount = this.data.lotteryAmount || 100; // 单位分
       amount = Number(amount);
       
@@ -625,7 +636,7 @@ Page({
             // 处理图片/视频URL
             let shareMediaUrl = '';
             if (shareData.share_media_url && !shareData.share_media_url.startsWith('http')) {
-              shareMediaUrl = `https://yiqilishi.com.cn${shareData.share_media_url}`;
+              shareMediaUrl = `${config.resourceDomain}${shareData.share_media_url}`;
             } else {
               shareMediaUrl = shareData.share_media_url || '';
             }
@@ -822,3 +833,5 @@ Page({
     });
   }
 });
+
+export {};

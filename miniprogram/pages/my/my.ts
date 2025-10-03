@@ -1,4 +1,6 @@
 // pages/my/my.ts - 完整正确的登录流程
+const apiConfig = require('../../config/api.js');
+
 Page({
   data: {
     userInfo: null as any,
@@ -213,10 +215,9 @@ Page({
     };
     
     const request = require('../../utils/request.js');
-    const config = require('../../config/api.js');
     
     request.request({
-      url: config.api.wechatLogin,
+      url: apiConfig.api.wechatLogin,
       method: 'POST',
       data: {
         code: code,
@@ -339,10 +340,9 @@ Page({
     console.log('第二步：发送 code 到后端，完成无感登录')
     
     const request = require('../../utils/request.js');
-    const config = require('../../config/api.js');
     
     request.request({
-      url: config.api.wechatLogin,
+      url: apiConfig.api.wechatLogin,
       method: 'POST',
       data: {
         code: code    // 只发送 code，不发送用户信息
@@ -564,7 +564,7 @@ Page({
 
     // 使用GET请求获取提现记录
     wx.request({
-      url: `https://yiqilishi.com.cn/index.php/api/withdraw/records?user_id=${openid}`,
+      url: `${apiConfig.adminUrl}/${apiConfig.api.getWithdrawRecords}?user_id=${openid}`,
       method: 'GET',
       header: {
         'Authorization': `Bearer ${token}`,
@@ -711,7 +711,7 @@ Page({
     }
 
     wx.request({
-      url: 'https://yiqilishi.com.cn/index.php/api/withdraw/updatestatus',
+      url: `${apiConfig.adminUrl}/${apiConfig.api.updateWithdrawStatus}`,
       method: 'POST',
       header: {
         'Authorization': `Bearer ${token}`,
@@ -754,3 +754,5 @@ Page({
     };
   }
 });
+
+export {};
