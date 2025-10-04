@@ -120,13 +120,13 @@
     <view class="share-image-container">
       <!-- 如果有中奖图片，优先使用中奖图片 -->
       <image class="share-image" 
-             src="{{winResult && winResult.image ? winResult.image : '/images/share-guide.jpg'}}" 
+             src="{{winResult && winResult.image ? winResult.image : '/images/success.svg'}}" 
              mode="aspectFit" 
              wx:if="{{winResult && winResult.image}}"></image>
       
       <!-- 如果没有中奖图片，显示默认分享内容 -->
       <block wx:else>
-        <image class="share-image" src="/images/share-guide.jpg" mode="aspectFit"></image>
+        <image class="share-image" src="/images/success.svg" mode="aspectFit"></image>
         <!-- 如果没有图片，显示默认内容 -->
         <view class="share-preview">
           <view class="preview-header">🎉 异企趣玩抽奖</view>
@@ -202,7 +202,8 @@
         </view>
         
         <!-- 视频播放器 -->
-        <block wx:if="{{shareContent.media_type === 'video'}}">
+        <!-- 仅在全屏分享引导显示时才加载视频，避免影响抽奖页面与网络压力 -->
+        <block wx:if="{{shareContent.media_type === 'video' && showFullScreenGuide}}">
           <video 
             id="shareVideo"
             class="share-video"
@@ -244,7 +245,7 @@
         <block wx:else>
           <image 
             class="share-image-media" 
-            src="{{shareContent.share_media_url}}" 
+            src="{{shareContent.media_type === 'video' ? '/images/success.svg' : shareContent.share_media_url}}" 
             mode="aspectFit"
             lazy-load="{{true}}"
             binderror="onImageError"

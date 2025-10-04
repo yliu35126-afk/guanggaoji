@@ -189,7 +189,7 @@ Page({
       return;
     }
     
-    console.log('🔗 开始连接WebSocket与启动游戏');
+    console.log('🔎 先进行支付状态轮询，确认已入账');
     console.log('设备码:', this.data.deviceCode);
     console.log('用户ID:', this.data.userId);
     console.log('OpenID:', this.data.openid);
@@ -197,10 +197,10 @@ Page({
     
     // 添加日志记录
     this.addLog('🎮 抽奖按钮被点击');
-    this.addLog(`🔗 准备连接设备: ${this.data.deviceCode}`);
-    
-    // 连接设备
-    this.connectDevice();
+    this.addLog('🔎 开始轮询订单支付状态');
+
+    // 支付状态防护：确认 paid 后再连接并发起抽奖
+    this.ensurePaidThenStart();
   },
 
   // 申请退款
@@ -322,10 +322,15 @@ Page({
               shareMediaUrl = shareData.share_media_url || '';
             }
             
-            const shareContent = {
-              ...shareData,
-              share_media_url: shareMediaUrl // 更新为完整URL
-            };
+          const shareContent = {
+            ...shareData,
+            share_media_url: shareMediaUrl // 更新为完整URL
+          };
+          
+          // 推荐文案统一使用设备编辑页的自定义分享文案（share_text）
+          if (shareContent.share_text && !shareContent.recommend_text) {
+            (shareContent as any).recommend_text = shareContent.share_text;
+          }
             
             this.setData({
               shareContent: shareContent,
@@ -1055,11 +1060,87 @@ Page({
       game_type: this.data.gameType,
       config_id: this.data.profitConfigId || 5, // 分润配置ID，默认为5
       lottery_type: 1, // 抽奖类型，默认为1
-      user_name: this.data.userId // 用户姓名
+      user_name: this.data.userId, // 用户姓名
+      order_id: this.data.orderId // 指定已支付订单ID，提升匹配准确性
     };
     
     this.sendSocketIOEvent('start_lottery', lotteryMessage);
     this.addLog(`发送启动抽奖请求 - 设备: ${this.data.deviceCode}, 用户: ${this.data.userId}, OpenID: ${this.data.openid ? this.data.openid.substr(0, 8) + '...' : '未获取'}, 配置ID: ${lotteryMessage.config_id}`);
+  },
+
+  /**
+   * 支付状态轮询：确认订单已入账后再开始抽奖
+   * - 成功：设置服务器返回的支付时间与分润配置，连接设备并发送 start_lottery
+   * - 失败：提示重试
+   */
+  ensurePaidThenStart() {
+    const openid = wx.getStorageSync('openid') || this.data.openid;
+    const orderId = this.data.orderId;
+    if (!openid || !orderId) {
+      wx.showToast({ title: '缺少openid或订单ID', icon: 'none' });
+      return;
+    }
+
+    // 轮询配置
+    const maxAttempts = 12; // 最多尝试12次（约15秒）
+    const intervalMs = 1200;
+    let attempts = 0;
+
+    const poll = () => {
+      attempts++;
+      wx.request({
+        url: `${config.adminUrl}/${config.api.getOrderDetail}`,
+        method: 'GET',
+        data: { openid, order_id: orderId },
+        success: (res: any) => {
+          const ok = res && res.data && (res.data.code === 1 || res.data.code === 0);
+          const data = ok ? (res.data.data || {}) : {};
+          const paid = data.pay_status === 'paid';
+
+          this.addLog(`🔎 订单支付状态: ${data.pay_status || '未知'} (尝试 ${attempts}/${maxAttempts})`);
+
+          if (paid) {
+            // 优先使用服务器的 pay_time，避免“时间对不上”
+            let formattedTime = '';
+            if (data.pay_time) {
+              try {
+                const tsMs = (typeof data.pay_time === 'number' ? data.pay_time : parseInt(data.pay_time || '0')) * 1000;
+                formattedTime = this.formatDateTime(new Date(tsMs));
+              } catch (e) { /* 忽略格式化错误 */ }
+            }
+
+            this.setData({
+              paymentTime: formattedTime || this.data.paymentTime,
+              orderAmount: parseFloat(data.amount || this.data.paymentAmount) || this.data.orderAmount,
+              profitConfigId: (data.config_id || this.data.profitConfigId || 5) + ''
+            });
+
+            this.addLog('✅ 已确认支付成功，准备连接设备并发起抽奖');
+            // 连接设备并启动抽奖
+            this.connectDevice();
+            // 在连接完成后的流程中调用 sendStartLottery（保持原有结构）
+            return;
+          }
+
+          if (attempts < maxAttempts) {
+            setTimeout(poll, intervalMs);
+          } else {
+            wx.showToast({ title: '支付状态未确认，请稍后重试', icon: 'none' });
+            this.addLog('❌ 轮询超时，未确认支付成功');
+          }
+        },
+        fail: (err: any) => {
+          if (attempts < maxAttempts) {
+            setTimeout(poll, intervalMs);
+          } else {
+            console.error('订单详情轮询失败:', err);
+            wx.showToast({ title: '网络异常，请稍后重试', icon: 'none' });
+          }
+        }
+      });
+    };
+
+    poll();
   },
 
   // 发送Socket.IO事件消息
@@ -1365,17 +1446,17 @@ Page({
   copyRecommendText() {
     let text = '';
     
-    // 优先使用API返回的推荐文案
-    if (this.data.shareContent && this.data.shareContent.recommend_text) {
-      text = this.data.shareContent.recommend_text;
+    // 优先使用设备编辑页的自定义分享文案（share_text）
+    if (this.data.shareContent && this.data.shareContent.share_text) {
+      text = this.data.shareContent.share_text;
     }
-    // 其次使用API返回的分享标题
+    // 其次使用分享标题
     else if (this.data.shareContent && this.data.shareContent.share_title) {
       text = this.data.shareContent.share_title;
     }
-    // 再次使用API返回的分享文案
-    else if (this.data.shareContent && this.data.shareContent.share_text) {
-      text = this.data.shareContent.share_text;
+    // 再次使用后台返回的推荐文案
+    else if (this.data.shareContent && this.data.shareContent.recommend_text) {
+      text = this.data.shareContent.recommend_text;
     }
     // 如果有中奖信息，使用包含中奖信息的文案
     else if (this.data.winResult && (this.data.winResult.prize_name || this.data.winResult.prize_info)) {

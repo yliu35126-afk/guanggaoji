@@ -476,6 +476,16 @@ Page({
       .then((orderData: PayOrderData) => {
         wx.hideLoading();
         console.log('订单创建成功:', orderData);
+        // 测试模式：后端已自动确认支付且返回测试参数，前端不调起微信支付
+        if ((orderData as any).isTest || (typeof orderData.package === 'string' && orderData.package.indexOf('test') !== -1)) {
+          wx.showToast({ title: '测试模式：已确认支付', icon: 'success' });
+          setTimeout(() => {
+            wx.navigateTo({
+              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${this.data.configId || ''}`
+            });
+          }, 1200);
+          return;
+        }
         // 2. 发起微信支付
         console.log('=== 支付参数详情 ===');
         console.log('timeStamp:', orderData.timeStamp);
@@ -484,6 +494,16 @@ Page({
         console.log('signType:', orderData.signType);
         console.log('paySign:', orderData.paySign);
         console.log('==================');
+        // 防御：若支付参数缺失，则按测试模式处理，避免错误调起
+        if (!orderData.timeStamp || !orderData.nonceStr || !orderData.package || !orderData.paySign) {
+          wx.showToast({ title: '支付参数缺失，自动按测试模式处理', icon: 'none' });
+          setTimeout(() => {
+            wx.navigateTo({
+              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId || ''}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${String(Date.now()/1000)}&configId=${this.data.configId || ''}`
+            });
+          }, 1200);
+          return;
+        }
         // 检查运行环境
         const accountInfo = wx.getAccountInfoSync();
         console.log('小程序环境信息:', accountInfo);
@@ -557,8 +577,13 @@ Page({
   createOrder(): Promise<PayOrderData> {
     return new Promise((resolve, reject) => {
       const token = wx.getStorageSync('token');
-      let amount = this.data.lotteryAmount || 100; // 单位分
-      amount = Number(amount);
+      // 金额单位统一为分：selectAmount 已将金额转成分存入 lotteryAmount
+      let amount = Number(this.data.lotteryAmount) || 0;
+      // 兼容旧逻辑：如果 lotteryAmount 仍是元或未设置，则用 selectedAmount 转分
+      if (amount <= 0) {
+        const yuan = Number(this.data.selectedAmount || 1);
+        amount = Math.round(yuan * 100);
+      }
       
       // 获取设备码
       const app = getApp();
@@ -581,21 +606,32 @@ Page({
           body: '抽奖支付', // 商品描述
           user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
           device_id: deviceCode, // 添加设备码
-          config_id: this.data.configId // 添加分润配置ID
+          config_id: this.data.configId, // 添加分润配置ID
+          // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
+          force_real: 1
         },
         success: (res: any) => {
           console.log('后端返回数据:', res.data);
           if (res.data && res.data.code === 1) {
-            // 从 res.data.msg 中获取支付参数（根据实际返回结构）
-            const paymentData = res.data.msg || res.data.data;
+            // 兼容两种返回结构：参数对象可能在 data 或 msg 中
+            const paymentData = (res.data.data && typeof res.data.data === 'object')
+              ? res.data.data
+              : ((res.data.msg && typeof res.data.msg === 'object') ? res.data.msg : null);
             console.log('解析的支付数据:', paymentData);
+            if (!paymentData) {
+              reject(new Error('支付参数缺失'));
+              return;
+            }
+            const isTest = typeof paymentData.package === 'string' && paymentData.package.indexOf('test') !== -1;
             resolve({
               orderId: paymentData.orderId,
               timeStamp: paymentData.timeStamp,
               nonceStr: paymentData.nonceStr,
               package: paymentData.package,
               signType: paymentData.signType,
-              paySign: paymentData.paySign
+              paySign: paymentData.paySign,
+              // @ts-ignore
+              isTest
             });
           } else {
             console.error('支付订单创建失败:', res.data);

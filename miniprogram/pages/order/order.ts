@@ -527,16 +527,27 @@ Page({
         console.log('=== 订单操作API响应 ===');
         console.log('完整响应:', res);
         console.log('=====================');
-        
-        if (res.data.code === 0 || res.data.code === 1) {
+        const ok = res.statusCode === 200 && res.data && res.data.code === 1;
+        if (ok) {
           wx.showToast({ title: (res.data.data && res.data.data.message) || res.data.msg || '操作成功', icon: 'success' });
-          // 刷新订单列表
+          // 先立即刷新当前订单条目，保证按钮状态及时更新
+          const index = this.data.orderList.findIndex(o => o.orderId === orderId);
+          this.getOrderDetail(orderId, (updated) => {
+            if (updated) {
+              const newList = [...this.data.orderList];
+              if (index >= 0) {
+                newList[index] = updated;
+                this.setData({ orderList: newList });
+              }
+            }
+          });
+          // 随后拉取最新列表与统计，确保计数与服务端一致
           setTimeout(() => {
             this.setData({ page: 1 });
             this.loadOrderList();
-          }, 1500);
+          }, 800);
         } else {
-          wx.showToast({ title: res.data.msg || '操作失败', icon: 'none' });
+          wx.showToast({ title: (res.data && res.data.msg) || '操作失败', icon: 'none' });
         }
       },
       fail: (error: any) => {
@@ -1071,7 +1082,9 @@ Page({
         },
         data: {
           order_id: updatedOrder.orderId,
-          user_id: wx.getStorageSync('openid')
+          user_id: wx.getStorageSync('openid'),
+          // 强制真实支付模式：后端识别 force_real=1 直接返回真实微信支付参数
+          force_real: 1
         },
         success: (res: any) => {
           wx.hideLoading();
@@ -1079,8 +1092,19 @@ Page({
           
           if (res.statusCode === 200 && res.data && res.data.code === 1) {
             const paymentData = res.data.data;
-            
-            // 发起微信支付
+
+            // 测试模式：后端已确认支付并返回测试参数，前端不调起微信支付
+            if (paymentData && typeof paymentData.package === 'string' && paymentData.package.indexOf('test') !== -1) {
+              wx.showToast({ title: '测试模式：已确认支付', icon: 'success' });
+              setTimeout(() => {
+                wx.navigateTo({
+                  url: `/pages/game-launcher/game-launcher?orderId=${updatedOrder.orderId}&amount=${updatedOrder.amount}&paymentTime=${Math.floor(Date.now()/1000)}&deviceId=${updatedOrder.device_id || ''}&configId=${updatedOrder.config_id || ''}`
+                });
+              }, 1200);
+              return;
+            }
+
+            // 发起微信支付（真实模式）
             wx.requestPayment({
               timeStamp: paymentData.timeStamp,
               nonceStr: paymentData.nonceStr,

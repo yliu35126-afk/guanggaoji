@@ -251,200 +251,138 @@ App<IAppOption>({
   // 连接真实WebSocket（生产环境使用）
   connectRealWebSocket(deviceCode: string) {
     console.log('🌐 连接真实WebSocket设备:', deviceCode);
-    
+
     // 关闭之前的连接
     if (this.globalData.socketTask) {
-      this.globalData.socketTask.close({
-        code: 1000,
-        reason: '主动关闭'
-      });
-    }
-    
-    // 从配置文件获取WebSocket地址
-    const config = require('./config/api.js');
-    const wsUrl = `${config.wsUrl}socket.io/?EIO=4&transport=websocket&deviceCode=${deviceCode}`;
-    
-    console.log('WebSocket连接地址:', wsUrl);
-    
-    const socketTask = wx.connectSocket({
-      url: wsUrl,
-      protocols: ['websocket'],
-      success: () => {
-        console.log('WebSocket连接请求发送成功');
-      },
-      fail: (error) => {
-        console.error('WebSocket连接失败:', error);
-        wx.showToast({
-          title: '设备连接失败',
-          icon: 'none'
-        });
-        // 连接失败时启用模拟模式
-        console.log('连接失败，启用模拟模式');
-        this.globalData.isSimulationMode = true;
-        if (this.connectMockDevice) {
-          this.connectMockDevice(deviceCode);
+      try {
+        // 兼容 weapp.socket.io 或原生 SocketTask
+        if ((this.globalData.socketTask as any).disconnect) {
+          (this.globalData.socketTask as any).disconnect();
+        } else if ((this.globalData.socketTask as any).close) {
+          (this.globalData.socketTask as any).close({ code: 1000, reason: '主动关闭' });
         }
+      } catch (e) {
+        console.log('关闭旧连接异常（忽略）:', e);
       }
-    });
+    }
 
-    // 监听WebSocket事件
-    socketTask.onOpen(() => {
-      console.log('✅ WebSocket连接已打开');
+    const config = require('./config/api.js');
+
+    // 从 wsUrl 中拆出域名和路径前缀，生成候选连接路径
+    const full = (config.wsUrl || '').replace(/\/+$/, '');
+    const host = full.replace(/^(\w+:\/\/[^\/]+).*$/, '$1'); // 例如 wss://yiqilishi.com.cn
+    const prefixMatch = full.match(/\/\/[^\/]+(\/.*)/);
+    const prefix = prefixMatch && prefixMatch[1] ? prefixMatch[1].replace(/\/+$/, '') : '';
+
+    // 候选路径：优先使用配置里的前缀，其次回退到根路径
+    const pathCandidates = [] as string[];
+    if (prefix) pathCandidates.push(`${prefix}/socket.io`);
+    pathCandidates.push('/socket.io');
+
+    const tryConnect = (index: number) => {
+      if (index >= pathCandidates.length) {
+        console.error('所有WebSocket路径均连接失败');
+        wx.showToast({ title: '设备连接失败', icon: 'none' });
+        // 连接失败时启用模拟模式
+        this.globalData.isSimulationMode = true;
+        if (this.connectMockDevice) this.connectMockDevice(deviceCode);
+        return;
+      }
+
+      const path = pathCandidates[index];
+      const wsUrl = `${host}${path}/?EIO=4&transport=websocket&deviceCode=${deviceCode}`;
+      console.log(`尝试WebSocket连接: [${index + 1}/${pathCandidates.length}]`, wsUrl);
+
+      const socketTask = wx.connectSocket({
+        url: wsUrl,
+        protocols: ['websocket'],
+        success: () => {
+          console.log('WebSocket连接请求发送成功');
+        },
+        fail: (error) => {
+          console.error('WebSocket连接失败:', error);
+          // 尝试下一个候选路径
+          tryConnect(index + 1);
+        }
+      });
+
+      // 监听WebSocket事件
+      socketTask.onOpen(() => {
+        console.log('✅ WebSocket连接已打开');
+        this.globalData.socketTask = socketTask;
+        this.globalData.currentDeviceCode = deviceCode;
+
+        wx.showToast({ title: '设备连接成功', icon: 'success' });
+        // 等待服务器握手
+      });
+
+      socketTask.onMessage((res) => {
+        console.log('📨 收到WebSocket消息:', res.data);
+        try {
+          const data = res.data as string;
+          // 处理Engine.IO / Socket.IO协议
+          if (data.startsWith('0')) {
+            // Engine.IO连接消息
+            const engineData = JSON.parse(data.substring(1));
+            console.log('🤝 Engine.IO握手:', engineData.sid);
+            // 发送Socket.IO连接消息
+            socketTask.send({ data: '40' });
+          } else if (data === '2') {
+            // ping -> pong
+            socketTask.send({ data: '3' });
+          } else if (data === '3') {
+            // pong
+          } else if (data.startsWith('40')) {
+            // Socket.IO连接确认
+            console.log('🔗 Socket.IO连接已建立');
+            if (this.startHeartbeat) this.startHeartbeat(socketTask);
+
+            // 发送设备认证消息
+            const authMessage = `42${JSON.stringify(['device_auth', {
+              device_id: deviceCode,
+              type: 'client',
+              timestamp: Date.now()
+            }])}`;
+            socketTask.send({ data: authMessage });
+          } else if (data.startsWith('42')) {
+            const eventData = JSON.parse(data.substring(2));
+            const event = eventData[0];
+            const eventPayload = eventData[1];
+            console.log('🎯 收到Socket.IO事件:', event, eventPayload);
+            if (this.handleDeviceMessage) {
+              this.handleDeviceMessage({ event, data: eventPayload });
+            }
+          } else {
+            console.log('ℹ️ 其他消息:', data);
+          }
+        } catch (error) {
+          console.error('❌ 解析WebSocket消息失败:', error, '原始数据:', res.data);
+        }
+      });
+
+      socketTask.onError((error) => {
+        console.error('❌ WebSocket错误:', error);
+        // 清理连接状态并尝试下一个候选路径
+        this.globalData.socketTask = undefined;
+        this.globalData.currentDeviceCode = undefined;
+        tryConnect(index + 1);
+      });
+
+      socketTask.onClose((res) => {
+        console.log('🔌 WebSocket连接已关闭:', res);
+        if (this.stopHeartbeat) this.stopHeartbeat();
+        this.globalData.socketTask = undefined;
+        this.globalData.currentDeviceCode = undefined;
+        wx.showToast({ title: '设备连接已断开', icon: 'none', duration: 3000 });
+      });
+
+      // 保存socketTask到全局（在连接打开时会再次设置）
       this.globalData.socketTask = socketTask;
       this.globalData.currentDeviceCode = deviceCode;
-      
-      wx.showToast({
-        title: '设备连接成功',
-        icon: 'success'
-      });
-      
-      // Socket.IO握手不需要立即发送认证消息，等待服务器握手
-    });
+    };
 
-    socketTask.onMessage((res) => {
-      console.log('📨 收到WebSocket消息:', res.data);
-      
-      try {
-        const data = res.data as string;
-        
-        // 处理Socket.IO协议消息
-        if (data.startsWith('0')) {
-          // Engine.IO连接消息
-          const engineData = JSON.parse(data.substring(1));
-          console.log('🤝 Engine.IO握手:', engineData.sid);
-          
-          // 发送Socket.IO连接消息
-          socketTask.send({
-            data: '40',
-            success: () => {
-              console.log('📤 Socket.IO连接消息发送成功');
-            }
-          });
-        } else if (data === '2') {
-          // Engine.IO ping消息，需要响应pong
-          console.log('💓 收到服务器ping，立即发送pong响应');
-          socketTask.send({
-            data: '3',
-            success: () => {
-              console.log('💓 pong响应发送成功 ✅ (保持连接活跃)');
-            },
-            fail: (error) => {
-              console.error('💓 pong响应发送失败 ❌:', error);
-            }
-          });
-        } else if (data === '3') {
-          // Engine.IO pong消息
-          console.log('💓 收到服务器pong确认 ✅ (连接状态良好)');
-        } else if (data.startsWith('40')) {
-          // Socket.IO连接确认
-          console.log('🔗 Socket.IO连接已建立');
-          
-          // 启动心跳保持连接
-          if (this.startHeartbeat) {
-            this.startHeartbeat(socketTask);
-          }
-          
-          // 发送设备认证消息
-          const authMessage = `42${JSON.stringify(['device_auth', {
-            device_id: deviceCode,
-            type: 'client',
-            timestamp: Date.now()
-          }])}`;
-          
-          socketTask.send({
-            data: authMessage,
-            success: () => {
-              console.log('🔐 设备认证消息已发送');
-            }
-          });
-        } else if (data.startsWith('42')) {
-          // Socket.IO事件消息
-          const eventData = JSON.parse(data.substring(2));
-          const event = eventData[0];
-          const eventPayload = eventData[1];
-          
-          console.log('🎯 收到Socket.IO事件:', event, eventPayload);
-          
-          // 转发给消息处理器
-          if (this.handleDeviceMessage) {
-            this.handleDeviceMessage({
-              event: event,
-              data: eventPayload
-            });
-          }
-        } else {
-          // 其他消息类型
-          console.log('ℹ️ 其他消息:', data);
-          
-          // 检查是否是数字字符串的心跳消息
-          if (data === '2') {
-            // 这是ping消息，上面已经处理了，但防止遗漏
-            console.log('💓 收到ping（其他分支）');
-          } else if (data === '3') {
-            // 这是pong消息
-            console.log('💓 收到pong（其他分支）');
-          }
-        }
-      } catch (error) {
-        console.error('❌ 解析WebSocket消息失败:', error, '原始数据:', res.data);
-      }
-    });
-
-    socketTask.onError((error) => {
-      console.error('❌ WebSocket错误:', error);
-      wx.showToast({
-        title: '设备连接异常',
-        icon: 'none'
-      });
-      
-      // 清理连接状态
-      this.globalData.socketTask = undefined;
-      this.globalData.currentDeviceCode = undefined;
-    });
-
-    socketTask.onClose((res) => {
-      console.log('🔌 WebSocket连接已关闭:', res);
-      console.log('🔌 断开原因分析:');
-      console.log('  - code:', res.code);
-      console.log('  - reason:', res.reason);
-      console.log('  - 是否主动关闭:', res.reason.includes('主动关闭'));
-      
-      // 分析断开原因
-      if (res.code === 1005) {
-        console.log('💡 分析: 可能是心跳超时导致的断开');
-      } else if (res.code === 1006) {
-        console.log('💡 分析: 可能是网络异常导致的断开');
-      } else {
-        console.log('💡 分析: 其他原因导致的断开');
-      }
-      
-      // 停止心跳
-      if (this.stopHeartbeat) {
-        this.stopHeartbeat();
-      }
-      
-      // 清理连接状态
-      this.globalData.socketTask = undefined;
-      this.globalData.currentDeviceCode = undefined;
-      
-      // 禁用自动重连，改为提示用户手动重新连接
-      console.log('⚠️ WebSocket连接已断开，不进行自动重连');
-      wx.showToast({
-        title: '设备连接已断开',
-        icon: 'none',
-        duration: 3000
-      });
-      
-      // 不再自动重连
-      // if (!res.reason.includes('主动关闭') && this.reconnectWebSocket) {
-      //   console.log('🔄 准备重连...');
-      //   this.reconnectWebSocket(deviceCode);
-      // }
-    });
-
-    // 保存socketTask到全局（在连接打开时会再次设置）
-    this.globalData.socketTask = socketTask;
-    this.globalData.currentDeviceCode = deviceCode;
+    // 启动第一次尝试
+    tryConnect(0);
   },
 
   // 处理设备消息

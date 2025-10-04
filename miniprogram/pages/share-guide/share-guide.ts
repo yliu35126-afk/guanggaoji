@@ -103,6 +103,11 @@ Page({
           }
         }
         
+        // 推荐文案统一使用设备编辑页的自定义分享文案（share_text）
+        if (shareData.share_text && !shareData.recommend_text) {
+          shareData.recommend_text = shareData.share_text;
+        }
+        
         this.setData({
           shareContent: shareData,
           loading: false
@@ -287,17 +292,17 @@ Page({
   copyRecommendText() {
     let text = '';
     
-    // 优先使用API返回的推荐文案
-    if (this.data.shareContent && this.data.shareContent.recommend_text) {
-      text = this.data.shareContent.recommend_text;
+    // 优先使用设备编辑页的自定义分享文案（share_text）
+    if (this.data.shareContent && this.data.shareContent.share_text) {
+      text = this.data.shareContent.share_text;
     }
-    // 其次使用API返回的分享标题
+    // 其次使用分享标题
     else if (this.data.shareContent && this.data.shareContent.share_title) {
       text = this.data.shareContent.share_title;
     }
-    // 再次使用API返回的分享文案
-    else if (this.data.shareContent && this.data.shareContent.share_text) {
-      text = this.data.shareContent.share_text;
+    // 再次使用后台返回的推荐文案
+    else if (this.data.shareContent && this.data.shareContent.recommend_text) {
+      text = this.data.shareContent.recommend_text;
     }
     // 如果有中奖信息，使用包含中奖信息的文案
     else if (this.data.isWinning && this.data.prizeName) {

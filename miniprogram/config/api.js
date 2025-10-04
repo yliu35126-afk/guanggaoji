@@ -3,11 +3,17 @@
 
 const config = {
   // 基础配置
-  baseUrl: 'http://127.0.0.1:8000/',
-  apiUrl: 'http://127.0.0.1:8000/api/',
-  adminUrl: 'http://127.0.0.1:8000/index.php/api',
+  // 线上生产环境地址
+  baseUrl: 'https://yiqilishi.com.cn/',
+  apiUrl: 'https://yiqilishi.com.cn/api/',
+  adminUrl: 'https://yiqilishi.com.cn/index.php/api',
   // 资源域名配置（用于图片、媒体等静态资源）
-  resourceDomain: 'http://127.0.0.1:8000',
+  resourceDomain: 'https://yiqilishi.com.cn',
+  
+  // 统一提供 wsUrl，供 App/小程序直接引用（生产环境）
+  // 注意：game-launcher 以及 app.ts 中使用了 config.wsUrl
+  // 线上域名走 Nginx 反向代理到 3001 端口的 /socket.io/
+  wsUrl: 'wss://yiqilishi.com.cn/im/',
   
   // API接口路径配置（严格按照接口文档）
   api: {
@@ -88,7 +94,8 @@ const config = {
   
   // WebSocket配置
   websocket: {
-    url: 'ws://127.0.0.1:2346',
+    // 本地开发环境 WebSocket 地址
+    url: 'ws://localhost:2346',
     reconnectInterval: 3000,
     maxReconnectAttempts: 5
   }
