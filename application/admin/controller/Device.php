@@ -391,7 +391,7 @@ class Device extends Backend
     {
         try {
             // 调用WebSocket服务器的API获取在线设备
-            $websocket_url = 'http://localhost:3001/devices';
+            $websocket_url = 'https://yiqilishi.com.cn:3001/devices';
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $websocket_url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -433,7 +433,7 @@ class Device extends Backend
     public function index()
     {
         // 获取在线设备信息（兼容未启用cURL的环境，避免500错误）
-        $websocket_url = 'http://localhost:3001/devices';
+        $websocket_url = 'https://yiqilishi.com.cn:3001/devices';
         $online_devices = [];
         
         if (function_exists('curl_init')) {

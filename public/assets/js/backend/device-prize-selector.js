@@ -13,7 +13,7 @@ var DevicePrizeSelector = {
         
         // 获取奖品数据
         var xhr = new XMLHttpRequest();
-        var url = Fast.api.fixurl('api/jiangpin/getJiangpinList');
+        var url = '/api/jiangpin/getJiangpinList';
         var params = [];
         
         if (supplierUserIds && supplierUserIds.length > 0) {

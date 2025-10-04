@@ -31,7 +31,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'profit_role_text', title: __('分润角色'), operate: 'LIKE'},
                         {field: 'profit_percentage', title: __('分润比例'), operate: 'BETWEEN', formatter: function(value) { return value + '%'; }},
                         {field: 'profit_amount', title: __('分润金额'), operate: 'BETWEEN'},
-                        {field: 'status', title: __('Status'), searchList: {"pending":__('待审核'),"approved":__('已通过'),"rejected":__('已拒绝'),"paid":__('已支付'),"1":__('已分润'),"0":__('失败')}, formatter: Table.api.formatter.status},
+                        {field: 'status', title: __('Status'), searchList: {"pending":__('待审核'),"approved":__('已通过'),"rejected":__('已拒绝'),"paid":__('已支付'),"1":__('已分润'),"0":__('失败')}, visible: false},
+                        {field: 'status_text', title: __('Status'), operate: false},
                         {field: 'createtime', title: __('创建时间'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
                         {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, 
                             buttons: [

@@ -8,8 +8,8 @@
             {foreach name="statusList" item="vo"}
             <li class="{:$Think.get.status === (string)$key ? 'active' : ''}"><a href="#one" data-value="{$key}" data-toggle="tab">{$vo}</a></li>
             {/foreach}
-            <li><a href="#merchant-pool" data-toggle="tab">商家奖池</a></li>
-            <li><a href="#supplier-pool" data-toggle="tab">供应商奖池</a></li>
+            <li><a href="#merchant-pool" data-toggle="tab" role="tab">我的产品</a></li>
+            <li><a href="#supplier-pool" data-toggle="tab" role="tab">供应商产品</a></li>
         </ul>
     </div>
 
@@ -19,14 +19,29 @@
             <div class="tab-pane fade active in" id="one">
                 <div class="widget-body no-padding">
                     <div id="toolbar" class="toolbar">
-                        <a href="javascript:;" class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> </a>
-                        <a href="javascript:;" class="btn btn-success btn-add {:$auth->check('prize/add')?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
-                        <a href="javascript:;" class="btn btn-success btn-edit btn-disabled disabled {:$auth->check('prize/edit')?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
-                        <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$auth->check('prize/del')?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
+                        <!-- 基础操作按钮组 -->
+                        <div class="btn-group" style="margin-right: 10px;">
+                            <a href="javascript:;" class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> {:__('Refresh')}</a>
+                            <a href="javascript:;" class="btn btn-success btn-add {:$auth->check('prize/add')?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
+                        </div>
                         
+                        <!-- 编辑操作按钮组 -->
+                        <div class="btn-group" style="margin-right: 10px;">
+                            <a href="javascript:;" class="btn btn-info btn-edit btn-disabled disabled {:$auth->check('prize/edit')?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
+                            <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$auth->check('prize/del')?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
+                            <a href="javascript:;" class="btn btn-success btn-batch-add-to-my-products btn-disabled disabled {:$auth->check('prize/batchAddToMyProducts')?'':'hide'}" title="批量添加到我的产品"><i class="fa fa-plus-circle"></i> 添加到我的产品</a>
+                        </div>
+                        
+                        <!-- 分润配置筛选器 -->
+                        <div class="form-group" style="display: inline-block; margin: 0 10px;">
+                            <select id="profit-config-filter" class="form-control" style="width: 200px; display: inline-block;">
+                                <option value="">选择分润配置</option>
+                            </select>
+                        </div>
 
-                        <div class="dropdown btn-group {:$auth->check('prize/multi')?'':'hide'}">
-                            <a class="btn btn-primary btn-more dropdown-toggle btn-disabled disabled" data-toggle="dropdown"><i class="fa fa-cog"></i> {:__('More')}</a>
+                        <!-- 更多操作 -->
+                        <div class="dropdown btn-group {:$auth->check('prize/multi')?'':'hide'}" style="margin-right: 10px;">
+                            <a class="btn btn-warning btn-more dropdown-toggle btn-disabled disabled" data-toggle="dropdown"><i class="fa fa-cog"></i> {:__('More')}</a>
                             <ul class="dropdown-menu text-left" role="menu">
                                 {foreach name="statusList" item="vo"}
                                 <li><a class="btn btn-link btn-multi btn-disabled disabled" href="javascript:" data-params="status={$key}">{:__('Set status to ' . $key)}</a></li>
@@ -34,7 +49,28 @@
                             </ul>
                         </div>
 
-                        
+                        <!-- 产品统计信息 -->
+                        <div class="pull-right" style="margin-left: 10px;">
+                            <!-- 总产品数量 -->
+                            <div id="total-product-stats" class="btn-group" style="margin-right: 10px;">
+                                <span class="btn btn-info btn-sm">
+                                    <i class="fa fa-cubes"></i> 总产品: <span class="badge" id="total-count">0</span>
+                                </span>
+                            </div>
+                            
+                            <!-- 产品分类统计 -->
+                            <div id="price-range-stats" class="btn-group" style="display: none;">
+                                <span class="btn btn-default btn-sm" id="low-price-stat">
+                                    <i class="fa fa-arrow-down text-success"></i> 低价区: <span class="badge">0</span>
+                                </span>
+                                <span class="btn btn-default btn-sm" id="medium-price-stat">
+                                    <i class="fa fa-minus text-warning"></i> 中价区: <span class="badge">0</span>
+                                </span>
+                                <span class="btn btn-default btn-sm" id="high-price-stat">
+                                    <i class="fa fa-arrow-up text-danger"></i> 高价区: <span class="badge">0</span>
+                                </span>
+                            </div>
+                        </div>
                     </div>
                     <table id="table" class="table table-striped table-bordered table-hover table-nowrap"
                            data-operate-edit="{:$auth->check('prize/edit')}"
@@ -44,21 +80,49 @@
                 </div>
             </div>
 
-            <!-- 商家奖池标签页 -->
+            <!-- 我的产品标签页 -->
             <div class="tab-pane fade" id="merchant-pool">
-                <div class="widget-body">
-                    <!-- 商家奖池模块化视图 -->
-                    <div id="merchant-table" class="row" style="margin:0 -10px;"></div>
-                    <div id="merchant-pool-detail" style="margin-top:15px;"></div>
+                <div class="widget-body no-padding">
+                    <!-- 简化的信息栏，不重复按钮 -->
+                    <div class="alert alert-info" style="margin: 10px; border-radius: 4px;">
+                        <div class="pull-left">
+                            <i class="fa fa-info-circle"></i> 只显示您创建的产品
+                        </div>
+                        <div class="pull-right">
+                            <span class="label label-primary">
+                                <i class="fa fa-cubes"></i> 我的产品: <span id="merchant-count">0</span>
+                            </span>
+                        </div>
+                        <div class="clearfix"></div>
+                    </div>
+                    <!-- 使用相同的表格，通过查询参数过滤 -->
+                    <table id="merchant-table" class="table table-striped table-bordered table-hover table-nowrap"
+                           data-operate-edit="{:$auth->check('prize/edit')}"
+                           data-operate-del="{:$auth->check('prize/del')}"
+                           width="100%">
+                    </table>
                 </div>
             </div>
 
-            <!-- 供应商奖池标签页 -->
+            <!-- 供应商产品标签页 -->
             <div class="tab-pane fade" id="supplier-pool">
-                <div class="widget-body">
-                    <!-- 供应商主体模块化视图 -->
-                    <div id="supplier-table" class="row" style="margin:0 -10px;"></div>
-                    <div id="supplier-pool-detail" style="margin-top:15px;"></div>
+                <div class="widget-body no-padding">
+                    <!-- 简化的信息栏，不重复按钮 -->
+                    <div class="alert alert-warning" style="margin: 10px; border-radius: 4px;">
+                        <div class="pull-left">
+                            <i class="fa fa-info-circle"></i> 点击表格中的"使用"按钮来选择产品
+                        </div>
+                        <div class="pull-right">
+                            <span class="label label-primary">
+                                <i class="fa fa-cubes"></i> 供应商产品: <span id="supplier-count">0</span>
+                            </span>
+                        </div>
+                        <div class="clearfix"></div>
+                    </div>
+                    <!-- 使用相同的表格，通过查询参数过滤 -->
+                    <table id="supplier-table" class="table table-striped table-bordered table-hover table-nowrap"
+                           width="100%">
+                    </table>
                 </div>
             </div>
 

@@ -203,14 +203,24 @@ class PermissionService
 
         $prizeData = is_object($prize) ? $prize->toArray() : $prize;
 
-        // 多角色用户：支持 OR 校验 - 用户可以编辑自己作为供应商或商家创建的奖品
+        // 获取用户角色
         $isSupplier = self::isSupplier($userId);
         $isMerchant = self::isMerchant($userId);
         
-        $canEditAsSupplier = $isSupplier && isset($prizeData['supplier_user_id']) && $prizeData['supplier_user_id'] == $userId;
-        $canEditAsMerchant = $isMerchant && isset($prizeData['merchant_user_id']) && $prizeData['merchant_user_id'] == $userId;
+        // 供应商只能编辑自己创建的供应商产品
+        if ($isSupplier && isset($prizeData['supplier_user_id']) && $prizeData['supplier_user_id'] == $userId) {
+            return true;
+        }
         
-        return $canEditAsSupplier || $canEditAsMerchant;
+        // 商家只能编辑自己创建的商家产品，不能编辑供应商产品
+        if ($isMerchant && isset($prizeData['merchant_user_id']) && $prizeData['merchant_user_id'] == $userId) {
+            // 确保这不是供应商产品（即supplier_user_id为空或为0）
+            if (empty($prizeData['supplier_user_id'])) {
+                return true;
+            }
+        }
+        
+        return false;
     }
 
     /**

@@ -10,11 +10,11 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             Table.api.init({
                 extend: {
                     index_url: Fast.api.fixurl('prize/index') + location.search,
-                    add_url: 'prize/add?dialog=1',
-                    edit_url: 'prize/edit?dialog=1',
-                    del_url: 'prize/del',
-                    multi_url: 'prize/multi',
-                    import_url: 'prize/import',
+                    add_url: Fast.api.fixurl('prize/add') + '?dialog=1',
+                    edit_url: Fast.api.fixurl('prize/edit') + '?dialog=1',
+                    del_url: Fast.api.fixurl('prize/del'),
+                    multi_url: Fast.api.fixurl('prize/multi'),
+                    import_url: Fast.api.fixurl('prize/import'),
                     dragsort_url: '', // 禁用拖拽排序功能
                     table: 'prize',
                 }
@@ -45,695 +45,896 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 // 清除一次性重试标记
                 table.data('retry-once', false);
 
+                // 更新总产品数量统计
+                var totalCount = data.total || 0;
+                $('#total-count').text(totalCount);
+                console.log("Updated total product count:", totalCount);
+
                 if (data.rows && data.rows.length > 0) {
                     console.log("First row data:", data.rows[0]);
                     data.rows.forEach(function(row, index) {
-                        console.log("Row " + index + ":", {
-                            id: row.id,
-                            prize_name: row.prize_name,
-                            supplier_user_text: row.supplier_user_text,
-                            status: row.status
-                        });
+                        if (index < 3) { // 只打印前3行避免日志过多
+                            console.log("Row " + index + ":", {
+                                id: row.id,
+                                prize_name: row.prize_name,
+                                supplier_user_text: row.supplier_user_text,
+                                merchant_user_text: row.merchant_user_text,
+                                status: row.status
+                            });
+                        }
                     });
-                } else {
-                    console.warn("No rows data received!");
                 }
             });
             
-            table.on('load-error.bs.table', function (e, status, res) {
-                // 0 通常表示请求被取消或网络瞬断，并不是真错误
-                if (status === 0) {
-                    console.warn("Request aborted or network hiccup, will retry once.");
-                    // 仅重试一次，避免无限循环
-                    if (!table.data('retry-once')) {
-                        table.data('retry-once', true);
-                        setTimeout(function(){
-                            try {
-                                $(table).bootstrapTable('refresh', {silent: true});
-                            } catch (err) {
-                                console.warn('Silent refresh failed:', err);
-                            }
-                        }, 400);
-                    }
-                    return;
-                }
+            // 添加加载失败事件调试
+            table.on('load-error.bs.table', function (e, status) {
                 console.error("=== Table Load Error ===");
                 console.error("Status:", status);
-                console.error("Response:", res);
+                
+                // 一次性重试机制
+                if (!table.data('retry-once')) {
+                    console.log("Attempting one-time retry...");
+                    table.data('retry-once', true);
+                    setTimeout(function() {
+                        table.bootstrapTable('refresh');
+                    }, 1000);
+                }
             });
             
-            // 初始化表格配置
-            var currentStatusFilter = (function(){
-                var $activeA = $("ul.nav-tabs[data-field='status'] li.active a");
-                var val = ($activeA.length ? $activeA.data('value') : '') || '';
-                console.log('[Prize] init status filter =', val);
-                return val === undefined || val === null ? '' : String(val);
-            })();
+            // 初始化表格
             table.bootstrapTable({
-                url: $.fn.bootstrapTable.defaults.extend.index_url,
+                url: Fast.api.fixurl('prize/index'),
                 pk: 'id',
                 sortName: 'id',
-                sortOrder: 'desc',
-                sidePagination: 'server',
-                search: false,
-                showRefresh: true,
-                showToggle: true,
-                showColumns: true,
-                // 保证操作列读取到 extend，避免 dragsort_url 未定义
-                extend: { dragsort_url: '' },
-                queryParams: function(params) {
-                    var $activeA = $("ul.nav-tabs[data-field='status'] li.active a");
-                    var tabVal = ($activeA.length ? $activeA.data('value') : '') || '';
-                    currentStatusFilter = (tabVal === undefined || tabVal === null) ? '' : String(tabVal);
-                    if (currentStatusFilter !== '') {
-                        params.status = currentStatusFilter;
-                    } else {
-                        delete params.status;
+                queryParams: function (params) {
+                    var filter = JSON.parse(params.filter);
+                    var op = JSON.parse(params.op);
+                    
+                    // 检查当前活动的标签页
+                    var activeTab = $('.nav-tabs li.active a').attr('href');
+                    console.log("Active tab:", activeTab);
+                    
+                    // 根据标签页添加过滤条件
+                    if (activeTab === '#merchant-pool') {
+                        // 我的产品：只显示当前用户的产品
+                        params.merchant_only = '1';
+                    } else if (activeTab === '#supplier-pool') {
+                        // 供应商产品：只显示供应商产品
+                        params.supplier_only = '1';
                     }
-                    console.log('[Prize] queryParams =', params);
+                    // 全部标签页不添加额外过滤条件，显示所有产品
+                    
+                    // 添加分润配置筛选参数
+                    var profitConfigId = $('#profit-config-filter').val();
+                    if (profitConfigId) {
+                        params.profit_config_id = profitConfigId;
+                    }
+                    
+                    // 添加调试日志
+                    console.log("Query params - filter:", filter);
+                    console.log("Query params - op:", op);
+                    console.log("Query params - additional filters:", {
+                        merchant_only: params.merchant_only,
+                        supplier_only: params.supplier_only,
+                        profit_config_id: params.profit_config_id
+                    });
+                    
                     return params;
                 },
-                // 添加响应处理器，确保数据格式正确
                 responseHandler: function(res) {
-                    console.log("=== Response Handler ===");
-                    console.log("Original response:", res);
+                    console.log("Response handler called with:", res);
                     
-                    // 如果返回的是标准格式 {code: 1, msg: '', data: {total: x, rows: []}}
-                    if (res && res.code === 1 && res.data) {
+                    // 处理后端返回的数据格式
+                    if (res.code === 1 && res.data) {
                         var result = {
                             total: res.data.total || 0,
                             rows: res.data.rows || []
                         };
                         console.log("Processed response:", result);
                         return result;
+                    } else {
+                        console.error("Invalid response format:", res);
+                        return {
+                            total: 0,
+                            rows: []
+                        };
                     }
-                    
-                    // 如果已经是Bootstrap Table期望的格式
-                    if (res && (res.total !== undefined || res.rows !== undefined)) {
-                        console.log("Direct response format:", res);
-                        return res;
-                    }
-                    
-                    // 默认返回空数据
-                    console.warn("Unexpected response format, returning empty data");
-                    return {total: 0, rows: []};
                 },
                 columns: [
                     [
                         {checkbox: true},
-                        {field: 'id', title: __('Id'), width: 80, sortable: true},
-                        {field: 'supplier_user_text', title: '供应商', width: 150, operate: 'LIKE'},
-                        {field: 'prize_name', title: '奖品名称', width: 200, operate: 'LIKE'},
-                        {field: 'original_price', title: '原价', width: 100, sortable: true, formatter: function(value) {
-                            return value ? '¥' + parseFloat(value).toFixed(2) : '-';
+                        {field: 'id', title: 'ID', width: 80, sortable: true},
+                        {field: 'prize_name', title: '奖品名称', operate: 'LIKE', table: table, class: 'autocontent', formatter: Table.api.formatter.content},
+                        {field: 'supplier_user_text', title: '供应商', operate: false},
+                        {field: 'merchant_user_text', title: '商家', operate: false},
+                        {field: 'original_price_text', title: '原价', operate: 'BETWEEN', sortable: true},
+                        {field: 'activity_price_text', title: '活动价', operate: 'BETWEEN', sortable: true},
+                        {field: 'stock_quantity', title: '库存数量', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var stockValue = parseInt(value) || 0;
+                            var className = '';
+                            var icon = '';
+                            if (stockValue <= 0) {
+                                className = 'text-danger';
+                                icon = '<i class="fa fa-exclamation-triangle"></i> ';
+                            } else if (stockValue <= 5) {
+                                className = 'text-warning';
+                                icon = '<i class="fa fa-warning"></i> ';
+                            } else {
+                                className = 'text-success';
+                                icon = '<i class="fa fa-check-circle"></i> ';
+                            }
+                            return '<span class="' + className + '">' + icon + stockValue + '</span>';
                         }},
-                        {field: 'activity_price', title: '活动价', width: 100, sortable: true, formatter: function(value) {
-                            return value ? '¥' + parseFloat(value).toFixed(2) : '-';
+                        {field: 'stock_probability', title: '库存概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-primary">' + probValue.toFixed(2) + '</span>';
                         }},
-                        {field: 'price_pool', title: '奖池', width: 120, operate: 'LIKE'},
-                        {field: 'stock_quantity', title: '库存', width: 80, sortable: true},
-                        {field: 'status', title: __('Status'), width: 80, searchList: {"0":__('Hidden'),"1":__('Normal')}, formatter: Table.api.formatter.status},
-                        {field: 'createtime', title: __('Createtime'), width: 150, operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
-                        {field: 'operate', title: __('Operate'), width: 130, align: 'center', table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
+                        {field: 'random_probability', title: '随机概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-info">' + probValue.toFixed(2) + '</span>';
+                        }},
+                        {field: 'price_pool_display', title: '产品分类', operate: false, formatter: function(value, row, index) {
+                            if (!value || value === '未分类') {
+                                return '<span class="label label-warning">未分类</span>';
+                            }
+                            return '<span class="label label-info">' + value + '</span>';
+                        }},
+                        {field: 'status', title: '状态', searchList: {"0":"禁用","1":"启用"}, formatter: Table.api.formatter.status},
+                        {field: 'createtime', title: '创建时间', operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: '操作', table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
                     ]
                 ]
             });
-            
+
             // 为表格绑定事件
             Table.api.bindevent(table);
             
-            // 初始化商家奖池模块视图（去重，避免重复渲染导致并发请求）
-            if (!Controller._merchantModuleInitialized) {
-                Controller._merchantModuleInitialized = true;
-                Controller.initMerchantPoolModule();
-            }
-
-            // 初始化供应商奖池模块视图（去重）
-            if (!Controller._supplierModuleInitialized) {
-                Controller._supplierModuleInitialized = true;
-                Controller.initSupplierPoolModule();
-            }
+            // 初始化分润配置下拉框
+            Controller.initProfitConfigFilter(table);
             
-            // 标签页切换事件（联动状态筛选）
+            // 绑定批量添加到我的产品事件
+            $(document).on('click', '.btn-batch-add-to-my-products', function() {
+                var ids = Table.api.selectedids(table);
+                if (ids.length === 0) {
+                    Toastr.warning('请先选择要添加的产品');
+                    return;
+                }
+                
+                Layer.confirm('确定要将选中的 ' + ids.length + ' 个产品添加到我的产品吗？', {icon: 3, title: '提示'}, function(index) {
+                    Fast.api.ajax({
+                        url: 'prize/batchAddToMyProducts',
+                        data: {prize_ids: ids},
+                        type: 'POST'
+                    }, function(data, ret) {
+                        Layer.close(index);
+                        Toastr.success(ret.msg);
+                        table.bootstrapTable('refresh');
+                        // 刷新我的产品和供应商产品标签页
+                        if (typeof Controller.initMerchantTable === 'function') {
+                            Controller.initMerchantTable();
+                        }
+                        if (typeof Controller.initSupplierTable === 'function') {
+                            Controller.initSupplierTable();
+                        }
+                    }, function(data, ret) {
+                        Layer.close(index);
+                        Toastr.error(ret.msg);
+                    });
+                });
+            });
+            
+            // 绑定分润配置关联事件
+            $(document).on('click', '.btn-profit-association', function() {
+                var ids = Table.api.selectedids(table);
+                if (ids.length !== 1) {
+                    Toastr.error('请选择一个奖品查看分润配置关联');
+                    return;
+                }
+                Controller.api.showProfitAssociationModal(ids[0]);
+            });
+
+            // 绑定批量分润管理事件
+            $(document).on('click', '.btn-batch-profit-manage', function() {
+                var ids = Table.api.selectedids(table);
+                if (ids.length === 0) {
+                    Toastr.error('请选择要管理的奖品');
+                    return;
+                }
+                Controller.api.showBatchProfitManageModal(ids);
+            });
+            
+            // 加载产品分类统计
+            Controller.api.loadPriceRangeStats();
+            
+            // 绑定Tab切换事件
             $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
                 var target = $(e.target).attr("href");
-                var $a = $(e.target);
-                var $ul = $a.closest('ul.nav-tabs');
-                if ($ul && $ul.data('field') === 'status') {
-                    var val = $a.data('value');
-                    currentStatusFilter = (val === undefined || val === null) ? '' : String(val);
-                    console.log('[Prize] tab switched, currentStatusFilter =', currentStatusFilter);
-                    try {
-                        $(table).bootstrapTable('refresh', {silent: true});
-                    } catch (err) {
-                        console.warn('Refresh with status filter failed:', err);
-                    }
-                }
-                if (target === '#merchant-pool') {
-                    if (!Controller._merchantModuleInitialized) {
-                        Controller._merchantModuleInitialized = true;
-                        Controller.initMerchantPoolModule();
-                    }
+                console.log("Tab switched to:", target);
+                
+                if (target === '#one') {
+                    // 全部标签页：刷新主表格
+                    console.log("Refreshing main table for 'All' tab...");
+                    table.bootstrapTable('refresh');
+                } else if (target === '#merchant-pool') {
+                    console.log("Initializing merchant product table...");
+                    Controller.initMerchantTable();
                 } else if (target === '#supplier-pool') {
-                    if (!Controller._supplierModuleInitialized) {
-                        Controller._supplierModuleInitialized = true;
-                        Controller.initSupplierPoolModule();
-                    }
-                } else if (target === '#one') {
-                    // 切回到“全部/启用/禁用”等状态筛选所在面板时，主动刷新主表
-                    try {
-                        $(table).bootstrapTable('refresh');
-                    } catch (err) {
-                        console.warn('Refresh main prize table failed:', err);
-                    }
+                    console.log("Initializing supplier product table...");
+                    Controller.initSupplierTable();
                 }
+            });
+            
+            // 额外绑定自定义标签页的点击事件（防止Bootstrap事件失效）
+            $('a[href="#merchant-pool"], a[href="#supplier-pool"]').on('click', function(e) {
+                var target = $(this).attr("href");
+                console.log("Direct click on tab:", target);
+                
+                // 延迟执行，确保标签页切换完成
+                setTimeout(function() {
+                    if (target === '#merchant-pool') {
+                        console.log("Direct initializing merchant product table...");
+                        Controller.initMerchantTable();
+                    } else if (target === '#supplier-pool') {
+                        console.log("Direct initializing supplier product table...");
+                        Controller.initSupplierTable();
+                    }
+                }, 100);
             });
         },
         
-        // 初始化商家奖池表格
-        initMerchantPoolTable: function() {
-            var merchantTable = $("#merchant-table");
+        // 初始化我的产品表格
+        initMerchantTable: function() {
+            var merchantTable = $('#merchant-table');
             
+            // 如果表格已经初始化，先销毁
+            if (merchantTable.data('bootstrap.table')) {
+                merchantTable.bootstrapTable('destroy');
+            }
+            
+            // 初始化商家产品表格
             merchantTable.bootstrapTable({
-                // 使用标准后台入口路径，兼容内置服务器与正式环境
-                url: Fast.api.fixurl('merchantpool/getMerchants'),
-                method: 'post',
-                sidePagination: 'server',
-                pagination: true,
-                pageSize: 20,
-                pageList: [10, 20, 50, 100],
+                url: Fast.api.fixurl('prize/index'),
+                method: 'get',
+                toolbar: '#merchant-toolbar',
+                pk: 'id',
                 sortName: 'id',
                 sortOrder: 'desc',
+                sidePagination: 'server',
+                pagination: true,
+                pageSize: 10,
+                pageList: [10, 20, 50, 100],
+                search: true,
+                searchFormVisible: false,
                 showRefresh: true,
                 showToggle: true,
                 showColumns: true,
-                extend: { dragsort_url: '' },
+                showExport: true,
+                clickToSelect: true,
+                queryParams: function(params) {
+                    // 添加商家产品过滤参数
+                    params.merchant_only = '1';
+                    return params;
+                },
                 responseHandler: function(res) {
-                    if (res && (res.data || res.rows)) {
+                    if (res && res.data && res.data.rows) {
                         return {
-                            total: res.count || res.total || (res.data && res.data.length) || 0,
-                            rows: res.data || res.rows || []
+                            total: res.data.total || 0,
+                            rows: res.data.rows || []
                         };
                     }
-                    return res;
+                    return { total: 0, rows: [] };
                 },
                 columns: [
                     [
                         {checkbox: true},
                         {field: 'id', title: 'ID', width: 80, sortable: true},
-                        {field: 'username', title: '商家用户名', width: 150, operate: 'LIKE'},
-                        {field: 'nickname', title: '商家昵称', width: 150, operate: 'LIKE'},
-                        {field: 'mobile', title: '手机号', width: 120, operate: 'LIKE'},
-                        {field: 'email', title: '邮箱', width: 150, operate: 'LIKE'},
-                        {field: 'pool_count', title: '奖池数量', width: 100, align: 'center', sortable: false, operate: false},
-                        {field: 'total_products', title: '商品总数', width: 100, align: 'center', sortable: false, operate: false},
-                        {field: 'createtime', title: '创建时间', width: 150, operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
-                        {field: 'operate', title: '操作', width: 120, align: 'center', formatter: function(value, row, index) {
-                            return '<a href="' + Fast.api.fixurl('merchantpool/detail') + '?merchant_id=' + row.id + '" class="btn btn-xs btn-primary">查看奖池</a>';
-                        }}
+                        {field: 'prize_name', title: '奖品名称', operate: 'LIKE', class: 'autocontent', formatter: Table.api.formatter.content},
+                        {field: 'original_price_text', title: '原价', operate: 'BETWEEN', sortable: true},
+                        {field: 'activity_price_text', title: '活动价', operate: 'BETWEEN', sortable: true},
+                        {field: 'stock_quantity', title: '库存数量', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var stockValue = parseInt(value) || 0;
+                            var className = '';
+                            var icon = '';
+                            if (stockValue <= 0) {
+                                className = 'text-danger';
+                                icon = '<i class="fa fa-exclamation-triangle"></i> ';
+                            } else if (stockValue <= 5) {
+                                className = 'text-warning';
+                                icon = '<i class="fa fa-warning"></i> ';
+                            } else {
+                                className = 'text-success';
+                                icon = '<i class="fa fa-check-circle"></i> ';
+                            }
+                            return '<span class="' + className + '">' + icon + stockValue + '</span>';
+                        }},
+                        {field: 'stock_probability', title: '库存概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-primary">' + probValue.toFixed(2) + '</span>';
+                        }},
+                        {field: 'random_probability', title: '随机概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-info">' + probValue.toFixed(2) + '</span>';
+                        }},
+                        {field: 'price_pool_display', title: '产品分类', operate: false, formatter: function(value, row, index) {
+                            if (!value || value === '未分类') {
+                                return '<span class="label label-warning">未分类</span>';
+                            }
+                            return '<span class="label label-info">' + value + '</span>';
+                        }},
+                        {field: 'status', title: '状态', searchList: {"0":"禁用","1":"启用"}, formatter: Table.api.formatter.status},
+                        {field: 'createtime', title: '创建时间', operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: '操作', table: merchantTable, events: Table.api.events.operate, formatter: Controller.api.merchantOperateFormatter}
                     ]
                 ]
             });
-        },
-        
-        // 初始化供应商奖池表格
-        initSupplierPoolTable: function() {
-            var supplierTable = $("#supplier-table");
             
+            // 添加load-success事件处理
+            merchantTable.on('load-success.bs.table', function (e, data) {
+                var totalCount = data.total || 0;
+                $('#merchant-count').text(totalCount);
+                console.log("Updated merchant product count:", totalCount);
+            });
+            
+            // 绑定事件
+            Table.api.bindevent(merchantTable);
+        },
+
+        // 初始化供应商产品表格
+        initSupplierTable: function() {
+            var supplierTable = $('#supplier-table');
+            
+            // 如果表格已经初始化，先销毁
+            if (supplierTable.data('bootstrap.table')) {
+                supplierTable.bootstrapTable('destroy');
+            }
+            
+            // 初始化供应商产品表格
             supplierTable.bootstrapTable({
-                // 使用标准后台入口路径，兼容内置服务器与正式环境
-                url: Fast.api.fixurl('supplierpool/getSuppliers'),
-                method: 'post',
-                sidePagination: 'server',
-                pagination: true,
-                pageSize: 20,
-                pageList: [10, 20, 50, 100],
+                url: Fast.api.fixurl('prize/index'),
+                method: 'get',
+                toolbar: '#supplier-toolbar',
+                pk: 'id',
                 sortName: 'id',
                 sortOrder: 'desc',
+                sidePagination: 'server',
+                pagination: true,
+                pageSize: 10,
+                pageList: [10, 20, 50, 100],
+                search: true,
+                searchFormVisible: false,
                 showRefresh: true,
                 showToggle: true,
                 showColumns: true,
-                extend: { dragsort_url: '' },
+                showExport: true,
+                clickToSelect: true,
+                queryParams: function(params) {
+                    // 添加供应商产品过滤参数
+                    params.supplier_only = '1';
+                    return params;
+                },
                 responseHandler: function(res) {
-                    if (res && (res.data || res.rows)) {
+                    if (res && res.data && res.data.rows) {
                         return {
-                            total: res.count || res.total || (res.data && res.data.length) || 0,
-                            rows: res.data || res.rows || []
+                            total: res.data.total || 0,
+                            rows: res.data.rows || []
                         };
                     }
-                    return res;
+                    return { total: 0, rows: [] };
                 },
                 columns: [
                     [
                         {checkbox: true},
                         {field: 'id', title: 'ID', width: 80, sortable: true},
-                        {field: 'username', title: '供应商用户名', width: 150, operate: 'LIKE'},
-                        {field: 'nickname', title: '供应商昵称', width: 150, operate: 'LIKE'},
-                        {field: 'mobile', title: '手机号', width: 120, operate: 'LIKE'},
-                        {field: 'email', title: '邮箱', width: 150, operate: 'LIKE'},
-                        {field: 'pool_count', title: '奖池数量', width: 100, align: 'center', sortable: false, operate: false},
-                        {field: 'total_products', title: '商品总数', width: 100, align: 'center', sortable: false, operate: false},
-                        {field: 'createtime', title: '创建时间', width: 150, operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
-                        {field: 'operate', title: '操作', width: 120, align: 'center', formatter: function(value, row, index) {
-                            return '<a href="' + Fast.api.fixurl('supplierpool/detail') + '?supplier_id=' + row.id + '" class="btn btn-xs btn-primary">查看奖池</a>';
+                        {field: 'prize_name', title: '奖品名称', operate: 'LIKE', class: 'autocontent', formatter: Table.api.formatter.content},
+                        {field: 'supplier_user_text', title: '供应商', operate: false},
+                        {field: 'original_price_text', title: '原价', operate: 'BETWEEN', sortable: true},
+                        {field: 'activity_price_text', title: '活动价', operate: 'BETWEEN', sortable: true},
+                        {field: 'stock_quantity', title: '库存数量', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var stockValue = parseInt(value) || 0;
+                            var className = '';
+                            var icon = '';
+                            if (stockValue <= 0) {
+                                className = 'text-danger';
+                                icon = '<i class="fa fa-exclamation-triangle"></i> ';
+                            } else if (stockValue <= 5) {
+                                className = 'text-warning';
+                                icon = '<i class="fa fa-warning"></i> ';
+                            } else {
+                                className = 'text-success';
+                                icon = '<i class="fa fa-check-circle"></i> ';
+                            }
+                            return '<span class="' + className + '">' + icon + stockValue + '</span>';
+                        }},
+                        {field: 'stock_probability', title: '库存概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-primary">' + probValue.toFixed(2) + '</span>';
+                        }},
+                        {field: 'random_probability', title: '随机概率', operate: 'BETWEEN', sortable: true, formatter: function(value, row, index) {
+                            var probValue = parseFloat(value) || 0;
+                            return '<span class="label label-info">' + probValue.toFixed(2) + '</span>';
+                        }},
+                        {field: 'price_pool_display', title: '价格池', operate: false, formatter: function(value, row, index) {
+                            if (!value || value === '未分类') {
+                                return '<span class="label label-warning">未分类</span>';
+                            }
+                            return '<span class="label label-info">' + value + '</span>';
+                        }},
+                        {field: 'status', title: '状态', searchList: {"0":"禁用","1":"启用"}, formatter: Table.api.formatter.status},
+                        {field: 'createtime', title: '创建时间', operate: 'RANGE', addclass: 'datetimerange', autocomplete: false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: '操作', table: supplierTable, events: {
+                            'click .btn-use-supplier-product': function (e, value, row, index) {
+                                e.stopPropagation();
+                                Controller.api.useSupplierProduct(row);
+                            }
+                        }, formatter: function(value, row, index) {
+                            var html = [];
+                            html.push('<a href="javascript:;" class="btn btn-info btn-xs btn-use-supplier-product" title="使用此产品"><i class="fa fa-plus-circle"></i> 使用</a>');
+                            return html.join(' ');
                         }}
                     ]
                 ]
             });
-        },
-
-        // 初始化商家奖池模块视图（仅显示“20卡片”和“更多”）
-        initMerchantPoolModule: function() {
-            var container = $('#merchant-table');
-            container.empty();
-            container.html('<div class="alert alert-info">正在加载商家价格奖池...</div>');
-            console.debug('Merchant pools: requesting pricepool/list');
-            var reqMerchantPools = $.get(Fast.api.fixurl('pricepool/list'));
-            reqMerchantPools.done(function(res) {
-                var pools = (res && res.code === 1) ? res.data : [];
-                if (!pools || pools.length === 0) {
-                    container.html('<div class="alert alert-warning">暂无价格奖池配置</div>');
-                    return;
-                }
-                // 保留原始全部价格池用于“更多”下拉显示
-                var allPools = pools.slice();
-                // 过滤无产品的价格卡片（用于默认卡片与列表展示）
-                pools = pools.filter(function(item){
-                    var cnt = item.merchant_count != null ? item.merchant_count : (item.total_count || 0);
-                    return parseInt(cnt, 10) > 0;
-                });
-                if (!pools.length) {
-                    container.html('<div class="alert alert-info">暂无含商品的价格卡片</div>');
-                    return;
-                }
-                // 选择默认20元卡片（若不存在则选第一个）
-                var defaultPool = null;
-                for (var i = 0; i < pools.length; i++) {
-                    var amt = parseFloat(pools[i].lottery_amount || 0);
-                    var cnt = pools[i].merchant_count != null ? pools[i].merchant_count : (pools[i].total_count || 0);
-                    if (amt === 20 && parseInt(cnt, 10) > 0) { defaultPool = pools[i]; break; }
-                }
-                if (!defaultPool) defaultPool = pools[0];
-                var otherPools = pools.filter(function(p){ return p.id !== defaultPool.id; });
-
-                // 渲染默认（20）卡片
-                var defCard = $('<div class="col-sm-4" style="padding:10px;"></div>');
-                var defCountText = '产品数量：' + (defaultPool.merchant_count != null ? defaultPool.merchant_count : (defaultPool.total_count || 0));
-                var defHtml = ''+
-                    '<div class="panel panel-primary">'+
-                    '  <div class="panel-heading" style="text-align:center;"><strong style="font-size:20px;line-height:1;">¥'+ (parseFloat(defaultPool.lottery_amount || 0).toFixed(2)) +'</strong><br><span class="label label-info">'+ (defaultPool.config_name || '未命名') +'</span></div>'+
-                    '  <div class="panel-body" style="min-height:160px;text-align:center;padding:20px;">'+
-                    '    <p class="text-muted" style="margin-bottom:15px;">'+ defCountText +'</p>'+
-                    '    <button class="btn btn-sm btn-primary view-prizes" data-config-id="'+ defaultPool.id +'">查看奖品</button>'+
-                    '  </div>'+
-                    '</div>';
-                defCard.html(defHtml);
-                container.append(defCard);
-
-                // 渲染"更多"选择卡片
-                var moreCard = $('<div class="col-sm-4" style="padding:10px;"></div>');
-                // “更多”中显示全部价格池（含默认与无商品的池）并移除 input-sm 以避免文字被截断
-                var selectHtml = '<select class="form-control merchant-pool-select" style="margin-bottom:10px;">';
-                allPools.forEach(function(item){
-                    var cntAll = item.merchant_count != null ? item.merchant_count : (item.total_count || 0);
-                    selectHtml += '<option value="'+ item.id +'">¥'+ (parseFloat(item.lottery_amount || 0).toFixed(2)) +' - '+ (item.config_name || '') +'（产品：'+ cntAll +'）</option>';
-                });
-                selectHtml += '</select>';
-                var moreHtml = ''+
-                    '<div class="panel panel-default">'+
-                    '  <div class="panel-heading" style="text-align:center;">更多</div>'+
-                    '  <div class="panel-body" style="min-height:160px;text-align:center;padding:20px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'+
-                    (otherPools.length ? selectHtml : '<div class="text-muted" style="margin-bottom:15px;">暂无其他价格卡片</div>')+
-                    '    <button class="btn btn-sm btn-default select-pool-view-merchant" '+ (otherPools.length ? '' : 'disabled') +'>选择并查看</button>'+
-                    '  </div>'+
-                    '</div>';
-                moreCard.html(moreHtml);
-                container.append(moreCard);
-
-                // 绑定事件：默认查看与更多选择查看
-                container.off('click.viewPrizes').on('click.viewPrizes', '.view-prizes', function() {
-                    var configId = $(this).data('config-id');
-                    $.get(Fast.api.fixurl('pricepool/prizes'), { config_id: configId }, function(resp) {
-                        var data = (resp && resp.code === 1) ? resp.data : null;
-                        if (!data || !data.merchant) {
-                            $('#merchant-pool-detail').html('<div class="alert alert-danger">未获取到奖品数据</div>');
-                            return;
-                        }
-                        Controller.renderPrizeCards('#merchant-pool-detail', data.merchant.data, {
-                            title: '商家奖品（价格池：¥' + (data.config && data.config.lottery_amount != null ? parseFloat(data.config.lottery_amount).toFixed(2) : '-') + '）'
-                        });
-                    });
-                });
-                container.off('click.selectPoolMerchant').on('click.selectPoolMerchant', '.select-pool-view-merchant', function() {
-                    var selectedId = container.find('.merchant-pool-select').val();
-                    if (!selectedId) return;
-                    $.get(Fast.api.fixurl('pricepool/prizes'), { config_id: selectedId }, function(resp) {
-                        var data = (resp && resp.code === 1) ? resp.data : null;
-                        if (!data || !data.merchant) {
-                            $('#merchant-pool-detail').html('<div class="alert alert-danger">未获取到奖品数据</div>');
-                            return;
-                        }
-                        Controller.renderPrizeCards('#merchant-pool-detail', data.merchant.data, {
-                            title: '商家奖品（价格池：¥' + (data.config && data.config.lottery_amount != null ? parseFloat(data.config.lottery_amount).toFixed(2) : '-') + '）'
-                        });
-                    });
-                });
-            }).fail(function(xhr, status, err){
-                console.error('Merchant pricepool/list request failed:', status, xhr && xhr.status, err || (xhr && xhr.statusText));
-                container.html('<div class="alert alert-danger">请求失败：' + (xhr && xhr.status) + ' ' + (err || (xhr && xhr.statusText) || status) + '</div>');
-            }).always(function(){
-                console.debug('Merchant pools: request finished');
-            });
-        },
-
-        // 初始化供应商奖池模块视图
-        initSupplierPoolModule: function() {
-            var container = $('#supplier-table');
-            container.empty();
-            container.html('<div class="alert alert-info">正在加载供应商列表...</div>');
-            console.debug('Supplier pools: requesting supplierpool/getSuppliers');
-            var reqSuppliers = $.post(Fast.api.fixurl('supplierpool/getSuppliers'), { limit: 100, offset: 0 });
-            reqSuppliers.done(function(res) {
-                var list = (res && (res.rows || res.data)) ? (res.rows || res.data) : [];
-                if (!list || list.length === 0) {
-                    container.html('<div class="alert alert-warning">暂无供应商主体</div>');
-                    return;
-                }
-                list.forEach(function(row) {
-                    var name = row.nickname || row.username || ('供应商#' + row.id);
-                    var card = $('<div class="col-sm-4" style="padding:10px;"></div>');
-                    var html = ''+
-                        '<div class="panel panel-success" style="cursor:pointer;">'+
-                        '  <div class="panel-heading" style="text-align:center;">'+ name +'</div>'+
-                        '  <div class="panel-body" style="min-height:120px;text-align:center;padding:15px;">'+
-                        '    <p class="text-muted" style="margin-bottom:15px;">点击查看该供应商的价格奖池</p>'+
-                        '    <button class="btn btn-sm btn-success view-supplier-pools" data-supplier-id="'+ row.id +'">查看奖池</button>'+
-                        '  </div>'+
-                        '</div>';
-                    card.html(html);
-                    container.append(card);
-                });
-
-                // 绑定查看供应商奖池事件
-                container.off('click.viewSupplierPools').on('click.viewSupplierPools', '.view-supplier-pools', function() {
-                    var supplierId = $(this).data('supplier-id');
-                    $.get(Fast.api.fixurl('pricepool/list'), function(resp) {
-                        var pools = (resp && resp.code === 1) ? resp.data : [];
-                        var detail = $('#supplier-pool-detail');
-                        detail.empty();
-                        if (!pools || pools.length === 0) {
-                            detail.html('<div class="alert alert-warning">暂无价格奖池配置</div>');
-                            return;
-                        }
-                        // 过滤无产品的价格卡片
-                        pools = pools.filter(function(item){
-                            var cnt = item.supplier_count != null ? item.supplier_count : (item.total_count || 0);
-                            return parseInt(cnt, 10) > 0;
-                        });
-                        if (!pools.length) {
-                            detail.html('<div class="alert alert-info">暂无含商品的价格卡片</div>');
-                            return;
-                        }
-                        // 默认选择20元卡片（若不存在则选第一个）
-                        var defaultPool = null;
-                        for (var i = 0; i < pools.length; i++) {
-                            var amt = parseFloat(pools[i].lottery_amount || 0);
-                            var cnt = pools[i].supplier_count != null ? pools[i].supplier_count : (pools[i].total_count || 0);
-                            if (amt === 20 && parseInt(cnt, 10) > 0) { defaultPool = pools[i]; break; }
-                        }
-                        if (!defaultPool) defaultPool = pools[0];
-                        var otherPools = pools.filter(function(p){ return p.id !== defaultPool.id; });
-
-                        var rowWrap = $('<div class="row"></div>');
-                        // 默认（20）卡片
-                        var colDef = $('<div class="col-sm-4" style="padding:10px;"></div>');
-                        var defCountText = '产品数量：' + (defaultPool.supplier_count != null ? defaultPool.supplier_count : (defaultPool.total_count || 0));
-                        var defHtml = ''+
-                            '<div class="panel panel-info">'+
-                            '  <div class="panel-heading" style="text-align:center;"><strong style="font-size:20px;line-height:1;">¥'+ (parseFloat(defaultPool.lottery_amount || 0).toFixed(2)) +'</strong><br><span>'+ (defaultPool.config_name || '') +'</span></div>'+
-                            '  <div class="panel-body" style="min-height:160px;text-align:center;padding:20px;">'+
-                            '    <p class="text-muted" style="margin-bottom:15px;">'+ defCountText +'</p>'+
-                            '    <button class="btn btn-sm btn-info view-supplier-prizes" data-config-id="'+ defaultPool.id +'" data-supplier-id="'+ supplierId +'">查看奖品</button>'+
-                            '  </div>'+
-                            '</div>';
-                        colDef.html(defHtml);
-                        rowWrap.append(colDef);
-
-                        // 更多选择卡片
-                        var colMore = $('<div class="col-sm-4" style="padding:10px;"></div>');
-                        // 供应商“更多”中显示全部价格池（含默认与无商品的池）并移除 input-sm 以避免文字被截断
-                        var selectHtml = '<select class="form-control supplier-pool-select" style="margin-bottom:10px;">';
-                        pools.forEach(function(item){
-                            var cntAll = item.supplier_count != null ? item.supplier_count : (item.total_count || 0);
-                            selectHtml += '<option value="'+ item.id +'">¥'+ (parseFloat(item.lottery_amount || 0).toFixed(2)) +' - '+ (item.config_name || '') +'（产品：'+ cntAll +'）</option>';
-                        });
-                        selectHtml += '</select>';
-                        var moreHtml = ''+
-                            '<div class="panel panel-default">'+
-                            '  <div class="panel-heading">更多</div>'+
-                            '  <div class="panel-body" style="min-height:160px;text-align:center;padding:20px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'+
-                            (otherPools.length ? selectHtml : '<div class="text-muted" style="margin-bottom:10px;">暂无其他价格卡片</div>')+
-                            '    <button class="btn btn-sm btn-default select-pool-view-supplier" '+ (otherPools.length ? '' : 'disabled') +'>选择并查看</button>'+
-                            '  </div>'+
-                            '</div>';
-                        colMore.html(moreHtml);
-                        rowWrap.append(colMore);
-
-                        detail.append('<h4>供应商价格奖池</h4>');
-                        detail.append(rowWrap);
-                    });
-                });
-
-                // 绑定查看供应商奖品事件
-                $('#supplier-pool-detail').off('click.viewSupplierPrizes').on('click.viewSupplierPrizes', '.view-supplier-prizes', function() {
-                    var configId = $(this).data('config-id');
-                    $.get(Fast.api.fixurl('pricepool/prizes'), { config_id: configId }, function(resp) {
-                        var data = (resp && resp.code === 1) ? resp.data : null;
-                        if (!data || !data.supplier) {
-                            $('#supplier-pool-detail').append('<div class="alert alert-danger" style="margin-top:10px;">未获取到奖品数据</div>');
-                            return;
-                        }
-                        Controller.renderPrizeCards('#supplier-pool-detail', data.supplier.data, {
-                            title: '供应商奖品（价格池：¥' + (data.config && data.config.lottery_amount != null ? parseFloat(data.config.lottery_amount).toFixed(2) : '-') + '）'
-                        });
-                    });
-                });
-                // 绑定更多选择查看事件
-                $('#supplier-pool-detail').off('click.selectPoolSupplier').on('click.selectPoolSupplier', '.select-pool-view-supplier', function() {
-                    var selectedId = $('#supplier-pool-detail').find('.supplier-pool-select').val();
-                    if (!selectedId) return;
-                    $.get(Fast.api.fixurl('pricepool/prizes'), { config_id: selectedId }, function(resp) {
-                        var data = (resp && resp.code === 1) ? resp.data : null;
-                        if (!data || !data.supplier) {
-                            $('#supplier-pool-detail').append('<div class="alert alert-danger" style="margin-top:10px;">未获取到奖品数据</div>');
-                            return;
-                        }
-                        Controller.renderPrizeCards('#supplier-pool-detail', data.supplier.data, {
-                            title: '供应商奖品（价格池：¥' + (data.config && data.config.lottery_amount != null ? parseFloat(data.config.lottery_amount).toFixed(2) : '-') + '）'
-                        });
-                    });
-                });
-            }).fail(function(xhr, status, err){
-                console.error('Supplier getSuppliers request failed:', status, xhr && xhr.status, err || (xhr && xhr.statusText));
-                container.html('<div class="alert alert-danger">请求失败：' + (xhr && xhr.status) + ' ' + (err || (xhr && xhr.statusText) || status) + '</div>');
-            }).always(function(){
-                console.debug('Supplier pools: suppliers request finished');
-            });
-        },
-
-        // 通用：将奖品列表渲染为卡片
-        renderPrizeCards: function(containerSelector, prizes, options) {
-            var container = $(containerSelector);
-            options = options || {};
-            container.empty();
-            container.append('<h4>' + (options.title || '奖品列表') + '</h4>');
-            if (!prizes || prizes.length === 0) {
-                container.append('<div class="alert alert-info">没有奖品</div>');
-                return;
-            }
-            var row = $('<div class="row"></div>');
-            prizes.forEach(function(p) {
-                var col = $('<div class="col-sm-3" style="padding:10px;"></div>');
-                var price = (p.original_price != null) ? ('¥' + parseFloat(p.original_price).toFixed(2)) : ((p.price != null) ? ('¥' + parseFloat(p.price).toFixed(2)) : ((p.activity_price != null) ? ('¥' + parseFloat(p.activity_price).toFixed(2)) : '-'));
-                var imageHtml = p.image ? ('<img src="' + p.image + '" style="width:100%;height:120px;object-fit:cover;border-radius:4px;"/>') : '<div class="text-muted" style="height:120px;display:flex;align-items:center;justify-content:center;background:#f7f7f7;border-radius:4px;">无图片</div>';
-                var html = ''+
-                    '<div class="panel panel-default prize-card" style="cursor:pointer;">'+
-                    '  <div class="panel-body">'+ imageHtml +
-                    '    <h5 style="margin-top:10px;">' + (p.prize_name || p.name || '未命名奖品') + '</h5>'+
-                    '    <div class="text-muted">原价：' + price + '</div>'+
-                    '  </div>'+
-                    '</div>';
-                var $card = $(html);
-                $card.data('detail', {
-                    id: p.id,
-                    name: p.prize_name || p.name,
-                    image: p.image || p.prize_image,
-                    original_price: p.original_price || null,
-                    price: p.price || p.activity_price || null,
-                    supplier: p.supplier || p.supplier_user_text || null
-                });
-                col.append($card);
-                row.append(col);
-            });
-            container.append(row);
-            container.off('click.showPrizeDetail').on('click.showPrizeDetail', '.prize-card', function() {
-                var info = $(this).data('detail') || {};
-                Controller.showPrizeEditModal(info.id);
-            });
-        },
-
-        // 显示产品编辑弹窗
-        showPrizeEditModal: function(prizeId) {
-            var modalId = 'prizeEditModal';
-            var $modal = $('#' + modalId);
             
-            if ($modal.length === 0) {
-                var modalHtml = ''+
-                    '<div id="' + modalId + '" class="modal fade" tabindex="-1" role="dialog">'+
-                    '  <div class="modal-dialog modal-lg" role="document">'+
-                    '    <div class="modal-content">'+
-                    '      <div class="modal-header">'+
-                    '        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>'+
-                    '        <h4 class="modal-title">编辑产品</h4>'+
-                    '      </div>'+
-                    '      <div class="modal-body">'+
-                    '        <div id="edit-form-container">'+
-                    '          <div class="text-center">'+
-                    '            <i class="fa fa-spinner fa-spin fa-2x"></i>'+
-                    '            <p>正在加载编辑表单...</p>'+
-                    '          </div>'+
-                    '        </div>'+
-                    '      </div>'+
-                    '      <div class="modal-footer">'+
-                    '        <button type="button" class="btn btn-primary" id="save-prize-btn">保存</button>'+
-                    '        <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>'+
-                    '      </div>'+
-                    '    </div>'+
-                    '  </div>'+
-                    '</div>';
-                $('body').append(modalHtml);
-                $modal = $('#' + modalId);
-                
-                // 绑定保存按钮事件
-                $modal.find('#save-prize-btn').on('click', function() {
-                    var $form = $modal.find('form');
-                    if ($form.length > 0) {
-                        $form.submit();
-                    }
-                });
-            }
-            
-            // 加载编辑表单
-            var editUrl = Fast.api.fixurl('prize/edit') + '?ids=' + prizeId;
-            
-            $.get(editUrl, function(data) {
-                // 提取表单内容
-                var $tempDiv = $('<div>').html(data);
-                var $form = $tempDiv.find('form');
-                
-                if ($form.length > 0) {
-                    // 强制使用POST提交，并设置正确的提交地址到编辑接口
-                    $form.attr('method', 'post');
-                    $form.attr('action', editUrl);
-
-                    $modal.find('#edit-form-container').html($form);
-
-                    // 绑定提交：调用自定义成功处理，但让框架只弹一次提示
-                    Form.api.bindevent($form, function(data, ret){
-                        Controller.onEditSuccess(data, ret);
-                        // 返回true，交由Fast的默认提示机制展示一次成功信息
-                        return true;
-                    });
-
-                    $modal.modal('show');
-                } else {
-                    Toastr.error('无法加载编辑表单');
-                }
-            }).fail(function() {
-                Toastr.error('加载编辑表单失败');
+            // 添加load-success事件处理
+            supplierTable.on('load-success.bs.table', function (e, data) {
+                var totalCount = data.total || 0;
+                $('#supplier-count').text(totalCount);
+                console.log("Updated supplier product count:", totalCount);
             });
-        },
-        
-        // 编辑成功回调
-        onEditSuccess: function(data, ret) {
-            if (ret.code === 1) {
-                // 不自动关闭弹窗，让用户手动关闭
-                // $('#prizeEditModal').modal('hide');
-                // 刷新页面数据
-                if (typeof Controller.initMerchantPoolModule === 'function') {
-                    Controller.initMerchantPoolModule();
-                }
-                if (typeof Controller.initSupplierPoolModule === 'function') {
-                    Controller.initSupplierPoolModule();
-                }
-            } else {
-                Toastr.error(ret.msg || '保存失败');
-            }
-        },
-
-        // 显示商品详情（弹窗）
-        showPrizeDetail: function(info) {
-            var modalId = 'prizeDetailModal';
-            var $modal = $('#' + modalId);
-            if ($modal.length === 0) {
-                var modalHtml = ''+
-                    '<div id="' + modalId + '" class="modal fade" tabindex="-1" role="dialog">'+
-                    '  <div class="modal-dialog" role="document">'+
-                    '    <div class="modal-content">'+
-                    '      <div class="modal-header">'+
-                    '        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>'+
-                    '        <h4 class="modal-title">商品详情</h4>'+
-                    '      </div>'+
-                    '      <div class="modal-body">'+
-                    '        <div class="media">'+
-                    '          <div class="media-left">'+
-                    '            <img id="pd-image" class="media-object" style="width:120px;height:120px;object-fit:cover;border-radius:4px;" />'+
-                    '          </div>'+
-                    '          <div class="media-body">'+
-                    '            <p><strong id="pd-name"></strong></p>'+
-                    '            <p>原价：<span id="pd-original"></span></p>'+
-                    '            <p>其他价格/概率：<span id="pd-price"></span></p>'+
-                    '            <p>供应商：<span id="pd-supplier"></span></p>'+
-                    '          </div>'+
-                    '        </div>'+
-                    '      </div>'+
-                    '      <div class="modal-footer">'+
-                    '        <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>'+
-                    '      </div>'+
-                    '    </div>'+
-                    '  </div>'+
-                    '</div>';
-                $('body').append(modalHtml);
-                $modal = $('#' + modalId);
-            }
-            $modal.find('#pd-image').attr('src', info.image || '');
-            $modal.find('#pd-name').text(info.name || ('商品#' + (info.id || '-')));
-            $modal.find('#pd-original').text(info.original_price != null ? ('¥' + parseFloat(info.original_price).toFixed(2)) : '-');
-            $modal.find('#pd-price').text(info.price != null ? ('¥' + parseFloat(info.price).toFixed(2)) : '-');
-            $modal.find('#pd-supplier').text(info.supplier || '-');
-            $modal.modal('show');
+            
+            // 绑定事件
+            Table.api.bindevent(supplierTable);
         },
         
         add: function () {
             Controller.api.bindevent();
+            Controller.api.bindPricePoolPreview();
         },
         edit: function () {
             Controller.api.bindevent();
+            Controller.api.bindPricePoolPreview();
         },
         api: {
             bindevent: function () {
                 Form.api.bindevent($("form[role=form]"));
+            },
+            
+            // 使用供应商产品
+            useSupplierProduct: function(row) {
+                Layer.confirm('确定要使用供应商产品 "' + row.prize_name + '" 吗？<br><small class="text-muted">使用后将复制该产品到您的产品库中</small>', {
+                    icon: 3, 
+                    title: '使用供应商产品',
+                    area: ['400px', '200px']
+                }, function(index) {
+                    Fast.api.ajax({
+                        url: 'prize/useSupplierProduct',
+                        data: {supplier_prize_id: row.id},
+                        type: 'POST'
+                    }, function(data, ret) {
+                        Layer.close(index);
+                        Toastr.success(ret.msg);
+                        
+                        // 刷新当前表格
+                        var activeTab = $('.nav-tabs li.active a').attr('href');
+                        if (activeTab === '#supplier-pool') {
+                            $('#supplier-table').bootstrapTable('refresh');
+                        }
+                        
+                        // 如果我的产品标签页已经初始化，也刷新它
+                        if ($('#merchant-table').data('bootstrap.table')) {
+                            $('#merchant-table').bootstrapTable('refresh');
+                        }
+                    }, function(data, ret) {
+                        Layer.close(index);
+                        Toastr.error(ret.msg);
+                    });
+                });
+            },
+            
+            // 商家产品操作列formatter - 防止商家编辑供应商产品
+            merchantOperateFormatter: function(value, row, index) {
+                // 获取标准的操作按钮
+                var operate = Table.api.formatter.operate.call(this, value, row, index);
+                
+                // 检查当前用户角色和产品所有者
+                var isMerchant = window.isMerchant || false;
+                var isSupplierProduct = row.supplier_user_id && row.supplier_user_id != window.currentUserId;
+                
+                // 如果是商家且这是供应商产品，则禁用编辑和删除按钮
+                if (isMerchant && isSupplierProduct) {
+                    // 移除编辑和删除按钮，只保留查看按钮
+                    operate = operate.replace(/class="btn[^"]*btn-xs[^"]*btn-success[^"]*"[^>]*data-operate="edit"[^>]*>/g, 'class="btn btn-xs btn-success disabled" title="供应商产品不可编辑" disabled>');
+                    operate = operate.replace(/class="btn[^"]*btn-xs[^"]*btn-danger[^"]*"[^>]*data-operate="del"[^>]*>/g, 'class="btn btn-xs btn-danger disabled" title="供应商产品不可删除" disabled>');
+                    
+                    // 添加提示信息
+                    operate += '<br><small class="text-muted">供应商产品</small>';
+                }
+                
+                return operate;
+            },
+            
+            // 获取价格区间分类信息
+            getPriceRangeCategory: function(activityPrice) {
+                var price = parseFloat(activityPrice) || 0;
+                
+                if (price <= 5.00) {
+                    return {
+                        category: 'low',
+                        name: '低价池',
+                        range: '¥0.01 - ¥5.00',
+                        color: 'success',
+                        icon: 'fa-arrow-down'
+                    };
+                } else if (price <= 50.00) {
+                    return {
+                        category: 'medium',
+                        name: '中价池',
+                        range: '¥5.01 - ¥50.00',
+                        color: 'warning',
+                        icon: 'fa-minus'
+                    };
+                } else {
+                    return {
+                        category: 'high',
+                        name: '高价池',
+                        range: '¥50.01 以上',
+                        color: 'danger',
+                        icon: 'fa-arrow-up'
+                    };
+                }
+            },
+            bindPricePoolPreview: function() {
+                // 监听活动价格输入变化
+                $(document).on('input', 'input[name="activity_price"]', function() {
+                    var activityPrice = $(this).val();
+                    if (activityPrice && parseFloat(activityPrice) > 0) {
+                        // 预览价格池分类
+                        Fast.api.ajax({
+                            url: 'prize/previewPricePool',
+                            data: {activity_price: activityPrice},
+                            type: 'GET'
+                        }, function(data, ret) {
+                            // 显示预览结果
+                            var categoryInfo = data.price_range_category || {};
+                            var previewHtml = '<div class="alert alert-info" style="margin-top: 10px;">' +
+                                '<i class="fa fa-info-circle"></i> 价格池预览: ' + 
+                                (data.price_pool_name || '未分类') + '<br>' +
+                                '<small class="text-' + (categoryInfo.color || 'muted') + '">' +
+                                '<i class="fa ' + (categoryInfo.icon || 'fa-question') + '"></i> ' + 
+                                (categoryInfo.name || '未分类') + ' (' + (categoryInfo.range || '') + ')' +
+                                '</small>' +
+                                '</div>';
+                            
+                            // 移除之前的预览
+                            $('input[name="activity_price"]').parent().find('.alert').remove();
+                            // 添加新的预览
+                            $('input[name="activity_price"]').parent().append(previewHtml);
+                        }, function(data, ret) {
+                            // 移除预览
+                            $('input[name="activity_price"]').parent().find('.alert').remove();
+                        });
+                    } else {
+                        // 移除预览
+                        $('input[name="activity_price"]').parent().find('.alert').remove();
+                    }
+                });
+            },
+            
+            // 加载价格区间统计
+             loadPriceRangeStats: function() {
+                 Fast.api.ajax({
+                     url: 'prize/getPriceRangeStats',
+                     type: 'GET'
+                 }, function(data, ret) {
+                     // 更新统计信息显示
+                     if (data) {
+                         var statsHtml = '<div class="row" style="margin-bottom: 15px;">';
+                         
+                         // 低价池统计
+                         var lowCount = (data.low && data.low.count) ? data.low.count : 0;
+                         statsHtml += '<div class="col-md-4">' +
+                             '<div class="small-box bg-green">' +
+                             '<div class="inner">' +
+                             '<h3>' + lowCount + '</h3>' +
+                             '<p>低价池 (¥0.01-¥5.00)</p>' +
+                             '</div>' +
+                             '<div class="icon"><i class="fa fa-arrow-down"></i></div>' +
+                             '</div></div>';
+                         
+                         // 中价池统计
+                         var mediumCount = (data.medium && data.medium.count) ? data.medium.count : 0;
+                         statsHtml += '<div class="col-md-4">' +
+                             '<div class="small-box bg-yellow">' +
+                             '<div class="inner">' +
+                             '<h3>' + mediumCount + '</h3>' +
+                             '<p>中价池 (¥5.01-¥50.00)</p>' +
+                             '</div>' +
+                             '<div class="icon"><i class="fa fa-minus"></i></div>' +
+                             '</div></div>';
+                         
+                         // 高价池统计
+                         var highCount = (data.high && data.high.count) ? data.high.count : 0;
+                         statsHtml += '<div class="col-md-4">' +
+                             '<div class="small-box bg-red">' +
+                             '<div class="inner">' +
+                             '<h3>' + highCount + '</h3>' +
+                             '<p>高价池 (¥50.01以上)</p>' +
+                             '</div>' +
+                             '<div class="icon"><i class="fa fa-arrow-up"></i></div>' +
+                             '</div></div>';
+                         
+                         statsHtml += '</div>';
+                         
+                         // 移除旧的统计信息
+                         $('.price-range-stats').remove();
+                         
+                         // 在表格前添加统计信息
+                         $('#table').before('<div class="price-range-stats">' + statsHtml + '</div>');
+                         
+                         // 更新工具栏中的简化统计
+                         $('#low-price-stat .badge').text(lowCount);
+                         $('#medium-price-stat .badge').text(mediumCount);
+                         $('#high-price-stat .badge').text(highCount);
+                         $('#price-range-stats').show();
+                     }
+                 }, function(data, ret) {
+                     console.error('Failed to load price range stats:', ret.msg);
+                 });
+             },
+             
+             // 显示分润配置关联模态框
+             showProfitAssociationModal: function(prizeId) {
+                 Fast.api.ajax({
+                     url: 'prize/getProfitAssociation',
+                     data: {prize_id: prizeId},
+                     type: 'GET'
+                 }, function(data, ret) {
+                     var modalHtml = '<div class="modal fade" id="profit-association-modal" tabindex="-1">' +
+                         '<div class="modal-dialog modal-lg">' +
+                         '<div class="modal-content">' +
+                         '<div class="modal-header">' +
+                         '<button type="button" class="close" data-dismiss="modal">&times;</button>' +
+                         '<h4 class="modal-title">分润配置关联 - ' + data.prize_name + '</h4>' +
+                         '</div>' +
+                         '<div class="modal-body">' +
+                         '<div class="row">' +
+                         '<div class="col-md-6">' +
+                         '<h5>当前分润配置</h5>' +
+                         '<div class="panel panel-default">' +
+                         '<div class="panel-body">' +
+                         '<p><strong>配置名称:</strong> ' + (data.profit_config_name || '未配置') + '</p>' +
+                         '<p><strong>分润比例:</strong> ' + (data.profit_ratio || '0') + '%</p>' +
+                         '<p><strong>配置状态:</strong> ' + (data.profit_status ? '<span class="label label-success">启用</span>' : '<span class="label label-default">禁用</span>') + '</p>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>' +
+                         '<div class="col-md-6">' +
+                         '<h5>可用分润配置</h5>' +
+                         '<select class="form-control" id="profit-config-select">' +
+                         '<option value="">请选择分润配置</option>';
+                     
+                     if (data.available_configs && data.available_configs.length > 0) {
+                         data.available_configs.forEach(function(config) {
+                             modalHtml += '<option value="' + config.id + '">' + config.name + ' (' + config.ratio + '%)</option>';
+                         });
+                     }
+                     
+                     modalHtml += '</select>' +
+                         '<button type="button" class="btn btn-primary" style="margin-top: 10px;" onclick="Controller.api.updateProfitAssociation(' + prizeId + ')">更新关联</button>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>' +
+                         '<div class="modal-footer">' +
+                         '<button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>';
+                     
+                     $('body').append(modalHtml);
+                     $('#profit-association-modal').modal('show');
+                     
+                     $('#profit-association-modal').on('hidden.bs.modal', function() {
+                         $(this).remove();
+                     });
+                 }, function(data, ret) {
+                     Toastr.error(ret.msg);
+                 });
+             },
+             
+             // 更新分润配置关联
+             updateProfitAssociation: function(prizeId) {
+                 var configId = $('#profit-config-select').val();
+                 if (!configId) {
+                     Toastr.warning('请选择分润配置');
+                     return;
+                 }
+                 
+                 Fast.api.ajax({
+                     url: 'prize/updateProfitAssociation',
+                     data: {
+                         prize_id: prizeId,
+                         profit_config_id: configId
+                     },
+                     type: 'POST'
+                 }, function(data, ret) {
+                     Toastr.success(ret.msg);
+                     $('#profit-association-modal').modal('hide');
+                     $('#table').bootstrapTable('refresh');
+                 }, function(data, ret) {
+                     Toastr.error(ret.msg);
+                 });
+             },
+             
+             // 显示批量分润管理模态框
+             showBatchProfitManageModal: function(prizeIds) {
+                 Fast.api.ajax({
+                     url: 'prize/getBatchProfitManageData',
+                     data: {prize_ids: prizeIds},
+                     type: 'POST'
+                 }, function(data, ret) {
+                     var modalHtml = '<div class="modal fade" id="batch-profit-manage-modal" tabindex="-1">' +
+                         '<div class="modal-dialog modal-lg">' +
+                         '<div class="modal-content">' +
+                         '<div class="modal-header">' +
+                         '<button type="button" class="close" data-dismiss="modal">&times;</button>' +
+                         '<h4 class="modal-title">批量分润管理 (' + prizeIds.length + '个奖品)</h4>' +
+                         '</div>' +
+                         '<div class="modal-body">' +
+                         '<div class="form-group">' +
+                         '<label>选择分润配置:</label>' +
+                         '<select class="form-control" id="batch-profit-config-select">' +
+                         '<option value="">请选择分润配置</option>';
+                     
+                     if (data.available_configs && data.available_configs.length > 0) {
+                         data.available_configs.forEach(function(config) {
+                             modalHtml += '<option value="' + config.id + '">' + config.name + ' (' + config.ratio + '%)</option>';
+                         });
+                     }
+                     
+                     modalHtml += '</select>' +
+                         '</div>' +
+                         '<div class="form-group">' +
+                         '<label>操作类型:</label>' +
+                         '<div class="radio">' +
+                         '<label><input type="radio" name="batch_action" value="associate" checked> 关联分润配置</label>' +
+                         '</div>' +
+                         '<div class="radio">' +
+                         '<label><input type="radio" name="batch_action" value="remove"> 移除分润配置</label>' +
+                         '</div>' +
+                         '</div>' +
+                         '<div class="alert alert-info">' +
+                         '<i class="fa fa-info-circle"></i> 将对选中的 ' + prizeIds.length + ' 个奖品执行批量分润管理操作' +
+                         '</div>' +
+                         '</div>' +
+                         '<div class="modal-footer">' +
+                         '<button type="button" class="btn btn-default" data-dismiss="modal">取消</button>' +
+                         '<button type="button" class="btn btn-primary" onclick="Controller.api.executeBatchProfitManage([' + prizeIds.join(',') + '])">执行操作</button>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>' +
+                         '</div>';
+                     
+                     $('body').append(modalHtml);
+                     $('#batch-profit-manage-modal').modal('show');
+                     
+                     $('#batch-profit-manage-modal').on('hidden.bs.modal', function() {
+                         $(this).remove();
+                     });
+                 }, function(data, ret) {
+                     Toastr.error(ret.msg);
+                 });
+             },
+             
+             // 执行批量分润管理
+             executeBatchProfitManage: function(prizeIds) {
+                 var action = $('input[name="batch_action"]:checked').val();
+                 var configId = $('#batch-profit-config-select').val();
+                 
+                 if (action === 'associate' && !configId) {
+                     Toastr.warning('请选择分润配置');
+                     return;
+                 }
+                 
+                 Fast.api.ajax({
+                     url: 'prize/batchProfitManage',
+                     data: {
+                         prize_ids: prizeIds,
+                         action: action,
+                         profit_config_id: configId
+                     },
+                     type: 'POST'
+                 }, function(data, ret) {
+                     Toastr.success(ret.msg);
+                     $('#batch-profit-manage-modal').modal('hide');
+                     $('#table').bootstrapTable('refresh');
+                 }, function(data, ret) {
+                     Toastr.error(ret.msg);
+                 });
+             }
+        },
+        
+        // 初始化分润配置筛选器
+        initProfitConfigFilter: function(table) {
+            console.log('=== 开始初始化分润配置筛选器 ===');
+            
+            // 检查下拉框是否已经初始化过，避免重复初始化
+            var select = $('#profit-config-filter');
+            console.log('找到下拉框元素:', select.length);
+            
+            if (select.data('initialized') || select.data('initializing')) {
+                console.log('下拉框已初始化或正在初始化，跳过');
+                return;
             }
+            
+            // 标记正在初始化，防止重复调用
+            select.data('initializing', true);
+            console.log('开始获取分润配置数据...');
+            
+            // 获取分润配置列表
+            Fast.api.ajax({
+                url: 'prize/getProfitConfigs',
+                type: 'GET'
+            }, function(data, ret) {
+                console.log('获取分润配置成功:', ret);
+                console.log('数据:', data);
+                
+                select.empty().append('<option value="">全部分润配置</option>');
+                
+                if (data && data.length > 0) {
+                    console.log('开始添加选项，数据长度:', data.length);
+                    data.forEach(function(config, index) {
+                        var productCount = parseInt(config.product_count) || 0;
+                        var displayText = config.config_name + ' (¥' + parseFloat(config.lottery_amount).toFixed(2) + ') [' + productCount + '个产品]';
+                        select.append('<option value="' + config.id + '">' + displayText + '</option>');
+                        
+                        if (index < 3) { // 只打印前3个避免日志过多
+                            console.log('添加选项 ' + index + ':', displayText);
+                        }
+                    });
+                    console.log('所有选项添加完成');
+                } else {
+                    console.log('没有数据或数据为空');
+                }
+                
+                // 标记为已初始化，清除初始化中标记
+                select.data('initialized', true);
+                select.removeData('initializing');
+                console.log('下拉框初始化完成');
+                
+                // 绑定筛选事件（先解绑避免重复绑定）
+                select.off('change.profitFilter').on('change.profitFilter', function() {
+                    var configId = $(this).val();
+                    console.log('Selected profit config:', configId);
+                    
+                    // 刷新表格，添加分润配置筛选参数
+                    table.bootstrapTable('refresh', {
+                        query: {
+                            profit_config_id: configId
+                        }
+                    });
+                });
+            }, function(data, ret) {
+                console.error('获取分润配置失败:', ret);
+                console.error('错误数据:', data);
+                Toastr.error('获取分润配置失败: ' + ret.msg);
+                // 失败时也要清除初始化中标记
+                select.removeData('initializing');
+            });
         }
     };
     
     // 全局函数，供HTML调用
     window.refreshMerchantPool = function() {
-        Controller.initMerchantPoolModule();
+        if (typeof Controller.initMerchantTable === 'function') {
+            Controller.initMerchantTable();
+        }
     };
     
     window.refreshSupplierPool = function() {
-        Controller.initSupplierPoolModule();
+        if (typeof Controller.initSupplierTable === 'function') {
+            Controller.initSupplierTable();
+        }
     };
     
     return Controller;

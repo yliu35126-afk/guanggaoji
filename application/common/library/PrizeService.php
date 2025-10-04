@@ -2,13 +2,13 @@
 
 namespace app\common\library;
 
-use app\admin\model\Prize;
-use app\admin\model\Admin;
-use app\admin\model\AuthGroup;
-use app\admin\model\AuthGroupAccess;
-use app\admin\model\Order;
 use think\Db;
 use think\Exception;
+use app\admin\model\AuthGroup;
+use app\admin\model\AuthGroupAccess;
+use app\admin\model\Prize;
+use app\admin\model\Admin;
+use app\admin\model\Order;
 
 /**
  * 奖品服务类
@@ -45,13 +45,9 @@ class PrizeService
                          ", 是否供应商: " . ($isSupplier ? '是' : '否') . 
                          ", 是否商家: " . ($isMerchant ? '是' : '否'), 'debug');
         
-        // 权限过滤
-        error_log("Applying user permission filter...");
-        $this->applyUserPermissionFilter($model, $userId);
-        
         // 构建查询条件
         error_log("Building where conditions...");
-        $where = $this->buildWhereConditions($params);
+        $where = $this->buildWhereConditions($params, true);
         
         // 调试：记录查询条件
         error_log("Built where conditions: " . json_encode($where, JSON_UNESCAPED_UNICODE));
@@ -64,21 +60,72 @@ class PrizeService
         
         error_log("Pagination - Page: {$page}, Limit: {$limit}, Offset: {$offset}");
         
-        // 排序
+        // 排序 - 添加表别名前缀
         $sort = isset($params['sort']) ? $params['sort'] : 'id';
         $order = isset($params['order']) ? $params['order'] : 'desc';
         
+        // 为排序字段添加表别名前缀（如果不是已经包含别名的字段）
+        if (strpos($sort, '.') === false) {
+            $sort = 'p.' . $sort;
+        }
+        
         error_log("Sorting - Sort: {$sort}, Order: {$order}");
         
-        // 查询数据
+        // 先计算总数 - 使用单独的模型实例避免JOIN影响
+        error_log("Calculating total count...");
+        $countModel = new Prize();
+        
+        // 为计算总数创建不带表别名的where条件
+        $countWhere = $this->buildWhereConditions($params, false);
+        error_log("Count where conditions: " . json_encode($countWhere, JSON_UNESCAPED_UNICODE));
+        
+        // 应用权限过滤（不使用表别名）
+        $this->applyUserPermissionFilter($countModel, $userId, false, $params);
+        
+        // 逐个应用where条件
+        foreach ($countWhere as $condition) {
+            $countModel->where($condition[0], $condition[1], $condition[2]);
+        }
+        
+        $total = $countModel->count();
+        error_log("Total count: {$total}");
+        
+        // 查询数据 - 先设置别名，再应用权限过滤
         error_log("Executing database query...");
-        $list = $model->field('*, IFNULL(price_pool, "未分类") as price_pool')
-            ->where($where)
+        $model->alias('p');
+        
+        // 权限过滤 - 在设置别名后应用，使用表别名
+        error_log("Applying user permission filter with table alias...");
+        $this->applyUserPermissionFilter($model, $userId, true, $params);
+        
+        // 逐个应用where条件到主查询
+        foreach ($where as $condition) {
+            $model->where($condition[0], $condition[1], $condition[2]);
+        }
+        
+        $list = $model
+            ->field('p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("¥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("¥", FORMAT(p.activity_price, 2)) as activity_price_text')
+            ->join('fa_admin su', 'p.supplier_user_id = su.id', 'LEFT')
+            ->join('fa_admin mu', 'p.merchant_user_id = mu.id', 'LEFT')
+            ->join('fa_profit_config pc', 'p.price_pool = pc.id', 'LEFT')
             ->order($sort, $order)
             ->limit($offset, $limit)
             ->select();
             
-        $total = $model->where($where)->count();
+        // 处理价格池显示名称
+        foreach ($list as &$item) {
+            if (empty($item['price_pool_name'])) {
+                $item['price_pool_name'] = '未分类';
+                $item['price_pool_display'] = '未分类';
+            } else {
+                $item['price_pool_display'] = $item['price_pool_name'] . ' (¥' . number_format($item['price_pool_amount'], 2) . ')';
+            }
+        }
         
         // 调试：记录查询结果和SQL
         error_log("Query results - Total: {$total}, Rows count: " . count($list));
@@ -103,7 +150,7 @@ class PrizeService
             'msg' => '获取成功',
             'data' => [
                 'total' => $total,
-                'rows' => $list
+                'rows' => $list  // 直接返回数组
             ]
         ];
         
@@ -266,10 +313,10 @@ class PrizeService
         $model = new Prize();
         
         // 权限过滤
-        $this->applyUserPermissionFilter($model, $userId);
+        $this->applyUserPermissionFilter($model, $userId, false, $params);
         
         // 构建查询条件
-        $where = $this->buildWhereConditions($params);
+        $where = $this->buildWhereConditions($params, false);
         
         // 关键字搜索
         if (isset($params['q']) && !empty($params['q'])) {
@@ -465,20 +512,7 @@ class PrizeService
      */
     public function canEditPrize($prize, $userId)
     {
-        // 管理员可以编辑所有奖品
-        if ($this->isAdmin($userId)) {
-            return true;
-        }
-        
-        $can = false;
-        if ($this->isSupplier($userId)) {
-            $can = $can || ($prize->supplier_user_id == $userId);
-        }
-        if ($this->isMerchant($userId)) {
-            $can = $can || ($prize->merchant_user_id == $userId);
-        }
-        
-        return $can;
+        return \app\common\library\PermissionService::canEditPrize($prize, $userId);
     }
 
     /**
@@ -488,7 +522,7 @@ class PrizeService
      */
     public function isSupplier($userId)
     {
-        return \app\common\library\PermissionService::isSupplier($userId);
+        return PermissionService::isSupplier($userId);
     }
 
     /**
@@ -498,15 +532,17 @@ class PrizeService
      */
     public function isMerchant($userId)
     {
-        return \app\common\library\PermissionService::isMerchant($userId);
+        return PermissionService::isMerchant($userId);
     }
 
     /**
      * 应用用户权限过滤
      * @param Prize $model 奖品模型
      * @param int $userId 用户ID
+     * @param bool $useTableAlias 是否使用表别名
+     * @param array $params 查询参数
      */
-    private function applyUserPermissionFilter($model, $userId)
+    private function applyUserPermissionFilter($model, $userId, $useTableAlias = false, $params = [])
     {
         // 如果是系统管理员，不应用任何权限过滤
         if ($this->isAdmin($userId)) {
@@ -516,42 +552,71 @@ class PrizeService
         $isSupplier = $this->isSupplier($userId);
         $isMerchant = $this->isMerchant($userId);
         
-        if ($isMerchant && $isSupplier) {
-            // 多角色账户：看到所有启用的供应商公开产品 + 自己的商家产品
-            $model->where(function($query) use ($userId) {
-                $query->where('merchant_user_id', $userId)
-                      ->whereOr(function($subQuery) {
-                          // 供应商公开产品：supplier_user_id > 0 且状态为启用
-                          $subQuery->where('supplier_user_id', '>', 0)
-                                  ->where('status', 1);
-                      });
-            });
-        } elseif ($isMerchant) {
-            // 商家：看到所有启用的供应商公开产品 + 自己的商家产品
-            $model->where(function($query) use ($userId) {
-                $query->where('merchant_user_id', $userId)
-                      ->whereOr(function($subQuery) {
-                          // 供应商公开产品：supplier_user_id > 0 且状态为启用
-                          $subQuery->where('supplier_user_id', '>', 0)
-                                  ->where('status', 1);
-                      });
-            });
-        } elseif ($isSupplier) {
-            // 供应商：仅看到自己的供应商产品
-            $model->where('supplier_user_id', $userId);
+        // 根据是否使用表别名来决定字段名
+        $merchantField = $useTableAlias ? 'p.merchant_user_id' : 'merchant_user_id';
+        $supplierField = $useTableAlias ? 'p.supplier_user_id' : 'supplier_user_id';
+        $statusField = $useTableAlias ? 'p.status' : 'status';
+        
+        // 检查是否是特定的筛选请求
+        $merchantOnly = isset($params['merchant_only']) && $params['merchant_only'] == '1';
+        $supplierOnly = isset($params['supplier_only']) && $params['supplier_only'] == '1';
+        
+        if ($merchantOnly) {
+            // "我的奖品"：只显示当前用户作为商家的产品
+            if ($isMerchant) {
+                $model->where($merchantField, $userId);
+            } else {
+                // 非商家用户无法查看商家奖品
+                $model->where('1', '=', '0'); // 返回空结果
+            }
+        } elseif ($supplierOnly) {
+            // "供应商奖品"：只显示当前用户作为供应商的产品
+            if ($isSupplier) {
+                $model->where($supplierField, $userId);
+            } else {
+                // 非供应商用户无法查看供应商奖品
+                $model->where('1', '=', '0'); // 返回空结果
+            }
         } else {
-            // 其他角色：仅可见启用的供应商公开产品
-            $model->where('supplier_user_id', '>', 0)
-                  ->where('status', 1);
+            // 默认权限逻辑：根据用户角色显示相应的奖品
+            if ($isMerchant && $isSupplier) {
+                // 多角色账户：看到所有启用的供应商公开产品 + 自己的商家产品
+                $model->where(function($query) use ($userId, $merchantField, $supplierField, $statusField) {
+                    $query->where($merchantField, $userId)
+                          ->whereOr(function($subQuery) use ($supplierField, $statusField) {
+                              // 供应商公开产品：supplier_user_id > 0 且状态为启用
+                              $subQuery->where($supplierField, '>', 0)
+                                      ->where($statusField, 1);
+                          });
+                });
+            } elseif ($isMerchant) {
+                // 商家：看到所有启用的供应商公开产品 + 自己的商家产品
+                $model->where(function($query) use ($userId, $merchantField, $supplierField, $statusField) {
+                    $query->where($merchantField, $userId)
+                          ->whereOr(function($subQuery) use ($supplierField, $statusField) {
+                              // 供应商公开产品：supplier_user_id > 0 且状态为启用
+                              $subQuery->where($supplierField, '>', 0)
+                                      ->where($statusField, 1);
+                          });
+                });
+            } elseif ($isSupplier) {
+                // 供应商：仅看到自己的供应商产品
+                $model->where($supplierField, $userId);
+            } else {
+                // 其他角色：仅可见启用的供应商公开产品
+                $model->where($supplierField, '>', 0)
+                      ->where($statusField, 1);
+            }
         }
     }
     
     /**
      * 构建查询条件
      * @param array $params 查询参数
+     * @param bool $useTableAlias 是否使用表别名
      * @return array
      */
-    private function buildWhereConditions($params)
+    private function buildWhereConditions($params, $useTableAlias = true)
     {
         $where = [];
         
@@ -559,20 +624,40 @@ class PrizeService
         $searchFields = ['id', 'supplier', 'prize_name', 'status', 'supplier_user_id', 'merchant_user_id'];
         foreach ($searchFields as $field) {
             if (isset($params[$field]) && $params[$field] !== '') {
+                $fieldWithAlias = $useTableAlias ? 'p.' . $field : $field;
                 if ($field == 'prize_name' || $field == 'supplier') {
-                    $where[] = [$field, 'like', '%' . $params[$field] . '%'];
+                    $where[] = [$fieldWithAlias, 'like', '%' . $params[$field] . '%'];
                 } else {
-                    $where[] = [$field, '=', $params[$field]];
+                    $where[] = [$fieldWithAlias, '=', $params[$field]];
                 }
             }
         }
         
         // 价格范围搜索
+        $priceField = $useTableAlias ? 'p.activity_price' : 'activity_price';
         if (isset($params['min_price']) && $params['min_price'] !== '') {
-            $where[] = ['activity_price', '>=', $params['min_price']];
+            $where[] = [$priceField, '>=', $params['min_price']];
         }
         if (isset($params['max_price']) && $params['max_price'] !== '') {
-            $where[] = ['activity_price', '<=', $params['max_price']];
+            $where[] = [$priceField, '<=', $params['max_price']];
+        }
+        
+        // 商家奖池过滤：只显示有merchant_user_id的奖品
+        if (isset($params['merchant_only']) && $params['merchant_only'] == '1') {
+            $merchantField = $useTableAlias ? 'p.merchant_user_id' : 'merchant_user_id';
+            $where[] = [$merchantField, '>', 0];
+        }
+        
+        // 供应商奖池过滤：只显示有supplier_user_id的奖品
+        if (isset($params['supplier_only']) && $params['supplier_only'] == '1') {
+            $supplierField = $useTableAlias ? 'p.supplier_user_id' : 'supplier_user_id';
+            $where[] = [$supplierField, '>', 0];
+        }
+        
+        // 分润配置筛选：根据profit_config_id筛选产品
+        if (isset($params['profit_config_id']) && $params['profit_config_id'] !== '' && is_numeric($params['profit_config_id'])) {
+            $profitConfigField = $useTableAlias ? 'p.profit_config_id' : 'profit_config_id';
+            $where[] = [$profitConfigField, '=', intval($params['profit_config_id'])];
         }
         
         return $where;
@@ -693,7 +778,7 @@ class PrizeService
      */
     private function isAdmin($userId)
     {
-        return \app\common\library\PermissionService::isAdmin($userId);
+        return PermissionService::isAdmin($userId);
     }
     
     /**
@@ -711,13 +796,116 @@ class PrizeService
         // 备用方案：通过 Auth 获取当前用户信息，然后取 id
         if (class_exists('\\app\\admin\\library\\Auth')) {
             $auth = \app\admin\library\Auth::instance();
-            $info = $auth->getUserInfo();
-            if (is_array($info) && isset($info['id'])) {
-                return (int)$info['id'];
+            if (method_exists($auth, 'getUserInfo')) {
+                $info = $auth->getUserInfo();
+                if (is_array($info) && isset($info['id'])) {
+                    return (int)$info['id'];
+                }
             }
         }
         
         return 0;
+    }
+
+    /**
+     * 获取价格池配置列表
+     * @return array
+     */
+    public function getPricePoolConfigs()
+    {
+        return \app\common\service\PricePoolService::getPricePoolConfigs();
+    }
+
+    /**
+     * 获取价格池名称
+     * @param int $pricePoolId 价格池ID
+     * @return string
+     */
+    public function getPricePoolName($pricePoolId)
+    {
+        return \app\common\service\PricePoolService::getPricePoolName($pricePoolId);
+    }
+
+    /**
+     * 根据活动价格分配价格池
+     * @param float $activityPrice 活动价格
+     * @return int|null
+     */
+    public function assignPricePool($activityPrice)
+    {
+        return \app\common\service\PricePoolService::assignPricePool($activityPrice);
+    }
+
+    /**
+     * 获取价格区间分类
+     * @param float $activityPrice 活动价格
+     * @return array
+     */
+    public function getPriceRangeCategory($activityPrice)
+    {
+        return \app\common\service\PricePoolService::getPriceRangeCategory($activityPrice);
+    }
+
+    /**
+     * 获取所有价格区间分类
+     * @return array
+     */
+    public function getAllPriceRangeCategories()
+    {
+        return \app\common\service\PricePoolService::getAllPriceRangeCategories();
+    }
+
+    /**
+     * 获取价格区间统计
+     * @return array
+     */
+    public function getPrizeStatsByPriceRange()
+    {
+        return \app\common\service\PricePoolService::getPrizeStatsByPriceRange();
+    }
+
+    /**
+     * 批量更新奖品的价格池分类
+     * @param array $prizeIds 奖品ID数组
+     * @return array
+     */
+    public function batchUpdatePricePool($prizeIds = [])
+    {
+        try {
+            $model = new Prize();
+            $where = [];
+            
+            if (!empty($prizeIds)) {
+                $where['id'] = ['in', $prizeIds];
+            }
+            
+            $prizes = $model->where($where)->field('id, activity_price')->select();
+            $updateCount = 0;
+            
+            Db::startTrans();
+            foreach ($prizes as $prize) {
+                $newPricePool = $this->assignPricePool($prize->activity_price);
+                if ($newPricePool !== null) {
+                    $model->where('id', $prize->id)->update(['price_pool' => $newPricePool]);
+                    $updateCount++;
+                }
+            }
+            Db::commit();
+            
+            return [
+                'code' => 1,
+                'msg' => "成功更新 {$updateCount} 个奖品的价格池分类",
+                'data' => ['updated_count' => $updateCount]
+            ];
+            
+        } catch (\Exception $e) {
+            Db::rollback();
+            return [
+                'code' => 0,
+                'msg' => '批量更新失败：' . $e->getMessage(),
+                'data' => null
+            ];
+        }
     }
 
     /**
@@ -891,4 +1079,87 @@ class PrizeService
             return ['code' => 0, 'msg' => '验证失败：' . $e->getMessage(), 'data' => null];
         }
     }
+
+    /**
+     * 商家使用供应商产品
+     * @param int $supplierPrizeId 供应商产品ID
+     * @param int $merchantUserId 商家用户ID
+     * @return array
+     */
+    public function useSupplierProduct($supplierPrizeId, $merchantUserId)
+    {
+        try {
+            // 验证商家权限
+            if (!$this->isMerchant($merchantUserId)) {
+                return ['code' => 0, 'msg' => '只有商家用户才能使用此功能'];
+            }
+
+            // 获取供应商产品信息
+            $supplierPrize = Db::name('prize')
+                ->where('id', $supplierPrizeId)
+                ->where('supplier_user_id', '>', 0)
+                ->where('status', 1)
+                ->find();
+
+            if (!$supplierPrize) {
+                return ['code' => 0, 'msg' => '供应商产品不存在或已禁用'];
+            }
+
+            // 检查商家是否已经使用过这个供应商产品
+            $existingPrize = Db::name('prize')
+                ->where('merchant_user_id', $merchantUserId)
+                ->where('supplier_prize_id', $supplierPrizeId)
+                ->find();
+
+            if ($existingPrize) {
+                return ['code' => 0, 'msg' => '您已经使用过这个供应商产品'];
+            }
+
+            Db::startTrans();
+            try {
+                // 复制供应商产品到商家产品库
+                $newPrizeData = [
+                    'prize_name' => $supplierPrize['prize_name'],
+                    'original_price' => $supplierPrize['original_price'],
+                    'activity_price' => $supplierPrize['activity_price'],
+                    'image' => $supplierPrize['image'],
+                    'description' => $supplierPrize['description'],
+                    'stock_quantity' => $supplierPrize['stock_quantity'],
+                    'stock_probability' => $supplierPrize['stock_probability'],
+                    'random_probability' => $supplierPrize['random_probability'],
+                    'merchant_user_id' => $merchantUserId,
+                    'supplier_user_id' => $supplierPrize['supplier_user_id'],
+                    'supplier_prize_id' => $supplierPrizeId, // 记录原始供应商产品ID
+                    'status' => 1,
+                    'createtime' => time(),
+                    'updatetime' => time()
+                ];
+
+                $newPrizeId = Db::name('prize')->insertGetId($newPrizeData);
+
+                if (!$newPrizeId) {
+                    throw new \Exception('创建商家产品失败');
+                }
+
+                Db::commit();
+
+                return [
+                    'code' => 1,
+                    'msg' => '成功使用供应商产品：' . $supplierPrize['prize_name'],
+                    'data' => [
+                        'new_prize_id' => $newPrizeId,
+                        'supplier_prize_name' => $supplierPrize['prize_name']
+                    ]
+                ];
+
+            } catch (\Exception $e) {
+                Db::rollback();
+                throw $e;
+            }
+
+        } catch (\Exception $e) {
+            return ['code' => 0, 'msg' => '操作失败：' . $e->getMessage()];
+        }
+    }
+
 }

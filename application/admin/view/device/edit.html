@@ -348,45 +348,59 @@
     <!-- 分润配置绑定 -->
     <div class="panel panel-default">
         <div class="panel-heading">
-            <h3 class="panel-title">分润配置绑定（价格专区）</h3>
+            <h3 class="panel-title">价格专区配置</h3>
         </div>
         <div class="panel-body">
             <div class="form-group">
-                <label class="control-label col-xs-12 col-sm-2">价格专区:</label>
-                <div class="col-xs-12 col-sm-8">
-                    <select id="c-profit_config_id" class="form-control selectpicker" name="row[profit_config_ids][]" multiple data-live-search="true" title="请选择价格专区（可多选）" style="display:none;">
+                <label class="control-label col-xs-12 col-sm-2">选择价格专区:</label>
+                <div class="col-xs-12 col-sm-10">
+                    <!-- 隐藏的原始select，用于表单提交 -->
+                    <select id="c-profit_config_id" class="form-control" name="row[profit_config_ids][]" multiple style="display:none;">
                         {volist name="profitConfigList" id="config"}
-                        <option value="{$config.id}" 
-                                {in name="$config.id" value="$profitConfigIds"}selected{/in}
-                                data-lottery-amount="{$config.lottery_amount}">
-                            {$config.config_name} - ￥{$config.lottery_amount}
-                        </option>
+                        <option value="{$config.id}" {in name="$config.id" value="$profitConfigIds"}selected{/in}>{$config.config_name} - ￥{$config.lottery_amount}</option>
                         {/volist}
                     </select>
-                    <span class="help-block">选择一个或多个价格专区应用到此设备</span>
-                    <div id="profit-config-entries" style="margin-top:8px;"></div>
-                    <div class="input-group" style="margin-top:8px; max-width: 480px;">
-                        <select id="available-profit-config-select" class="form-control" title="可添加的价格专区">
-                            {volist name="profitConfigList" id="config"}
-                            <option value="{$config.id}" data-lottery-amount="{$config.lottery_amount}">{$config.config_name} - ￥{$config.lottery_amount}</option>
-                            {/volist}
-                        </select>
-                        <span class="input-group-btn">
-                            <button type="button" class="btn btn-primary btn-sm" onclick="addProfitConfig()">添加价格专区</button>
-                        </span>
+                    
+                    <!-- 简化的操作界面 -->
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="input-group">
+                                <select id="quick-config-select" class="form-control">
+                                    <option value="">选择要添加的价格专区</option>
+                                    {volist name="profitConfigList" id="config"}
+                                    <option value="{$config.id}" data-name="{$config.config_name}" data-amount="{$config.lottery_amount}">{$config.config_name} - ￥{$config.lottery_amount}</option>
+                                    {/volist}
+                                </select>
+                                <span class="input-group-btn">
+                                    <button type="button" class="btn btn-primary" onclick="quickAddConfig()">
+                                        <i class="fa fa-plus"></i> 添加
+                                    </button>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-success" onclick="quickManagePrizes()" title="管理当前选中专区的奖品">
+                                    <i class="fa fa-gift"></i> 管理奖品
+                                </button>
+                                <button type="button" class="btn btn-warning" onclick="clearAllConfigs()" title="清空所有选择">
+                                    <i class="fa fa-trash"></i> 清空
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                </div>
-                <div class="col-xs-12 col-sm-2" style="max-width: 200px;">
-                    <div class="btn-group-vertical" style="width: 100%; white-space: normal;">
-
-                        <button type="button" class="btn btn-success btn-sm" onclick="showSelectedConfigPrizes()">
-                            <i class="fa fa-gift"></i> 管理奖品
-                        </button>
+                    
+                    <!-- 已选择的配置列表 -->
+                    <div id="selected-configs-list" style="margin-top: 15px;">
+                        <!-- 动态生成的已选配置 -->
+                    </div>
+                    
+                    <div class="help-block">
+                        <i class="fa fa-info-circle"></i> 
+                        选择价格专区后，可以为每个专区单独配置奖品。同一设备可以支持多个价格专区。
                     </div>
                 </div>
             </div>
-            
-
         </div>
     </div>
     <div class="form-group layer-footer">
@@ -411,6 +425,38 @@
                 <div class="row">
                     <!-- 左侧奖品选择区域 -->
                     <div class="col-md-8">
+                        <!-- 搜索和筛选工具栏 -->
+                        <div class="panel panel-default" style="margin-bottom: 15px;">
+                            <div class="panel-body" style="padding: 10px;">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="input-group input-group-sm">
+                                            <span class="input-group-addon"><i class="fa fa-search"></i></span>
+                                            <input type="text" id="prize-search" class="form-control" placeholder="搜索奖品名称..." onkeyup="filterPrizes()">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <select id="prize-category-filter" class="form-control input-sm" onchange="filterPrizes()">
+                                            <option value="">全部分类</option>
+                                            <option value="实物">实物奖品</option>
+                                            <option value="虚拟">虚拟奖品</option>
+                                            <option value="优惠券">优惠券</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <div class="btn-group btn-group-sm" style="width: 100%;">
+                                            <button type="button" class="btn btn-default" onclick="selectAllVisiblePrizes()" title="选择当前页面所有可见奖品">
+                                                <i class="fa fa-check-square-o"></i> 全选
+                                            </button>
+                                            <button type="button" class="btn btn-default" onclick="clearAllPrizes()" title="清空所有选择">
+                                                <i class="fa fa-square-o"></i> 清空
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
                         <!-- 奖品分类标签 -->
                         <ul class="nav nav-tabs" role="tablist" id="prize-tabs">
                             <li role="presentation" class="active">
@@ -682,6 +728,13 @@ document.head.appendChild(prizeStyles);
 
 // 刷新二维码
 function refreshQrcode() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(refreshQrcode, 100);
+        return;
+    }
+    
     var deviceId = $('#c-device_id').val();
     if (!deviceId) {
         Toastr.error('设备ID不能为空');
@@ -754,6 +807,137 @@ function getPositionToSortMapping() {
 // 奖品选择相关变量和函数
 var selectedPrizes = []; // 已选择的奖品 (向后兼容)
 var configPrizes = {}; // 每个配置对应的奖品选择: {configId: [prizes...]}
+var allPrizesData = {}; // 缓存所有奖品数据，用于搜索筛选
+
+// 奖品搜索和筛选功能
+function filterPrizes() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(filterPrizes, 100);
+        return;
+    }
+    
+    var searchText = $('#prize-search').val().toLowerCase();
+    var categoryFilter = $('#prize-category-filter').val();
+    
+    // 遍历所有奖品卡片
+    $('.prize-card').each(function() {
+        var $card = $(this);
+        var prizeName = $card.find('.prize-name').text().toLowerCase();
+        var prizeCategory = $card.data('category') || '';
+        
+        var matchSearch = !searchText || prizeName.indexOf(searchText) !== -1;
+        var matchCategory = !categoryFilter || prizeCategory === categoryFilter;
+        
+        if (matchSearch && matchCategory) {
+            $card.show();
+        } else {
+            $card.hide();
+        }
+    });
+    
+    // 更新搜索结果统计
+    updateSearchResults();
+}
+
+// 更新搜索结果统计
+function updateSearchResults() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateSearchResults, 100);
+        return;
+    }
+    
+    var totalVisible = $('.prize-card:visible').length;
+    var totalAll = $('.prize-card').length;
+    
+    var searchInfo = $('#search-results-info');
+    if (searchInfo.length === 0) {
+        // 创建搜索结果信息显示
+        $('#prize-tabs').after('<div id="search-results-info" class="alert alert-info" style="margin: 10px 0; padding: 8px;"></div>');
+        searchInfo = $('#search-results-info');
+    }
+    
+    if (totalVisible < totalAll) {
+        searchInfo.html('<i class="fa fa-filter"></i> 显示 ' + totalVisible + ' / ' + totalAll + ' 个奖品');
+        searchInfo.show();
+    } else {
+        searchInfo.hide();
+    }
+}
+
+// 选择所有可见的奖品
+function selectAllVisiblePrizes() {
+    var visibleCards = $('.prize-card:visible');
+    var selectedCount = selectedPrizes.length;
+    var maxSelection = 16;
+    
+    visibleCards.each(function() {
+        if (selectedCount >= maxSelection) {
+            Toastr.warning('最多只能选择16个奖品');
+            return false;
+        }
+        
+        var $card = $(this);
+        var prizeId = $card.data('prize-id');
+        
+        // 检查是否已经选择
+        var existingIndex = selectedPrizes.findIndex(p => p.id == prizeId);
+        if (existingIndex === -1) {
+            // 添加到选择列表
+            var prizeData = {
+                id: prizeId,
+                name: $card.find('.prize-name').text(),
+                image: $card.find('img').attr('src') || '',
+                type: $card.data('type') || 'merchant'
+            };
+            
+            selectedPrizes.push(prizeData);
+            selectedCount++;
+            
+            // 更新卡片样式
+            $card.addClass('selected');
+            $card.find('.select-overlay').show();
+        }
+    });
+    
+    updateSelectedCount();
+    updateSlotMachine();
+    
+    Toastr.success('已选择所有可见奖品');
+}
+
+// 清空所有奖品选择
+function clearAllPrizes() {
+    if (selectedPrizes.length === 0) {
+        Toastr.info('没有选择的奖品');
+        return;
+    }
+    
+    if (!confirm('确定要清空所有已选择的奖品吗？')) {
+        return;
+    }
+    
+    selectedPrizes = [];
+    
+    // 更新所有卡片样式
+    $('.prize-card').removeClass('selected');
+    $('.select-overlay').hide();
+    
+    // 清空水果机格子
+    clearAllSlots();
+    updateSelectedCount();
+    
+    Toastr.success('已清空所有奖品选择');
+}
+
+// 快速筛选按钮
+function quickFilterPrizes(type) {
+    $('#prize-category-filter').val(type);
+    filterPrizes();
+}
 
 // 显示奖品选择模态框
 function showPrizeModal(configId) {
@@ -851,67 +1035,192 @@ function showSelectedConfigPrizes() {
     showPrizeModal(configId);
 }
 
-// 新增：渲染独立的价格专区条目列表（第一层改造）
-function renderProfitConfigEntries() {
+// 简化的配置管理函数
+function renderSelectedConfigs() {
     var selectedOptions = $('#c-profit_config_id').val() || [];
-    var container = $('#profit-config-entries');
-    var html = '';
+    var container = $('#selected-configs-list');
+    
     if (!selectedOptions.length) {
-        container.html('<div class="text-muted" style="font-size:12px;">未选择价格专区</div>');
+        container.html('<div class="alert alert-info"><i class="fa fa-info-circle"></i> 暂未选择任何价格专区</div>');
         return;
     }
-    html += '<div class="list-group" style="margin-bottom:8px;">';
-    selectedOptions.forEach(function(configId){
+    
+    var html = '<div class="panel panel-default"><div class="panel-body" style="padding: 10px;">';
+    html += '<h5><i class="fa fa-list"></i> 已选择的价格专区 (' + selectedOptions.length + '个)</h5>';
+    html += '<div class="row">';
+    
+    selectedOptions.forEach(function(configId, index) {
         var option = $('#c-profit_config_id option[value="' + configId + '"]');
-        var configName = option.text();
-        html += '<div class="list-group-item" style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px;">';
-        html += '<div title="' + configName.replace(/"/g,'&quot;') + '" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:70%;">' + configName + '</div>';
-        html += '<div class="btn-group btn-group-xs" role="group">';
-        html += '<button type="button" class="btn btn-default" onclick="addProfitConfig()" title="新增价格">+</button>';
-        html += '<button type="button" class="btn btn-default" onclick="showPrizeModal(\'' + configId + '\')">管理奖品</button>';
-        html += '<button type="button" class="btn btn-default" onclick="removeProfitConfig(\'' + configId + '\')">删除</button>';
+        var configText = option.text();
+        var configName = configText.split(' - ')[0];
+        var configAmount = configText.split(' - ')[1] || '';
+        
+        html += '<div class="col-md-6 col-lg-4" style="margin-bottom: 10px;">';
+        html += '<div class="well well-sm" style="margin-bottom: 0; position: relative;">';
+        html += '<button type="button" class="close" onclick="quickRemoveConfig(\'' + configId + '\')" style="position: absolute; top: 5px; right: 8px;">&times;</button>';
+        html += '<div style="padding-right: 20px;">';
+        html += '<strong>' + configName + '</strong><br>';
+        html += '<small class="text-muted">' + configAmount + '</small><br>';
+        html += '<div class="btn-group btn-group-xs" style="margin-top: 5px;">';
+        html += '<button type="button" class="btn btn-primary" onclick="showPrizeModal(\'' + configId + '\')" title="管理奖品">';
+        html += '<i class="fa fa-gift"></i> 奖品</button>';
+        html += '</div>';
+        html += '</div>';
         html += '</div>';
         html += '</div>';
     });
-    html += '</div>';
+    
+    html += '</div></div></div>';
     container.html(html);
-    var availableSelect = $('#available-profit-config-select');
-    if (availableSelect.length) {
-        availableSelect.find('option').each(function(){
-            var val = $(this).val();
-            $(this).prop('disabled', selectedOptions.indexOf(val) !== -1);
-        });
+    
+    // 更新快速选择下拉框
+    updateQuickSelect();
+}
+
+// 快速添加配置
+function quickAddConfig() {
+    var select = $('#quick-config-select');
+    var configId = select.val();
+    
+    if (!configId) {
+        Toastr.warning('请选择要添加的价格专区');
+        return;
     }
+    
+    // 检查是否已经选择
+    var selectedOptions = $('#c-profit_config_id').val() || [];
+    if (selectedOptions.indexOf(configId) !== -1) {
+        Toastr.warning('该价格专区已经添加');
+        return;
+    }
+    
+    // 添加到隐藏的select
+    $('#c-profit_config_id option[value="' + configId + '"]').prop('selected', true);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 重新渲染
+    renderSelectedConfigs();
+    updateCurrentProfitConfig();
+    
+    // 重置选择
+    select.val('');
+    
+    Toastr.success('价格专区添加成功');
 }
 
-function addProfitConfig() {
-    var availableSelect = $('#available-profit-config-select');
-    var configId = availableSelect.val();
-    if (!configId) { Toastr.warning('请选择要添加的价格专区'); return; }
-    var select = $('#c-profit_config_id');
-    select.find('option[value="' + configId + '"]').prop('selected', true);
-    select.trigger('change');
-    renderProfitConfigEntries();
+// 快速移除配置
+function quickRemoveConfig(configId) {
+    $('#c-profit_config_id option[value="' + configId + '"]').prop('selected', false);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 清除该配置的奖品缓存
+    if (window.configPrizes) {
+        delete configPrizes[configId];
+    }
+    
+    renderSelectedConfigs();
     updateCurrentProfitConfig();
+    
+    Toastr.success('价格专区移除成功');
 }
 
-function removeProfitConfig(configId) {
-    var select = $('#c-profit_config_id');
-    select.find('option[value="' + configId + '"]').prop('selected', false);
-    select.trigger('change');
-    if (window.configPrizes) { delete configPrizes[configId]; }
-    renderProfitConfigEntries();
+// 清空所有配置
+function clearAllConfigs() {
+    if (!confirm('确定要清空所有价格专区配置吗？')) {
+        return;
+    }
+    
+    $('#c-profit_config_id option').prop('selected', false);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 清除所有奖品缓存
+    if (window.configPrizes) {
+        window.configPrizes = {};
+    }
+    
+    renderSelectedConfigs();
     updateCurrentProfitConfig();
+    
+    Toastr.success('已清空所有配置');
+}
+
+// 快速管理奖品
+function quickManagePrizes() {
     var selectedOptions = $('#c-profit_config_id').val();
-    if (!selectedOptions || selectedOptions.length === 0) { $('#selected-config-details').hide(); }
+    
+    if (!selectedOptions || selectedOptions.length === 0) {
+        Toastr.warning('请先选择价格专区');
+        return;
+    }
+    
+    // 使用第一个选中的配置
+    var configId = selectedOptions[0];
+    showPrizeModal(configId);
 }
 
-$(function(){
-    renderProfitConfigEntries();
-});
+// 更新快速选择下拉框
+function updateQuickSelect() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateQuickSelect, 100);
+        return;
+    }
+    
+    var selectedOptions = $('#c-profit_config_id').val() || [];
+    $('#quick-config-select option').each(function() {
+        var val = $(this).val();
+        if (val && selectedOptions.indexOf(val) !== -1) {
+            $(this).hide();
+        } else {
+            $(this).show();
+        }
+    });
+}
+
+// 兼容旧函数名
+function addProfitConfig() { quickAddConfig(); }
+function removeProfitConfig(configId) { quickRemoveConfig(configId); }
+function renderProfitConfigEntries() { renderSelectedConfigs(); }
+
+// 等待jQuery加载完成后初始化
+function initializeDeviceEdit() {
+    if (typeof $ === 'undefined') {
+        console.log('Waiting for jQuery to load...');
+        setTimeout(initializeDeviceEdit, 100);
+        return;
+    }
+    
+    $(function(){
+        // 初始化页面
+        renderSelectedConfigs();
+        updateQuickSelect();
+        
+        // 绑定事件
+        $('#c-profit_config_id').on('change', function(){
+            renderSelectedConfigs();
+            updateCurrentProfitConfig();
+        });
+        
+        // 绑定快速操作按钮
+        $('#quick-add-btn').on('click', quickAddConfig);
+        $('#quick-manage-btn').on('click', quickManagePrizes);
+        $('#quick-clear-btn').on('click', clearAllConfigs);
+    });
+}
+
+// 启动初始化
+initializeDeviceEdit();
 
 // 更新当前选中的分润配置ID（适配下拉选择）
 function updateCurrentProfitConfig() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateCurrentProfitConfig, 100);
+        return;
+    }
+    
     var selectedOptions = $('#c-profit_config_id').val();
     if (selectedOptions && selectedOptions.length > 0) {
         // 使用最后选中的分润配置
@@ -2000,6 +2309,13 @@ function selectPriceType(prizeId, priceType, buttonElement) {
 
 // 移除奖品
 function removePrize(index) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { removePrize(index); }, 100);
+        return;
+    }
+    
     selectedPrizes.splice(index, 1);
     updateSelectedCount();
     
@@ -2010,11 +2326,18 @@ function removePrize(index) {
 }
 
 // 页面初始化和事件绑定
-$(document).ready(function() {
-    // 处理概率类型按钮选择 - 已改为直接onclick事件
+function initializeDocumentEvents() {
+    if (typeof $ === 'undefined') {
+        console.log('Waiting for jQuery to load for document events...');
+        setTimeout(initializeDocumentEvents, 100);
+        return;
+    }
     
-    // 事件绑定
-    $(document).on('change', '#c-jiangpin_gongyingshang_id', function() {
+    $(document).ready(function() {
+        // 处理概率类型按钮选择 - 已改为直接onclick事件
+        
+        // 事件绑定
+        $(document).on('change', '#c-jiangpin_gongyingshang_id', function() {
         var supplierIds = $(this).val() || [];
         var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
         
@@ -2061,7 +2384,11 @@ $(document).ready(function() {
     // 初始化分润配置状态
     updateCurrentProfitConfig();
     
-});
+    });
+}
+
+// 启动文档事件初始化
+initializeDocumentEvents();
 
 // 更新选中奖品数量显示
 function updateSelectedCount() {
@@ -2123,6 +2450,13 @@ function loadCities(provinceCode) {
 }
 
 function loadDistricts(cityCode) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { loadDistricts(cityCode); }, 100);
+        return;
+    }
+    
     if (!cityCode) {
         $('#c-district_code').html('<option value="">请选择区县</option>');
         $('#c-city_name').val('');
@@ -2152,6 +2486,13 @@ function loadDistricts(cityCode) {
 }
 
 function updateDistrictName(districtCode) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { updateDistrictName(districtCode); }, 100);
+        return;
+    }
+    
     if (!districtCode) {
         $('#c-district_name').val('');
         return;

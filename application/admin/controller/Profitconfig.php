@@ -22,6 +22,11 @@ class Profitconfig extends Backend
     {
         parent::_initialize();
         $this->model = new \app\admin\model\Profitconfig;
+        
+        // 检查是否为管理员
+        $isAdmin = \app\common\library\PermissionService::isAdmin($this->auth->id);
+        $this->view->assign("isAdmin", $isAdmin);
+        
         // 获取所有正常状态的角色组
         $roleGroups = \app\admin\model\AuthGroup::where('status', 'normal')->select();
         $roleGroupList = [];
@@ -36,6 +41,11 @@ class Profitconfig extends Backend
      */
     public function add()
     {
+        // 权限检查：只有管理员可以添加分润配置
+        if (!\app\common\library\PermissionService::isAdmin($this->auth->id)) {
+            $this->error('只有管理员可以添加分润配置');
+        }
+        
         if ($this->request->isPost()) {
             $params = $this->request->post();
             
@@ -142,6 +152,11 @@ class Profitconfig extends Backend
      */
     public function edit($ids = null)
     {
+        // 权限检查：只有管理员可以编辑分润配置
+        if (!\app\common\library\PermissionService::isAdmin($this->auth->id)) {
+            $this->error('只有管理员可以编辑分润配置');
+        }
+        
         $row = $this->model->get($ids);
         if (!$row) {
             $this->error(__('No Results were found'));

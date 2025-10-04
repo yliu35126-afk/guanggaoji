@@ -55,7 +55,7 @@ class RealtimeMonitorService
             }
             
             // 通过HTTP请求获取WebSocket服务器状态
-            $websocketUrl = 'http://localhost:3001/status';
+            $websocketUrl = 'https://yiqilishi.com.cn:3001/status';
             $context = stream_context_create([
                 'http' => [
                     'timeout' => 5,

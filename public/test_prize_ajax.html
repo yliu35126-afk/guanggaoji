@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Prize API 测试</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .result { margin: 10px 0; padding: 10px; border: 1px solid #ccc; }
+        .success { background-color: #d4edda; border-color: #c3e6cb; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; }
+        pre { background: #f8f9fa; padding: 10px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>Prize API 测试</h1>
+    
+    <button onclick="testPrizeAPI()">测试 Prize API</button>
+    <button onclick="testWithFilters()">测试筛选功能</button>
+    <button onclick="testMerchantProducts()">测试我的产品</button>
+    <button onclick="testSupplierProducts()">测试供应商产品</button>
+    
+    <div id="results"></div>
+
+    <script>
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = 'result ' + (type === 'error' ? 'error' : 'success');
+            div.innerHTML = '<strong>' + new Date().toLocaleTimeString() + '</strong>: ' + message;
+            document.getElementById('results').appendChild(div);
+        }
+
+        function testPrizeAPI() {
+            log('开始测试 Prize API...');
+            
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', '/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter={}&op={}', true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json, text/javascript, */*; q=0.01');
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            log('API 调用成功！');
+                            log('响应代码: ' + response.code);
+                            log('响应消息: ' + response.msg);
+                            log('总数: ' + (response.data ? response.data.total : 'N/A'));
+                            log('返回行数: ' + (response.data && response.data.rows ? response.data.rows.length : 'N/A'));
+                            
+                            if (response.data && response.data.rows && response.data.rows.length > 0) {
+                                log('前3个奖品:');
+                                for (let i = 0; i < Math.min(3, response.data.rows.length); i++) {
+                                    const prize = response.data.rows[i];
+                                    log(`  ${i+1}. ID: ${prize.id}, 名称: ${prize.prize_name}, 状态: ${prize.status_text || prize.status}`);
+                                }
+                            }
+                            
+                            log('<pre>' + JSON.stringify(response, null, 2) + '</pre>');
+                        } catch (e) {
+                            log('JSON 解析错误: ' + e.message, 'error');
+                            log('原始响应: ' + xhr.responseText, 'error');
+                        }
+                    } else {
+                        log('HTTP 错误: ' + xhr.status + ' ' + xhr.statusText, 'error');
+                        log('响应内容: ' + xhr.responseText, 'error');
+                    }
+                }
+            };
+            
+            xhr.onerror = function() {
+                log('网络错误', 'error');
+            };
+            
+            xhr.send();
+        }
+
+        function testWithFilters() {
+            log('测试筛选功能...');
+            
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', '/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=5&filter={"status":"1"}&op={"status":"="}', true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json, text/javascript, */*; q=0.01');
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            log('筛选测试成功！状态=1的奖品数量: ' + (response.data ? response.data.total : 'N/A'));
+                        } catch (e) {
+                            log('筛选测试JSON解析错误: ' + e.message, 'error');
+                        }
+                    } else {
+                        log('筛选测试HTTP错误: ' + xhr.status, 'error');
+                    }
+                }
+            };
+            
+            xhr.send();
+        }
+
+        function testMerchantProducts() {
+            log('测试我的产品...');
+            
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', '/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter={}&op={}', true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json, text/javascript, */*; q=0.01');
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            log('我的产品测试成功！');
+                            
+                            if (response.data && response.data.rows) {
+                                const merchantProducts = response.data.rows.filter(row => row.merchant_user_id > 0);
+                                log('我的产品数量: ' + merchantProducts.length);
+                                
+                                if (merchantProducts.length > 0) {
+                                    log('我的产品列表:');
+                                    merchantProducts.forEach((product, index) => {
+                                        log(`  ${index+1}. ID: ${product.id}, 名称: ${product.prize_name}, 商户: ${product.merchant_user_text || product.merchant_user_id}`);
+                                    });
+                                }
+                            }
+                        } catch (e) {
+                            log('我的产品测试JSON解析错误: ' + e.message, 'error');
+                        }
+                    } else {
+                        log('我的产品测试HTTP错误: ' + xhr.status, 'error');
+                    }
+                }
+            };
+            
+            xhr.send();
+        }
+
+        function testSupplierProducts() {
+            log('测试供应商产品...');
+            
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', '/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter={}&op={}', true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json, text/javascript, */*; q=0.01');
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            log('供应商产品测试成功！');
+                            
+                            if (response.data && response.data.rows) {
+                                const supplierProducts = response.data.rows.filter(row => row.supplier_user_id > 0);
+                                log('供应商产品数量: ' + supplierProducts.length);
+                                
+                                if (supplierProducts.length > 0) {
+                                    log('供应商产品列表:');
+                                    supplierProducts.forEach((product, index) => {
+                                        log(`  ${index+1}. ID: ${product.id}, 名称: ${product.prize_name}, 供应商: ${product.supplier_user_text || product.supplier_user_id}`);
+                                    });
+                                }
+                            }
+                        } catch (e) {
+                            log('供应商产品测试JSON解析错误: ' + e.message, 'error');
+                        }
+                    } else {
+                        log('供应商产品测试HTTP错误: ' + xhr.status, 'error');
+                    }
+                }
+            };
+            
+            xhr.send();
+        }
+
+        // 页面加载完成后自动测试
+        window.onload = function() {
+            log('页面加载完成，准备测试...');
+            setTimeout(testPrizeAPI, 1000);
+        };
+    </script>
+</body>
+</html>

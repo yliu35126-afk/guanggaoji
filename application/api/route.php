@@ -97,3 +97,10 @@ Route::get('qrcode/verify', 'Qrcode/verify');             // 核销码二维码�
 
 // 支付调试相关（仅本地联调使用）
 Route::post('pay/mockNotify', 'Pay/mockNotify');          // 模拟微信支付通知，置订单为已支付并触发后续逻辑
+
+// 奖品相关API路由
+Route::get('prizeapi/list', 'Prizeapi/list');             // 获取奖品列表
+Route::get('prizeapi/list_fenrun', 'Prizeapi/list_fenrun'); // 获取分润配置奖品列表
+Route::get('prizeapi/detail', 'Prizeapi/detail');         // 获取奖品详情
+Route::get('prizeapi/random', 'Prizeapi/random');         // 随机获取奖品
+Route::get('prizeapi/stats', 'Prizeapi/stats');           // 获取奖品统计

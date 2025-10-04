@@ -110,7 +110,7 @@ class Config extends Backend
         // 默认值（按你的要求）
         // 需要填写域名的统一使用 https://yiqilishi.com.cn/
         $defaultCallback = 'https://yiqilishi.com.cn/index.php/index/wechat/oauthCallbackForAdmin';
-        $defaultNotify   = 'http://127.0.0.1:8000/index.php/api/pay/notify';
+        $defaultNotify   = 'https://yiqilishi.com.cn/api/pay/notify';
 
         // 需要的配置项定义（分组：wechat）
         $defs = [

@@ -40,6 +40,17 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
             // 为表格绑定事件
             Table.api.bindevent(table);
+            
+            // 权限控制：如果不是管理员，禁用编辑和删除操作
+            if (typeof window.isAdmin !== 'undefined' && !window.isAdmin) {
+                // 禁用编辑和删除按钮的点击事件
+                $(document).on('click', '.btn-editone, .btn-delone', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    Toastr.error('只有管理员可以编辑分润配置');
+                    return false;
+                });
+            }
         },
         add: function () {
             Controller.api.bindevent();

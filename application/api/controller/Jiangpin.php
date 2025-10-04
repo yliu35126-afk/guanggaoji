@@ -72,7 +72,7 @@ class Jiangpin extends Api
             // 获取奖品数据
             $prizeModel = new \app\admin\model\Prize();
             $list = $prizeModel->where($where)
-                ->field('id,prize_name,original_price,activity_price,image,supplier_user_id,status')
+                ->field('id,prize_name,original_price,activity_price,prize_image,supplier_user_id,status')
                 ->order('id desc')
                 ->select();
             
@@ -87,7 +87,7 @@ class Jiangpin extends Api
                     'prize_name' => $prize['prize_name'],
                     'original_price' => $prize['original_price'],
                     'price' => $prize['original_price'], // 前端统一显示原价
-                    'image' => $prize['image'] ?? $prize['prize_image'],
+                    'image' => $prize['prize_image'],
                     'supplier_user_id' => $prize['supplier_user_id'],
                     'type' => 'supplier' // 标记为供应商奖品
                 ];
@@ -95,9 +95,8 @@ class Jiangpin extends Api
                 $supplierPrizes[] = $prizeData;
             }
             
-            // 如果指定了商家ID，获取商家奖品
+            // 如果指定了商家ID，获取商家奖品（从fa_prize表中查询merchant_user_id字段）
             if ($merchantId) {
-                $merchantPrizeModel = new \app\admin\model\Merchantprize();
                 $merchantWhere = ['merchant_user_id' => $merchantId, 'status' => 1];
                 
                 // 商家奖品也应用价格筛选
@@ -109,8 +108,8 @@ class Jiangpin extends Api
                     $merchantWhere['activity_price'] = ['<=', $maxPrice];
                 }
                 
-                $merchantList = $merchantPrizeModel->where($merchantWhere)
-                    ->field('id,prize_name,original_price,activity_price,image,merchant_user_id,status')
+                $merchantList = \think\Db::name('prize')->where($merchantWhere)
+                    ->field('id,prize_name,original_price,activity_price,prize_image,merchant_user_id,status')
                     ->order('id desc')
                     ->select();
                 
@@ -121,7 +120,7 @@ class Jiangpin extends Api
                         'prize_name' => $prize['prize_name'],
                         'original_price' => $prize['original_price'],
                         'price' => $prize['original_price'], // 前端统一显示原价
-                        'image' => $prize['image'],
+                        'image' => $prize['prize_image'],
                         'merchant_user_id' => $prize['merchant_user_id'],
                         'type' => 'merchant' // 标记为商家奖品
                     ];

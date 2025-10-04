@@ -9,9 +9,13 @@ use app\common\library\token\Driver;
  */
 class Redis extends Driver
 {
+    /**
+     * @var \Redis Redis连接实例
+     */
+    protected $handler;
 
     protected $options = [
-        'host'        => '127.0.0.1',
+        'host'        => 'yiqilishi.com.cn',
         'port'        => 6379,
         'password'    => '',
         'select'      => 0,

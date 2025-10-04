@@ -85,6 +85,27 @@ class Prize extends Backend
         error_log("Is AJAX-like: " . ($isAjaxLike ? 'true' : 'false'));
         
         try {
+            // 处理角色筛选参数
+            if (isset($params['merchant_only']) && $params['merchant_only'] == '1') {
+                // 我的产品：只显示当前用户作为商家的产品
+                $params['filter'] = json_decode($params['filter'] ?? '{}', true);
+                $params['filter']['merchant_user_id'] = $this->auth->id;
+                $params['filter'] = json_encode($params['filter']);
+                
+                $params['op'] = json_decode($params['op'] ?? '{}', true);
+                $params['op']['merchant_user_id'] = '=';
+                $params['op'] = json_encode($params['op']);
+            } elseif (isset($params['supplier_only']) && $params['supplier_only'] == '1') {
+                // 供应商产品：只显示当前用户作为供应商的产品
+                $params['filter'] = json_decode($params['filter'] ?? '{}', true);
+                $params['filter']['supplier_user_id'] = $this->auth->id;
+                $params['filter'] = json_encode($params['filter']);
+                
+                $params['op'] = json_decode($params['op'] ?? '{}', true);
+                $params['op']['supplier_user_id'] = '=';
+                $params['op'] = json_encode($params['op']);
+            }
+            
             // 使用服务层获取奖品列表
             $result = $this->prizeService->getPrizeList($params, $this->auth->id);
             
@@ -120,6 +141,14 @@ class Prize extends Backend
         if ($this->request->isPost()) {
             $params = $this->request->post("row/a");
             if ($params) {
+                // 自动分配价格池
+                if (isset($params['activity_price']) && $params['activity_price'] > 0) {
+                    $pricePoolId = $this->prizeService->assignPricePool($params['activity_price']);
+                    if ($pricePoolId) {
+                        $params['price_pool'] = $pricePoolId;
+                    }
+                }
+                
                 try {
                     $result = $this->prizeService->addPrize($params, $this->auth->id);
                     return json($result);
@@ -159,6 +188,14 @@ class Prize extends Backend
         if ($this->request->isPost()) {
             $params = $this->request->post("row/a");
             if ($params) {
+                // 自动分配价格池
+                if (isset($params['activity_price']) && $params['activity_price'] > 0) {
+                    $pricePoolId = $this->prizeService->assignPricePool($params['activity_price']);
+                    if ($pricePoolId) {
+                        $params['price_pool'] = $pricePoolId;
+                    }
+                }
+                
                 try {
                     $result = $this->prizeService->updatePrize($ids, $params, $this->auth->id);
                     return json($result);
@@ -279,6 +316,398 @@ class Prize extends Backend
     }
 
     /**
+     * 获取价格池配置列表
+     * @return \think\Response
+     */
+    public function getPricePoolConfigs()
+    {
+        try {
+            $configs = $this->prizeService->getPricePoolConfigs();
+            return json([
+                'code' => 1,
+                'msg' => '获取成功',
+                'data' => $configs
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 批量更新奖品价格池分类
+     * @return \think\Response
+     */
+    public function batchUpdatePricePool()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方法错误', 'data' => null]);
+        }
+
+        $prizeIds = $this->request->param('prize_ids', []);
+        
+        try {
+            $result = $this->prizeService->batchUpdatePricePool($prizeIds);
+            return json($result);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 根据活动价格预览价格池分配
+     * @return \think\Response
+     */
+    public function previewPricePool()
+    {
+        $activityPrice = $this->request->param('activity_price', 0);
+        
+        try {
+            $pricePoolId = $this->prizeService->assignPricePool($activityPrice);
+            $pricePoolName = $this->prizeService->getPricePoolName($pricePoolId);
+            $priceRangeCategory = $this->prizeService->getPriceRangeCategory($activityPrice);
+            
+            return json([
+                'code' => 1,
+                'msg' => '预览成功',
+                'data' => [
+                    'price_pool_id' => $pricePoolId,
+                    'price_pool_name' => $pricePoolName,
+                    'activity_price' => $activityPrice,
+                    'price_range_category' => $priceRangeCategory
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 获取价格区间分类列表
+     * @return \think\Response
+     */
+    public function getPriceRangeCategories()
+    {
+        try {
+            $categories = $this->prizeService->getAllPriceRangeCategories();
+            return json([
+                'code' => 1,
+                'msg' => '获取成功',
+                'data' => $categories
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 获取价格区间统计
+     * @return \think\Response
+     */
+    public function getPriceRangeStats()
+    {
+        try {
+            $stats = $this->prizeService->getPrizeStatsByPriceRange();
+            $categories = $this->prizeService->getAllPriceRangeCategories();
+            
+            // 合并统计数据和分类信息
+            $result = [];
+            foreach ($categories as $key => $category) {
+                $result[$key] = array_merge($category, $stats[$key]);
+            }
+            
+            return json([
+                'code' => 1,
+                'msg' => '获取成功',
+                'data' => $result
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 获取奖品的分润配置关联信息
+     */
+    public function getProfitConfigAssociation()
+    {
+        $prizeId = $this->request->param('prize_id', 0, 'intval');
+        
+        if (!$prizeId) {
+            return json(['code' => 0, 'msg' => '奖品ID不能为空']);
+        }
+        
+        try {
+            // 获取奖品信息
+            $prize = \think\Db::name('prize')->where('id', $prizeId)->find();
+            if (!$prize) {
+                return json(['code' => 0, 'msg' => '奖品不存在']);
+            }
+            
+            // 查找包含此奖品的分润配置
+            $profitConfigs = \think\Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id, config_name, lottery_amount, config_data')
+                ->select();
+            
+            $associatedConfigs = [];
+            
+            foreach ($profitConfigs as $config) {
+                if (empty($config['config_data'])) continue;
+                
+                $configData = json_decode($config['config_data'], true);
+                if (!is_array($configData) || !isset($configData['prizes'])) continue;
+                
+                $found = false;
+                $prizeType = '';
+                
+                // 检查供应商奖品
+                if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                    foreach ($configData['prizes']['supplier']['data'] as $configPrize) {
+                        if (isset($configPrize['id']) && intval($configPrize['id']) === $prizeId) {
+                            $found = true;
+                            $prizeType = 'supplier';
+                            break;
+                        }
+                    }
+                }
+                
+                // 检查商家奖品
+                if (!$found && isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                    foreach ($configData['prizes']['merchant']['data'] as $configPrize) {
+                        if (isset($configPrize['id']) && intval($configPrize['id']) === $prizeId) {
+                            $found = true;
+                            $prizeType = 'merchant';
+                            break;
+                        }
+                    }
+                }
+                
+                if ($found) {
+                    $associatedConfigs[] = [
+                        'config_id' => $config['id'],
+                        'config_name' => $config['config_name'],
+                        'lottery_amount' => $config['lottery_amount'],
+                        'prize_type' => $prizeType,
+                        'prize_type_text' => $prizeType === 'supplier' ? '供应商奖品' : '商家奖品'
+                    ];
+                }
+            }
+            
+            return json([
+                'code' => 1, 
+                'msg' => '获取成功', 
+                'data' => [
+                    'prize_id' => $prizeId,
+                    'prize_name' => $prize['name'],
+                    'associated_configs' => $associatedConfigs,
+                    'total_configs' => count($associatedConfigs)
+                ]
+            ]);
+            
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 批量更新奖品的分润配置关联
+     */
+    public function batchUpdateProfitAssociation()
+    {
+        $prizeIds = $this->request->param('prize_ids', []);
+        $configId = $this->request->param('config_id', 0, 'intval');
+        $prizeType = $this->request->param('prize_type', '');
+        $action = $this->request->param('action', ''); // add 或 remove
+        
+        if (empty($prizeIds) || !is_array($prizeIds)) {
+            return json(['code' => 0, 'msg' => '请选择奖品']);
+        }
+        
+        if (!$configId) {
+            return json(['code' => 0, 'msg' => '请选择分润配置']);
+        }
+        
+        if (!in_array($prizeType, ['supplier', 'merchant'])) {
+            return json(['code' => 0, 'msg' => '奖品类型错误']);
+        }
+        
+        if (!in_array($action, ['add', 'remove'])) {
+            return json(['code' => 0, 'msg' => '操作类型错误']);
+        }
+        
+        try {
+            $profitService = new \app\admin\service\ProfitService();
+            $successCount = 0;
+            $errorMessages = [];
+            
+            foreach ($prizeIds as $prizeId) {
+                $prizeId = intval($prizeId);
+                if ($prizeId <= 0) continue;
+                
+                // 获取奖品信息
+                $prize = \think\Db::name('prize')->where('id', $prizeId)->find();
+                if (!$prize) {
+                    $errorMessages[] = "奖品ID {$prizeId} 不存在";
+                    continue;
+                }
+                
+                if ($action === 'add') {
+                    // 添加到分润配置
+                    $result = $this->addPrizeToConfig($configId, $prize, $prizeType);
+                } else {
+                    // 从分润配置移除
+                    $result = $this->removePrizeFromConfig($configId, $prizeId, $prizeType);
+                }
+                
+                if ($result['success']) {
+                    $successCount++;
+                } else {
+                    $errorMessages[] = "奖品 {$prize['name']}: " . $result['message'];
+                }
+            }
+            
+            $message = "成功处理 {$successCount} 个奖品";
+            if (!empty($errorMessages)) {
+                $message .= "，失败: " . implode('; ', $errorMessages);
+            }
+            
+            return json([
+                'code' => $successCount > 0 ? 1 : 0,
+                'msg' => $message,
+                'data' => [
+                    'success_count' => $successCount,
+                    'error_count' => count($errorMessages),
+                    'errors' => $errorMessages
+                ]
+            ]);
+            
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '批量更新失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 添加奖品到分润配置
+     */
+    private function addPrizeToConfig($configId, $prize, $prizeType)
+    {
+        try {
+            // 获取分润配置
+            $config = \think\Db::name('profit_config')->where('id', $configId)->find();
+            if (!$config) {
+                return ['success' => false, 'message' => '分润配置不存在'];
+            }
+            
+            $configData = [];
+            if (!empty($config['config_data'])) {
+                $configData = json_decode($config['config_data'], true);
+                if (!is_array($configData)) {
+                    $configData = [];
+                }
+            }
+            
+            // 初始化奖品配置结构
+            if (!isset($configData['prizes'])) {
+                $configData['prizes'] = [];
+            }
+            if (!isset($configData['prizes'][$prizeType])) {
+                $configData['prizes'][$prizeType] = ['type' => $prizeType, 'data' => []];
+            }
+            
+            // 检查奖品是否已存在
+            $existingPrizes = $configData['prizes'][$prizeType]['data'] ?? [];
+            foreach ($existingPrizes as $existingPrize) {
+                if (isset($existingPrize['id']) && intval($existingPrize['id']) === intval($prize['id'])) {
+                    return ['success' => false, 'message' => '奖品已存在于此配置中'];
+                }
+            }
+            
+            // 添加奖品
+            $prizeData = [
+                'id' => $prize['id'],
+                'name' => $prize['name'],
+                'original_price' => $prize['original_price'],
+                'activity_price' => $prize['activity_price'],
+                'probability' => 10.0, // 默认概率
+                'weight' => 1, // 默认权重
+                'round_quota' => 0, // 默认轮次配额
+                'added_time' => time()
+            ];
+            
+            $configData['prizes'][$prizeType]['data'][] = $prizeData;
+            $configData['prizes'][$prizeType]['updated_time'] = time();
+            
+            // 更新分润配置
+            \think\Db::name('profit_config')->where('id', $configId)->update([
+                'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                'updatetime' => time()
+            ]);
+            
+            return ['success' => true, 'message' => '添加成功'];
+            
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => '添加失败: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * 从分润配置移除奖品
+     */
+    private function removePrizeFromConfig($configId, $prizeId, $prizeType)
+    {
+        try {
+            // 获取分润配置
+            $config = \think\Db::name('profit_config')->where('id', $configId)->find();
+            if (!$config) {
+                return ['success' => false, 'message' => '分润配置不存在'];
+            }
+            
+            $configData = [];
+            if (!empty($config['config_data'])) {
+                $configData = json_decode($config['config_data'], true);
+                if (!is_array($configData)) {
+                    return ['success' => false, 'message' => '配置数据格式错误'];
+                }
+            }
+            
+            if (!isset($configData['prizes'][$prizeType]['data'])) {
+                return ['success' => false, 'message' => '配置中没有此类型的奖品'];
+            }
+            
+            // 移除奖品
+            $prizes = $configData['prizes'][$prizeType]['data'];
+            $newPrizes = [];
+            $found = false;
+            
+            foreach ($prizes as $prize) {
+                if (isset($prize['id']) && intval($prize['id']) === intval($prizeId)) {
+                    $found = true;
+                    continue; // 跳过要删除的奖品
+                }
+                $newPrizes[] = $prize;
+            }
+            
+            if (!$found) {
+                return ['success' => false, 'message' => '奖品不在此配置中'];
+            }
+            
+            $configData['prizes'][$prizeType]['data'] = $newPrizes;
+            $configData['prizes'][$prizeType]['updated_time'] = time();
+            
+            // 更新分润配置
+            \think\Db::name('profit_config')->where('id', $configId)->update([
+                'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                'updatetime' => time()
+            ]);
+            
+            return ['success' => true, 'message' => '移除成功'];
+            
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => '移除失败: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * 构建查询参数
      * @param string|null $searchfields
      * @param bool|null $relationSearch
@@ -291,5 +720,345 @@ class Prize extends Backend
         
         // 可以在这里添加自定义的查询逻辑
         return $result;
+    }
+
+    /**
+     * 获取奖品分润配置关联信息
+     */
+    public function getProfitAssociation()
+    {
+        $prizeId = $this->request->get('prize_id');
+        if (empty($prizeId)) {
+            return json(['code' => 0, 'msg' => '奖品ID不能为空']);
+        }
+
+        try {
+            // 获取奖品信息
+            $prize = $this->model->get($prizeId);
+            if (!$prize) {
+                return json(['code' => 0, 'msg' => '奖品不存在']);
+            }
+
+            // 获取分润配置关联信息
+            $associations = $this->getProfitConfigAssociation();
+            
+            // 获取可用的分润配置列表
+            $availableConfigs = \think\Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id,config_name as name,lottery_amount')
+                ->select();
+
+            $result = [
+                'prize_id' => $prizeId,
+                'prize_name' => $prize->name,
+                'associations' => $associations,
+                'available_configs' => $availableConfigs
+            ];
+
+            return json(['code' => 1, 'msg' => '获取成功', 'data' => $result]);
+
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 更新奖品分润配置关联
+     */
+    public function updateProfitAssociation()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方法错误']);
+        }
+
+        $prizeId = $this->request->post('prize_id');
+        $configId = $this->request->post('profit_config_id');
+
+        if (empty($prizeId)) {
+            return json(['code' => 0, 'msg' => '奖品ID不能为空']);
+        }
+
+        if (empty($configId)) {
+            return json(['code' => 0, 'msg' => '分润配置ID不能为空']);
+        }
+
+        try {
+            // 验证奖品是否存在
+            $prize = $this->model->get($prizeId);
+            if (!$prize) {
+                return json(['code' => 0, 'msg' => '奖品不存在']);
+            }
+
+            // 验证分润配置是否存在
+            $config = \think\Db::name('profit_config')->where('id', $configId)->find();
+            if (!$config) {
+                return json(['code' => 0, 'msg' => '分润配置不存在']);
+            }
+
+            // 更新关联
+            \think\Db::name('prize')->where('id', $prizeId)->update([
+                'profit_config_id' => $configId,
+                'updatetime' => time()
+            ]);
+
+            return json(['code' => 1, 'msg' => '更新成功']);
+
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '更新失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 获取批量分润管理数据
+     */
+    public function getBatchProfitManageData()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方法错误']);
+        }
+
+        $prizeIds = $this->request->post('prize_ids');
+        if (empty($prizeIds) || !is_array($prizeIds)) {
+            return json(['code' => 0, 'msg' => '请选择要管理的奖品']);
+        }
+
+        try {
+            // 获取可用的分润配置列表
+            $availableConfigs = \think\Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id,config_name as name,lottery_amount')
+                ->select();
+
+            // 获取选中奖品的当前分润配置信息
+            $currentConfigs = \think\Db::name('prize')
+                ->where('id', 'in', $prizeIds)
+                ->field('id,name,profit_config_id')
+                ->select();
+
+            $result = [
+                'prize_count' => count($prizeIds),
+                'available_configs' => $availableConfigs,
+                'current_configs' => $currentConfigs
+            ];
+
+            return json(['code' => 1, 'msg' => '获取成功', 'data' => $result]);
+
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 批量分润管理
+     */
+    public function batchProfitManage()
+    {
+        if (!$this->request->isPost()) {
+            return json(['code' => 0, 'msg' => '请求方法错误']);
+        }
+
+        $prizeIds = $this->request->post('prize_ids');
+        $action = $this->request->post('action');
+        $configId = $this->request->post('profit_config_id');
+
+        if (empty($prizeIds) || !is_array($prizeIds)) {
+            return json(['code' => 0, 'msg' => '请选择要管理的奖品']);
+        }
+
+        if (!in_array($action, ['associate', 'remove'])) {
+            return json(['code' => 0, 'msg' => '操作类型参数错误']);
+        }
+
+        if ($action === 'associate' && empty($configId)) {
+            return json(['code' => 0, 'msg' => '请选择分润配置']);
+        }
+
+        \think\Db::startTrans();
+        try {
+            $updateData = [];
+            if ($action === 'associate') {
+                // 验证分润配置是否存在
+                $config = \think\Db::name('profit_config')->where('id', $configId)->find();
+                if (!$config) {
+                    return json(['code' => 0, 'msg' => '分润配置不存在']);
+                }
+                $updateData['profit_config_id'] = $configId;
+            } else {
+                $updateData['profit_config_id'] = null;
+            }
+            
+            $updateData['updatetime'] = time();
+
+            // 批量更新
+            $result = \think\Db::name('prize')
+                ->where('id', 'in', $prizeIds)
+                ->update($updateData);
+
+            if ($result !== false) {
+                \think\Db::commit();
+                $actionText = $action === 'associate' ? '关联' : '移除';
+                return json(['code' => 1, 'msg' => "成功{$actionText}分润配置，影响 " . count($prizeIds) . " 个奖品"]);
+            } else {
+                \think\Db::rollback();
+                return json(['code' => 0, 'msg' => '批量操作失败']);
+            }
+
+        } catch (\Exception $e) {
+            \think\Db::rollback();
+            return json(['code' => 0, 'msg' => '批量操作失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 使用供应商产品
+     */
+    public function useSupplierProduct()
+    {
+        $supplierPrizeId = $this->request->post('supplier_prize_id');
+        
+        if (empty($supplierPrizeId)) {
+            return json(['code' => 0, 'msg' => '参数错误']);
+        }
+
+        try {
+            $result = $this->prizeService->useSupplierProduct($supplierPrizeId, $this->auth->id);
+            
+            if ($result['code'] === 1) {
+                return json(['code' => 1, 'msg' => $result['msg'], 'data' => $result['data']]);
+            } else {
+                return json(['code' => 0, 'msg' => $result['msg']]);
+            }
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '操作失败: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 获取分润配置列表
+     */
+    public function getProfitConfigs()
+    {
+        try {
+            $configs = \think\Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id, config_name, lottery_amount, config_data')
+                ->order('lottery_amount ASC')
+                ->select();
+            
+            // 为每个配置添加产品数量统计
+            foreach ($configs as &$config) {
+                $productCount = 0;
+                
+                if (!empty($config['config_data'])) {
+                    $configData = json_decode($config['config_data'], true);
+                    
+                    if (is_array($configData) && isset($configData['prizes'])) {
+                        // 统计商家奖品数量
+                        if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                            $productCount += count($configData['prizes']['merchant']['data']);
+                        }
+                        
+                        // 统计供应商奖品数量
+                        if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                            $productCount += count($configData['prizes']['supplier']['data']);
+                        }
+                    }
+                }
+                
+                $config['product_count'] = $productCount;
+                // 移除config_data字段，减少数据传输量
+                unset($config['config_data']);
+            }
+                
+            return json(['code' => 1, 'msg' => '获取成功', 'data' => $configs]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 批量添加产品到我的产品
+     */
+    public function batchAddToMyProducts()
+    {
+        $request = $this->request;
+        $prizeIds = $request->param('prize_ids');
+        
+        if (empty($prizeIds)) {
+            return json(['code' => 0, 'msg' => '请选择要添加的产品']);
+        }
+        
+        if (!is_array($prizeIds)) {
+            $prizeIds = explode(',', $prizeIds);
+        }
+        
+        try {
+            $currentUserId = $this->auth->id;
+            $successCount = 0;
+            $errorMessages = [];
+            
+            \think\Db::startTrans();
+            
+            foreach ($prizeIds as $prizeId) {
+                // 检查产品是否存在
+                $prize = \think\Db::name('prize')->where('id', $prizeId)->find();
+                if (!$prize) {
+                    $errorMessages[] = "产品ID {$prizeId} 不存在";
+                    continue;
+                }
+                
+                // 检查是否已经是我的产品
+                if ($prize['merchant_user_id'] == $currentUserId) {
+                    $errorMessages[] = "产品 {$prize['prize_name']} 已经是您的产品";
+                    continue;
+                }
+                
+                // 检查是否是供应商产品（供应商产品不能被添加到商家产品）
+                if (!empty($prize['supplier_user_id']) && empty($prize['merchant_user_id'])) {
+                    // 将供应商产品复制为商家产品
+                    $newPrizeData = $prize;
+                    unset($newPrizeData['id']);
+                    $newPrizeData['merchant_user_id'] = $currentUserId;
+                    $newPrizeData['supplier_user_id'] = $prize['supplier_user_id']; // 保留供应商信息
+                    $newPrizeData['prize_name'] = $prize['prize_name'] . '（我的产品）';
+                    $newPrizeData['createtime'] = time();
+                    $newPrizeData['updatetime'] = time();
+                    
+                    $result = \think\Db::name('prize')->insert($newPrizeData);
+                    if ($result) {
+                        $successCount++;
+                    } else {
+                        $errorMessages[] = "复制产品 {$prize['prize_name']} 失败";
+                    }
+                } else {
+                    // 直接将产品分配给当前用户
+                    $result = \think\Db::name('prize')
+                        ->where('id', $prizeId)
+                        ->update([
+                            'merchant_user_id' => $currentUserId,
+                            'updatetime' => time()
+                        ]);
+                    
+                    if ($result) {
+                        $successCount++;
+                    } else {
+                        $errorMessages[] = "添加产品 {$prize['prize_name']} 失败";
+                    }
+                }
+            }
+            
+            \think\Db::commit();
+            
+            $message = "成功添加 {$successCount} 个产品到我的产品";
+            if (!empty($errorMessages)) {
+                $message .= "，失败信息：" . implode('；', $errorMessages);
+            }
+            
+            return json(['code' => 1, 'msg' => $message]);
+            
+        } catch (\Exception $e) {
+            \think\Db::rollback();
+            return json(['code' => 0, 'msg' => '批量添加失败：' . $e->getMessage()]);
+        }
     }
 }
