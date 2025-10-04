@@ -19,6 +19,8 @@ module.exports = {
     // CORS配置
     cors: {
         origins: [
+            'http://127.0.0.1:8000',
+            'http://127.0.0.1',
             'https://yiqilishi.com.cn',
             'https://www.yiqilishi.com.cn',
             'http://yiqilishi.com.cn',

@@ -13,6 +13,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             });
 
             var table = $("#table");
+            var tablePending = $("#table-pending");
+            var tableAvailable = $("#table-available");
 
             // 初始化表格
             table.bootstrapTable({
@@ -56,6 +58,89 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             // 为表格绑定事件
             Table.api.bindevent(table);
 
+            // 初始化待提现表格
+            tablePending.bootstrapTable({
+                url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=pending',
+                pk: 'id',
+                sortName: 'id',
+                columns: [
+                    [
+                        {checkbox: true},
+                        {field: 'id', title: __('Id')},
+                        {field: 'order_id', title: __('订单ID'), operate: 'LIKE'},
+                        {field: 'device_id', title: __('设备ID'), operate: 'LIKE'},
+                        {field: 'user_id', title: __('用户ID'), operate: 'LIKE'},
+                        {field: 'total_amount', title: __('总金额'), operate: 'BETWEEN'},
+                        {field: 'profituser.nickname', title: __('分润用户'), operate: false},
+                        {field: 'profit_role_text', title: __('分润角色'), operate: 'LIKE'},
+                        {field: 'profit_percentage', title: __('分润比例'), operate: 'BETWEEN', formatter: function(value) { return value + '%'; }},
+                        {field: 'profit_amount', title: __('分润金额'), operate: 'BETWEEN'},
+                        {field: 'verification_status', title: __('核销状态'), searchList: {"0":__('未核销'),"1":__('已核销')}, formatter: function(value) { return value == 1 ? '已核销' : '未核销'; }},
+                        {field: 'withdraw_status', title: __('提现状态'), formatter: function(value) { return '待提现'; }},
+                        {field: 'createtime', title: __('创建时间'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: __('Operate'), table: tablePending, events: Table.api.events.operate, 
+                            buttons: [
+                                {
+                                    name: 'detail',
+                                    title: __('详情'),
+                                    classname: 'btn btn-xs btn-info btn-dialog',
+                                    icon: 'fa fa-eye',
+                                    url: 'profitrecord/detail'
+                                }
+                            ],
+                            formatter: Table.api.formatter.operate
+                        }
+                    ]
+                ]
+            });
+
+            // 初始化可提现表格
+            tableAvailable.bootstrapTable({
+                url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=available',
+                pk: 'id',
+                sortName: 'id',
+                columns: [
+                    [
+                        {checkbox: true},
+                        {field: 'id', title: __('Id')},
+                        {field: 'order_id', title: __('订单ID'), operate: 'LIKE'},
+                        {field: 'device_id', title: __('设备ID'), operate: 'LIKE'},
+                        {field: 'user_id', title: __('用户ID'), operate: 'LIKE'},
+                        {field: 'total_amount', title: __('总金额'), operate: 'BETWEEN'},
+                        {field: 'profituser.nickname', title: __('分润用户'), operate: false},
+                        {field: 'profit_role_text', title: __('分润角色'), operate: 'LIKE'},
+                        {field: 'profit_percentage', title: __('分润比例'), operate: 'BETWEEN', formatter: function(value) { return value + '%'; }},
+                        {field: 'profit_amount', title: __('分润金额'), operate: 'BETWEEN'},
+                        {field: 'verification_status', title: __('核销状态'), searchList: {"0":__('未核销'),"1":__('已核销')}, formatter: function(value) { return value == 1 ? '已核销' : '未核销'; }},
+                        {field: 'withdraw_status', title: __('提现状态'), formatter: function(value) { return '可提现'; }},
+                        {field: 'createtime', title: __('创建时间'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'operate', title: __('Operate'), table: tableAvailable, events: Table.api.events.operate, 
+                            buttons: [
+                                {
+                                    name: 'pay',
+                                    title: __('支付'),
+                                    classname: 'btn btn-xs btn-success btn-dialog',
+                                    icon: 'fa fa-money',
+                                    url: 'profitrecord/pay'
+                                },
+                                {
+                                    name: 'detail',
+                                    title: __('详情'),
+                                    classname: 'btn btn-xs btn-info btn-dialog',
+                                    icon: 'fa fa-eye',
+                                    url: 'profitrecord/detail'
+                                }
+                            ],
+                            formatter: Table.api.formatter.operate
+                        }
+                    ]
+                ]
+            });
+
+            // 为待提现和可提现表格绑定事件
+            Table.api.bindevent(tablePending);
+            Table.api.bindevent(tableAvailable);
+
             // 导出按钮事件
             $(document).on('click', '.btn-export', function () {
                 var ids = Table.api.selectedids(table);
@@ -64,6 +149,35 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     return false;
                 }
                 window.open('profitrecord/export?ids=' + ids.join(','));
+            });
+
+            // 待提现导出按钮事件
+            $(document).on('click', '.btn-export-pending', function () {
+                var ids = Table.api.selectedids(tablePending);
+                if (ids.length == 0) {
+                    Toastr.error(__('请至少选择一条记录'));
+                    return false;
+                }
+                window.open('profitrecord/export?ids=' + ids.join(',') + '&withdraw_status=pending');
+            });
+
+            // 可提现导出按钮事件
+            $(document).on('click', '.btn-export-available', function () {
+                var ids = Table.api.selectedids(tableAvailable);
+                if (ids.length == 0) {
+                    Toastr.error(__('请至少选择一条记录'));
+                    return false;
+                }
+                window.open('profitrecord/export?ids=' + ids.join(',') + '&withdraw_status=available');
+            });
+
+            // 刷新按钮事件
+            $(document).on('click', '.btn-refresh-pending', function () {
+                tablePending.bootstrapTable('refresh');
+            });
+
+            $(document).on('click', '.btn-refresh-available', function () {
+                tableAvailable.bootstrapTable('refresh');
             });
 
             // 批量审核按钮事件
@@ -176,6 +290,134 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                                     Layer.close(index);
                                     Toastr.success(ret.msg);
                                     table.bootstrapTable('refresh');
+                                } else {
+                                    Toastr.error(ret.msg);
+                                }
+                            },
+                            error: function () {
+                                Toastr.error(__('网络错误'));
+                            }
+                        });
+                    }
+                });
+            });
+
+            // 待提现批量支付按钮事件
+            $(document).on('click', '.btn-batch-pay-pending', function () {
+                var ids = Table.api.selectedids(tablePending);
+                if (ids.length == 0) {
+                    Toastr.error(__('请至少选择一条记录'));
+                    return false;
+                }
+                
+                Layer.open({
+                    type: 1,
+                    title: __('批量支付（待提现）'),
+                    content: '<div style="padding:20px;">' +
+                        '<div class="alert alert-warning">注意：这些记录对应的订单尚未核销，支付后请及时核销订单。</div>' +
+                        '<form class="form-horizontal">' +
+                        '<div class="form-group">' +
+                        '<label class="col-sm-3 control-label">支付方式:</label>' +
+                        '<div class="col-sm-9">' +
+                        '<select name="payment_method" class="form-control">' +
+                        '<option value="balance">余额支付</option>' +
+                        '<option value="alipay">支付宝</option>' +
+                        '<option value="wechat">微信支付</option>' +
+                        '<option value="bank">银行转账</option>' +
+                        '</select>' +
+                        '</div>' +
+                        '</div>' +
+                        '<div class="form-group">' +
+                        '<label class="col-sm-3 control-label">支付备注:</label>' +
+                        '<div class="col-sm-9">' +
+                        '<textarea name="remark" class="form-control" rows="3" placeholder="请输入支付备注"></textarea>' +
+                        '</div>' +
+                        '</div>' +
+                        '</form>' +
+                        '</div>',
+                    btn: ['确定', '取消'],
+                    yes: function(index) {
+                        var paymentMethod = $('select[name="payment_method"]').val();
+                        var remark = $('textarea[name="remark"]').val();
+                        
+                        $.ajax({
+                            url: 'profitrecord/pay',
+                            type: 'POST',
+                            dataType: 'json',
+                            data: {
+                                ids: ids.join(','),
+                                payment_method: paymentMethod,
+                                remark: remark
+                            },
+                            success: function (ret) {
+                                if (ret.code === 1) {
+                                    Layer.close(index);
+                                    Toastr.success(ret.msg);
+                                    tablePending.bootstrapTable('refresh');
+                                } else {
+                                    Toastr.error(ret.msg);
+                                }
+                            },
+                            error: function () {
+                                Toastr.error(__('网络错误'));
+                            }
+                        });
+                    }
+                });
+            });
+
+            // 可提现批量支付按钮事件
+            $(document).on('click', '.btn-batch-pay-available', function () {
+                var ids = Table.api.selectedids(tableAvailable);
+                if (ids.length == 0) {
+                    Toastr.error(__('请至少选择一条记录'));
+                    return false;
+                }
+                
+                Layer.open({
+                    type: 1,
+                    title: __('批量支付（可提现）'),
+                    content: '<div style="padding:20px;">' +
+                        '<div class="alert alert-success">这些记录对应的订单已核销，可以安全支付。</div>' +
+                        '<form class="form-horizontal">' +
+                        '<div class="form-group">' +
+                        '<label class="col-sm-3 control-label">支付方式:</label>' +
+                        '<div class="col-sm-9">' +
+                        '<select name="payment_method" class="form-control">' +
+                        '<option value="balance">余额支付</option>' +
+                        '<option value="alipay">支付宝</option>' +
+                        '<option value="wechat">微信支付</option>' +
+                        '<option value="bank">银行转账</option>' +
+                        '</select>' +
+                        '</div>' +
+                        '</div>' +
+                        '<div class="form-group">' +
+                        '<label class="col-sm-3 control-label">支付备注:</label>' +
+                        '<div class="col-sm-9">' +
+                        '<textarea name="remark" class="form-control" rows="3" placeholder="请输入支付备注"></textarea>' +
+                        '</div>' +
+                        '</div>' +
+                        '</form>' +
+                        '</div>',
+                    btn: ['确定', '取消'],
+                    yes: function(index) {
+                        var paymentMethod = $('select[name="payment_method"]').val();
+                        var remark = $('textarea[name="remark"]').val();
+                        
+                        $.ajax({
+                            url: 'profitrecord/pay',
+                            type: 'POST',
+                            dataType: 'json',
+                            data: {
+                                ids: ids.join(','),
+                                payment_method: paymentMethod,
+                                remark: remark
+                            },
+                            success: function (ret) {
+                                if (ret.code === 1) {
+                                    Layer.close(index);
+                                    Toastr.success(ret.msg);
+                                    tableAvailable.bootstrapTable('refresh');
                                 } else {
                                     Toastr.error(ret.msg);
                                 }

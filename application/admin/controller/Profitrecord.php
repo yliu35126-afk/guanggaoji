@@ -183,11 +183,29 @@ class Profitrecord extends Backend
 
             try {
                 list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+                
+                // 获取提现状态筛选参数
+                $withdrawStatus = $this->request->param('withdraw_status', '');
 
                 // 构建查询并应用权限过滤：非管理员仅查看自己的分润记录
                 $query = $this->model->with(['device', 'profituser']);
                 $service = new \app\common\library\ProfitRecordService();
                 $service->applyPermissionFilter($query);
+                
+                // 根据提现状态筛选
+                if ($withdrawStatus === 'pending') {
+                    // 待提现：已审核通过但订单未核销的分润记录
+                    $query->alias('pr')
+                        ->join('fa_order o', 'pr.order_id = o.id', 'LEFT')
+                        ->where('pr.status', 'approved')
+                        ->where('o.verification_status', 0);
+                } elseif ($withdrawStatus === 'available') {
+                    // 可提现：已审核通过且订单已核销的分润记录
+                    $query->alias('pr')
+                        ->join('fa_order o', 'pr.order_id = o.id', 'LEFT')
+                        ->where('pr.status', 'approved')
+                        ->where('o.verification_status', 1);
+                }
 
                 $list = $query
                     ->where($where)
@@ -197,6 +215,21 @@ class Profitrecord extends Backend
                 foreach ($list as $row) {
                     $row->getRelation('device')->visible(['device_id', 'install_location']);
                     $row->getRelation('profituser')->visible(['username', 'nickname']);
+                    
+                    // 添加提现状态字段
+                    if (isset($row->order_id)) {
+                        $order = \app\admin\model\Order::get($row->order_id);
+                        if ($order) {
+                            $row->withdraw_status = ($row->status === 'approved' && $order->verification_status == 1) ? 'available' : 'pending';
+                            $row->verification_status = $order->verification_status;
+                        } else {
+                            $row->withdraw_status = 'unknown';
+                            $row->verification_status = 0;
+                        }
+                    } else {
+                        $row->withdraw_status = 'unknown';
+                        $row->verification_status = 0;
+                    }
                 }
 
                 $result = array("total" => $list->total(), "rows" => $list->items());

@@ -3,183 +3,171 @@
 namespace app\api\controller;
 
 use app\common\controller\Api;
-use Exception;
 
 /**
- * 小程序码生成测试
+ * 小程序二维码生成控制器
  */
 class MiniQrcode extends Api
 {
+
+    //如果$noNeedLogin为空表示所有接口都需要登录才能请求
+    //如果$noNeedRight为空表示所有接口都需要验证权限才能请求
+    //如果接口已经设置无需登录,那也就无需鉴权了
+    //
+    // 无需登录的接口,*表示全部
     protected $noNeedLogin = ['test', 'generate'];
+    // 无需鉴权的接口,*表示全部
     protected $noNeedRight = ['*'];
 
     /**
-     * 测试生成小程序码
-     * 游戏端调用此接口生成带设备码的小程序码
+     * 测试接口连通性
      */
     public function test()
     {
-        $device_code = $this->request->get('device_code', 'TEST_DEVICE_001');
+        $device_code = $this->request->get('device_code', 'TEST001');
         
-        try {
-            // 1. 获取access_token
-            $access_token = $this->getAccessToken();
-            
-            // 2. 生成小程序码
-            $qrcode_data = $this->generateMiniQrcode($access_token, $device_code);
-            
-            // 3. 保存图片并返回URL
-            $qrcode_url = $this->saveQrcodeImage($qrcode_data, $device_code);
-            
-            $this->success('小程序码生成成功', [
-                'device_code' => $device_code,
-                'qrcode_url' => $qrcode_url,
-                'scan_tip' => '用户扫码后将带着设备码进入您的小程序'
-            ]);
-            
-        } catch (Exception $e) {
-            $this->error('生成失败：' . $e->getMessage());
-        }
+        $this->success('小程序码接口连通正常', [
+            'device_code' => $device_code,
+            'timestamp' => time(),
+            'message' => '接口工作正常'
+        ]);
     }
-    
+
     /**
-     * 正式生成接口
+     * 生成小程序二维码
      */
     public function generate()
     {
         $device_code = $this->request->post('device_code');
-        $page = $this->request->post('page', 'pages/index/index'); // 小程序页面路径
+        $scene = $this->request->post('scene', $device_code ?: 'DEMO');
+        $width = intval($this->request->post('width', 430));
+        $isHyaline = (bool)$this->request->post('is_hyaline', false);
+        $page = $this->request->post('page', ''); // 可选：指定小程序页面路径
         
         if (!$device_code) {
-            $this->error('设备码不能为空');
+            $this->error('缺少设备码参数');
         }
-        
-        try {
-            $access_token = $this->getAccessToken();
-            $qrcode_data = $this->generateMiniQrcode($access_token, $device_code, $page);
-            $qrcode_url = $this->saveQrcodeImage($qrcode_data, $device_code);
-            
-            $this->success('生成成功', [
-                'device_code' => $device_code,
-                'qrcode_url' => $qrcode_url,
-                'expire_time' => time() + 300 // 5分钟后重新生成
-            ]);
-            
-        } catch (Exception $e) {
-            $this->error($e->getMessage());
+
+        // 1) 获取access_token（带缓存）
+        $accessToken = $this->getAccessToken();
+        if (!$accessToken) {
+            $this->error('获取微信access_token失败');
         }
+
+        // 2) 调用微信接口生成小程序码（getwxacodeunlimit）
+        $wxUrl = (config('wechat.api')['wxacode_unlimit'] ?? 'https://api.weixin.qq.com/wxa/getwxacodeunlimit') . '?access_token=' . $accessToken;
+        $payload = [
+            'scene' => strval($scene),
+            'width' => $width,
+            'is_hyaline' => $isHyaline,
+        ];
+        if (!empty($page)) {
+            $payload['page'] = $page; // 注意：该页面需在小程序已发布版本中存在
+        }
+
+        $raw = $this->httpPostJson($wxUrl, json_encode($payload, JSON_UNESCAPED_UNICODE));
+        if ($raw === false || $raw === null) {
+            $this->error('请求微信接口失败');
+        }
+
+        // 3) 判断返回是否为错误JSON还是PNG二进制
+        $isJson = false; $json = null;
+        if (strlen($raw) > 0 && ($raw[0] === '{' || $raw[0] === '[')) {
+            $json = json_decode($raw, true);
+            $isJson = is_array($json);
+        }
+        if ($isJson && isset($json['errcode']) && $json['errcode'] != 0) {
+            $errmsg = $json['errmsg'] ?? '生成小程序码失败';
+            $this->error("微信返回错误：{$errmsg}");
+        }
+
+        // 4) 保存PNG到 public/uploads/minicode
+        $root = dirname(__DIR__, 3); // backend 根目录
+        $publicDir = $root . DIRECTORY_SEPARATOR . 'public';
+        $saveDir = $publicDir . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'minicode';
+        if (!is_dir($saveDir)) {
+            @mkdir($saveDir, 0777, true);
+        }
+        $filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $device_code) . '.png';
+        $savePath = $saveDir . DIRECTORY_SEPARATOR . $filename;
+        $ok = file_put_contents($savePath, $raw);
+        if ($ok === false) {
+            $this->error('保存二维码图片失败');
+        }
+
+        // 5) 构造返回URL与Base64
+        $qrcodeUrl = request()->domain() . '/uploads/minicode/' . $filename;
+        $base64 = 'data:image/png;base64,' . base64_encode($raw);
+
+        $this->success('二维码生成成功', [
+            'device_code' => $device_code,
+            'scene' => $scene,
+            'qrcode_url' => $qrcodeUrl,
+            'qrcode_base64' => $base64,
+            'timestamp' => time()
+        ]);
     }
 
     /**
-     * 获取微信access_token
+     * 获取微信access_token（缓存7200秒）
      */
     private function getAccessToken()
     {
-        // 从缓存获取
-        $cache_key = 'wechat_mini_access_token';
-        $access_token = cache($cache_key);
-        
-        if ($access_token) {
-            return $access_token;
+        // 优先从缓存获取
+        try {
+            $cached = \think\Cache::get('wx_access_token_cache');
+            if ($cached && isset($cached['token']) && isset($cached['expire_time']) && $cached['expire_time'] > time()) {
+                return $cached['token'];
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        $conf = config('wechat.miniprogram');
+        $appid = $conf['appid'] ?? '';
+        $secret = $conf['secret'] ?? '';
+        if (!$appid || !$secret) {
+            return null;
         }
-        
-        // 重新获取
-        $config = config('wechat.miniprogram');
-        $appid = $config['appid'];
-        $secret = $config['secret'];
-        
-        if (empty($appid) || empty($secret)) {
-            throw new Exception('请先配置小程序AppID和Secret');
+
+        $url = (config('wechat.api')['access_token'] ?? 'https://api.weixin.qq.com/cgi-bin/token') . '?grant_type=client_credential&appid=' . $appid . '&secret=' . $secret;
+        $resp = @file_get_contents($url);
+        if (!$resp) {
+            return null;
         }
-        
-        $url = "https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid={$appid}&secret={$secret}";
-        
-        $response = file_get_contents($url);
-        if (!$response) {
-            throw new Exception('获取access_token失败');
+        $data = json_decode($resp, true);
+        if (!$data || isset($data['errcode'])) {
+            return null;
         }
-        
-        $data = json_decode($response, true);
-        if (isset($data['errcode'])) {
-            throw new Exception('微信API错误：' . $data['errmsg']);
+        $token = $data['access_token'] ?? '';
+        $expiresIn = intval($data['expires_in'] ?? 7200);
+        if (!$token) {
+            return null;
         }
-        
-        $access_token = $data['access_token'];
-        $expires_in = $data['expires_in'] - 200; // 提前过期
-        
-        // 缓存token
-        cache($cache_key, $access_token, $expires_in);
-        
-        return $access_token;
+        // 写入缓存（稍微提前过期，避免边界问题）
+        $expire = time() + max(600, $expiresIn - 60);
+        try {
+            \think\Cache::set('wx_access_token_cache', [
+                'token' => $token,
+                'expire_time' => $expire
+            ], $expiresIn);
+        } catch (\Throwable $e) { /* ignore */ }
+        return $token;
     }
-    
-    /**
-     * 生成小程序码
-     */
-    private function generateMiniQrcode($access_token, $device_code, $page = 'pages/index/index')
+
+    private function httpPostJson($url, $json)
     {
-        $api_url = "https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=" . $access_token;
-        
-        // 构建场景值（传递给小程序的参数）
-        $scene = "device={$device_code}&t=" . time();
-        
-        $post_data = json_encode([
-            'scene' => $scene,           // 场景值，最大32个字符
-            'page' => $page,             // 小程序页面路径
-            'width' => 430,              // 二维码宽度
-            'auto_color' => false,       // 是否自动配置线条颜色
-            'line_color' => ['r' => 0, 'g' => 0, 'b' => 0], // 线条颜色
-            'is_hyaline' => false        // 是否需要透明底色
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/json'
         ]);
-        
-        // 发送POST请求
-        $context = stream_context_create([
-            'http' => [
-                'method' => 'POST',
-                'header' => 'Content-Type: application/json',
-                'content' => $post_data
-            ]
-        ]);
-        
-        $response = file_get_contents($api_url, false, $context);
-        
-        if (!$response) {
-            throw new Exception('请求微信API失败');
-        }
-        
-        // 检查是否返回了错误信息
-        if (substr($response, 0, 1) === '{') {
-            $error = json_decode($response, true);
-            throw new Exception('微信API错误：' . ($error['errmsg'] ?? '未知错误'));
-        }
-        
-        return $response; // 返回图片二进制数据
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $json);
+        // 适配Windows环境可能的证书问题
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+        $resp = curl_exec($ch);
+        curl_close($ch);
+        return $resp;
     }
-    
-    /**
-     * 保存二维码图片
-     */
-    private function saveQrcodeImage($image_data, $device_code)
-    {
-        // 创建保存目录
-        $save_dir = './public/uploads/minicode/' . date('Y/m/d/');
-        if (!is_dir($save_dir)) {
-            mkdir($save_dir, 0755, true);
-        }
-        
-        // 生成文件名
-        $filename = 'mini_' . $device_code . '_' . time() . '.jpg';
-        $filepath = $save_dir . $filename;
-        
-        // 保存文件
-        if (file_put_contents($filepath, $image_data) === false) {
-            throw new Exception('保存图片失败');
-        }
-        
-        // 返回访问URL - 使用当前域名而不是硬编码域名
-        $domain = request()->domain();
-        $url = $domain . '/uploads/minicode/' . date('Y/m/d/') . $filename;
-        
-        return $url;
-    }
+
 }

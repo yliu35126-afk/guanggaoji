@@ -203,14 +203,65 @@ class Wechat extends Api
         $token = str_replace('Bearer ', '', $token);
 
         try {
-            // 从缓存获取用户信息
-            $cache_data = Cache::get('user_token_' . $token);
-            
-            if (!$cache_data || $cache_data['expire_time'] < time()) {
-                return UnifiedResponse::error('token已过期，请重新登录', null, 401);
+            // 优先使用 FastAdmin Token 系统
+            $user_id = null;
+            try {
+                $tokenData = \app\common\library\Token::get($token);
+                if ($tokenData && isset($tokenData['user_id'])) {
+                    $user_id = $tokenData['user_id'];
+                } else {
+                    throw new \Exception('FastAdmin Token验证失败');
+                }
+            } catch (\Exception $e) {
+                // 兼容旧版本：尝试读取缓存，处理反序列化异常并回退到数据库
+                $cache_data = null;
+                try {
+                    $cache_data = Cache::get('user_token_' . $token);
+                } catch (\Throwable $te) {
+                    // 缓存数据损坏（如 unserialize 错误），删除后回退
+                    try { Cache::rm('user_token_' . $token); } catch (\Throwable $_) {}
+                    $cache_data = null;
+                }
+
+                if (!$cache_data) {
+                    // 尝试数据库直接验证token
+                    $userRow = Db::name('user')->where('token', $token)->find();
+                    if ($userRow) {
+                        $user_id = $userRow['id'];
+                        // 回填缓存，默认延长1年
+                        try {
+                            Cache::set('user_token_' . $token, [
+                                'user_id' => $userRow['id'],
+                                'openid' => $userRow['openid'] ?? '',
+                                'expire_time' => time() + (365 * 24 * 3600)
+                            ], 365 * 24 * 3600);
+                        } catch (\Throwable $_) {}
+                    } else {
+                        return UnifiedResponse::error('token无效或已过期', null, 401);
+                    }
+                } else {
+                    // 如果过期但用户存在，则延长
+                    if (isset($cache_data['expire_time']) && $cache_data['expire_time'] < time()) {
+                        $userRow = Db::name('user')->where('id', $cache_data['user_id'])->find();
+                        if ($userRow) {
+                            try {
+                                Cache::set('user_token_' . $token, [
+                                    'user_id' => $userRow['id'],
+                                    'openid' => $userRow['openid'] ?? '',
+                                    'expire_time' => time() + (365 * 24 * 3600)
+                                ], 365 * 24 * 3600);
+                            } catch (\Throwable $_) {}
+                            $user_id = $userRow['id'];
+                        } else {
+                            return UnifiedResponse::error('token无效或已过期', null, 401);
+                        }
+                    } else {
+                        $user_id = $cache_data['user_id'];
+                    }
+                }
             }
 
-            $user = User::find($cache_data['user_id']);
+            $user = User::find($user_id);
             
             if (!$user) {
                 return UnifiedResponse::error('用户不存在', null, 404);
@@ -252,14 +303,65 @@ class Wechat extends Api
         $token = str_replace('Bearer ', '', $token);
 
         try {
-            // 验证token
-            $cache_data = Cache::get('user_token_' . $token);
-            
-            if (!$cache_data || $cache_data['expire_time'] < time()) {
-                return UnifiedResponse::error('token已过期，请重新登录', null, 401);
+            // 优先使用 FastAdmin Token 系统
+            $user_id = null;
+            try {
+                $tokenData = \app\common\library\Token::get($token);
+                if ($tokenData && isset($tokenData['user_id'])) {
+                    $user_id = $tokenData['user_id'];
+                } else {
+                    throw new \Exception('FastAdmin Token验证失败');
+                }
+            } catch (\Exception $e) {
+                // 兼容旧版本：尝试读取缓存，处理反序列化异常并回退到数据库
+                $cache_data = null;
+                try {
+                    $cache_data = Cache::get('user_token_' . $token);
+                } catch (\Throwable $te) {
+                    // 缓存数据损坏（如 unserialize 错误），删除后回退
+                    try { Cache::rm('user_token_' . $token); } catch (\Throwable $_) {}
+                    $cache_data = null;
+                }
+
+                if (!$cache_data) {
+                    // 尝试数据库直接验证token
+                    $userRow = Db::name('user')->where('token', $token)->find();
+                    if ($userRow) {
+                        $user_id = $userRow['id'];
+                        // 回填缓存，默认延长1年
+                        try {
+                            Cache::set('user_token_' . $token, [
+                                'user_id' => $userRow['id'],
+                                'openid' => $userRow['openid'] ?? '',
+                                'expire_time' => time() + (365 * 24 * 3600)
+                            ], 365 * 24 * 3600);
+                        } catch (\Throwable $_) {}
+                    } else {
+                        return UnifiedResponse::error('token无效或已过期', null, 401);
+                    }
+                } else {
+                    // 如果过期但用户存在，则延长
+                    if (isset($cache_data['expire_time']) && $cache_data['expire_time'] < time()) {
+                        $userRow = Db::name('user')->where('id', $cache_data['user_id'])->find();
+                        if ($userRow) {
+                            try {
+                                Cache::set('user_token_' . $token, [
+                                    'user_id' => $userRow['id'],
+                                    'openid' => $userRow['openid'] ?? '',
+                                    'expire_time' => time() + (365 * 24 * 3600)
+                                ], 365 * 24 * 3600);
+                            } catch (\Throwable $_) {}
+                            $user_id = $userRow['id'];
+                        } else {
+                            return UnifiedResponse::error('token无效或已过期', null, 401);
+                        }
+                    } else {
+                        $user_id = $cache_data['user_id'];
+                    }
+                }
             }
 
-            $user = User::find($cache_data['user_id']);
+            $user = User::find($user_id);
             
             if (!$user) {
                 return UnifiedResponse::error('用户不存在', null, 404);

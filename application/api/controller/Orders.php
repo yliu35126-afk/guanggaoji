@@ -436,10 +436,29 @@ class Orders extends Api
      */
     private function processWechatRefund($order, $reason = '')
     {
-        // 微信配置
-        $appid = 'wxef836aa4e178fbe2';
-        $mch_id = '1726343561';
-        $key = 'L20250911SuccessForever123456789';
+        // 微信配置（统一从配置文件获取）
+        $cfg = $this->getWechatConfig();
+        if (!$cfg) {
+            return [ 'success' => false, 'error_msg' => '微信支付配置未加载' ];
+        }
+
+        $appid  = trim($cfg['app_id'] ?? '');
+        $mch_id = trim($cfg['mch_id'] ?? '');
+        $key    = (string)($cfg['key'] ?? '');
+        $isTest = (bool)($cfg['sandbox'] ?? false);
+        
+        if (!$appid || !$mch_id || !$key) {
+            return [ 'success' => false, 'error_msg' => '微信支付配置缺失（appid/mch_id/key）' ];
+        }
+        
+        // 测试模式：直接模拟退款成功，便于本地/联调环境不依赖证书
+        if ($isTest) {
+            return [
+                'success' => true,
+                'refund_id' => 'TEST-REFUND-' . uniqid(),
+                'refund_amount' => $order['order_amount']
+            ];
+        }
         
         // 退款参数
         $refundNo = 'TK' . date('YmdHis') . rand(1000, 9999);
@@ -485,9 +504,13 @@ class Orders extends Api
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
         
-        // 使用证书
-        curl_setopt($ch, CURLOPT_SSLCERT, '/www/wwwroot/yiqilishi.com.cn/cert/apiclient_cert.pem');
-        curl_setopt($ch, CURLOPT_SSLKEY, '/www/wwwroot/yiqilishi.com.cn/cert/apiclient_key.pem');
+        // 使用配置中的证书（生产环境必须配置）
+        if (isset($cfg['cert_path']) && isset($cfg['key_path'])) {
+            curl_setopt($ch, CURLOPT_SSLCERT, $cfg['cert_path']);
+            curl_setopt($ch, CURLOPT_SSLKEY, $cfg['key_path']);
+        } else {
+            return [ 'success' => false, 'error_msg' => '未配置退款证书路径（cert_path/key_path）' ];
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);

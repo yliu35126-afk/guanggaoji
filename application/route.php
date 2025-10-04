@@ -1,30 +1,110 @@
 <?php
 
-// +----------------------------------------------------------------------
-// | ThinkPHP [ WE CAN DO IT JUST THINK ]
-// +----------------------------------------------------------------------
-// | Copyright (c) 2006~2016 http://thinkphp.cn All rights reserved.
-// +----------------------------------------------------------------------
-// | Licensed ( http://www.apache.org/licenses/LICENSE-2.0 )
-// +----------------------------------------------------------------------
-// | Author: liu21st <liu21st@gmail.com>
-// +----------------------------------------------------------------------
+use think\Route;
 
-return [
-    //别名配置,别名只能是映射到控制器且访问时必须加上请求的方法
-    '__alias__'   => [
-    ],
-    //变量规则
-    '__pattern__' => [
-    ],
-    // 清理旧测试与选择器页面相关路由映射
-    // 已移除对 qrbind/index 的 admin 模块映射与 /api/qrbind/list 友好路由
+// 微信相关
+Route::post('wechat/login', 'wechat/login');
+Route::get('wechat/userinfo', 'wechat/userinfo');
 
-    // API兼容路由：历史入口别名（POST方法）
-    'POST api/orders/verify'  => 'api/agent/verifyOrder',
-        //域名绑定到模块 - 重新启用域名绑定
-        '__domain__'  => [
-            'admin' => 'admin',
-            'api'   => 'api',
-        ],
-];
+// 小程序码生成（旧版本，保留兼容性）
+Route::post('minicode/demo', 'minicode/demo');          // 演示版本
+
+// 微信支付
+Route::post('pay/create', 'pay/create');        // 创建支付订单
+Route::post('pay/query', 'pay/query');          // 查询支付状态
+Route::post('pay/notify', 'pay/notify');        // 微信支付回调（无需token）
+
+// 调试辅助接口
+Route::get('debug/profits', 'debug/profits');
+Route::get('debug/orders', 'debug/orders');
+Route::post('debug/createorder', 'debug/createorder');
+Route::get('debug/ordercolumns', 'debug/ordercolumns');
+
+// 小程序二维码相关路由
+Route::post('qrcode/generate', 'api/Qrcode/generate');
+Route::get('qrcode/getDeviceQr', 'api/Qrcode/getDeviceQr');
+
+// 小程序码生成（测试）
+// 显式映射到 api 模块，保证 /api/minicode/* 路径可访问
+Route::get('api/minicode/test', 'api/MiniQrcode/test');
+Route::post('api/minicode/generate', 'api/MiniQrcode/generate');
+
+// 兼容无 /api/ 前缀的访问
+Route::get('minicode/test', 'api/MiniQrcode/test');
+Route::post('minicode/generate', 'api/MiniQrcode/generate');
+
+// 微信绑定选择器直达API（免登录，避免 admin 干扰）
+Route::get('qrbind/list', 'api/QrBind/listWechatUsers');
+Route::post('qrbind/bind', 'api/QrBind/bindByAdminId');
+Route::post('qrbind/unbind', 'api/QrBind/unbindByAdminId');
+
+// 代理相关API路由 - 直接路由配置
+Route::post('setAgent', 'Agent/setAgent');
+Route::get('getAgentInfo', 'Agent/getAgentInfo');
+Route::post('verifyOrder', 'Agent/verifyOrder');
+Route::get('getVerificationRecords', 'Agent/getVerificationRecords');
+
+// 管理员相关API路由
+Route::post('admin/bindwechat', 'Agent/bindwechat');
+
+// 代理相关API路由 - 兼容性路由（支持agent前缀）
+Route::post('agent/setAgent', 'Agent/setAgent');
+Route::get('agent/getAgentInfo', 'Agent/getAgentInfo');
+Route::post('agent/verifyOrder', 'Agent/verifyOrder');
+Route::get('agent/getVerificationRecords', 'Agent/getVerificationRecords');
+
+// 历史入口兼容：将 /index.php/api/orders/verify 映射到Orders控制器的薄代理方法
+Route::post('orders/verify', 'Orders/verify');
+
+// 设备相关API路由
+Route::group('device', function () {
+    // 设备注册
+    Route::post('register', 'device/register');
+    
+    // 获取设备信息
+    Route::get('info/:device_id', 'device/info');
+    
+    // 设备列表
+    Route::get('list', 'api/device/lists');
+    
+    // 启动游戏
+    Route::post('start_game', 'api/device/start_game');
+});
+
+// 提现记录API路由
+Route::group('withdraw', function () {
+    // 获取提现记录列表
+    Route::get('records', 'Withdraw/records');
+    
+    // 获取待确认的提现记录
+    Route::get('pending', 'Withdraw/pending');
+    
+    // 更新提现记录状态
+    Route::post('updateStatus', 'Withdraw/updateStatus');
+});
+
+// 商户转账相关（本地/线上统一测试入口）
+Route::get('transfer/health', 'transferhealth/status');   // 自检转账环境
+Route::post('transfer/create', 'transfertest/create');    // 创建测试转账（需开启pay.test_mode）
+Route::post('transfer/query', 'transfertest/query');      // 查询测试转账（需开启pay.test_mode）
+
+// 抽奖相关API路由
+Route::post('lottery/scan', 'Lottery/scan');              // 扫码核销：解析核销码并返回订单信息
+Route::get('lottery/result', 'Lottery/result');           // 获取抽奖结果
+Route::get('lottery/records', 'Lottery/records');         // 获取抽奖记录列表
+Route::get('lottery/stats', 'Lottery/stats');             // 获取抽奖统计信息
+Route::get('lottery/recent', 'Lottery/recent');           // 获取最近抽奖记录
+
+// 二维码生成相关
+Route::post('qrcode/generate', 'Qrcode/generate');        // 通用二维码生成
+Route::get('qrcode/verify', 'Qrcode/verify');             // 核销码二维码生成
+
+// 支付调试相关（仅本地联调使用）
+Route::post('pay/mockNotify', 'Pay/mockNotify');          // 模拟微信支付通知，置订单为已支付并触发后续逻辑
+
+// 奖品相关API路由
+Route::get('prizeapi/list', 'Prizeapi/list');             // 获取奖品列表
+Route::get('prizeapi/list_fenrun', 'Prizeapi/list_fenrun'); // 获取分润配置奖品列表
+Route::get('prizeapi/detail', 'Prizeapi/detail');         // 获取奖品详情
+Route::get('prizeapi/random', 'Prizeapi/random');         // 随机获取奖品
+Route::get('prizeapi/stats', 'Prizeapi/stats');           // 获取奖品统计

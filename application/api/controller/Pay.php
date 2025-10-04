@@ -164,6 +164,7 @@ class Pay extends Api
             
             // 检查是否为测试模式（允许通过 force_real=1 强制走真实支付）
             $forceReal = intval($this->request->param('force_real', 0)) === 1;
+            $this->writePaymentLog('[create] orderId=' . $orderId . ', amount_cents=' . $amount . ', openid_len=' . strlen($openid) . ', device_id=' . $device_id . ', config_id=' . $config_id . ', test_mode=' . (($config['test_mode'] ?? false) ? '1' : '0') . ', force_real=' . ($forceReal ? '1' : '0'));
             if (($config['test_mode'] ?? false) && !$forceReal) {
                 // 测试模式：直接将订单置为已支付，避免前端轮询超时
                 Db::name('order')
@@ -189,6 +190,7 @@ class Pay extends Api
                     'paySign' => 'test_sign_' . md5($orderId)
                 ];
 
+                $this->writePaymentLog('[create] TEST-MODE paid directly, return test prepay params for orderId=' . $orderId);
                 return UnifiedResponse::success('测试模式：已自动确认支付并返回参数', $testResult);
             }
             
@@ -211,10 +213,12 @@ class Pay extends Api
                 'paySign' => $payParams['paySign']
             ];
             
+            $this->writePaymentLog('[create] REAL-MODE unifiedorder success, prepay_id=' . ($prepayData['prepay_id'] ?? ''));
             return UnifiedResponse::success('支付订单创建成功', $result);
             
         } catch (\Exception $e) {
             Log::error('创建支付订单异常: ' . $e->getMessage());
+            $this->writePaymentLog('[create] exception: ' . $e->getMessage());
             Log::error('异常堆栈: ' . $e->getTraceAsString());
             // 直接抛出异常，让框架处理
             throw $e;
@@ -340,6 +344,7 @@ class Pay extends Api
             
             // 检查是否为测试模式（允许通过 force_real=1 强制走真实支付）
             $forceReal = intval($this->request->param('force_real', 0)) === 1;
+            $this->writePaymentLog('[repay] orderId=' . $order_id . ', amount_cents=' . intval($order['order_amount'] * 100) . ', openid_len=' . strlen($openid) . ', test_mode=' . (($config['test_mode'] ?? false) ? '1' : '0') . ', force_real=' . ($forceReal ? '1' : '0'));
             if (($config['test_mode'] ?? false) && !$forceReal) {
                 // 测试模式：直接确认原订单已支付，避免依赖真实微信回调
                 Db::name('order')
@@ -364,6 +369,7 @@ class Pay extends Api
                     'paySign' => 'test_repay_sign_' . md5($order_id)
                 ];
 
+                $this->writePaymentLog('[repay] TEST-MODE paid directly, return test prepay params for orderId=' . $order_id);
                 return UnifiedResponse::success('测试模式：已自动确认继续支付并返回参数', $testResult);
             }
             
@@ -421,10 +427,12 @@ class Pay extends Api
                 'paySign' => $payParams['paySign']
             ];
             
+            $this->writePaymentLog('[repay] REAL-MODE unifiedorder success, prepay_id=' . ($prepayData['prepay_id'] ?? '') . ', wx_order_id=' . $wxOrderId);
             return UnifiedResponse::success('继续支付订单创建成功', $result);
             
         } catch (\Exception $e) {
             Log::error('继续支付订单异常: ' . $e->getMessage());
+            $this->writePaymentLog('[repay] exception: ' . $e->getMessage());
             Log::error('异常堆栈: ' . $e->getTraceAsString());
             // 直接抛出异常，让框架处理
             throw $e;
@@ -571,12 +579,20 @@ class Pay extends Api
             return UnifiedResponse::error('订单不存在');
         }
 
-        // 如果订单已支付，直接返回结果
+        // 如果订单已支付，直接返回结果（统一时间为毫秒，并提供多种格式）
         if ($order['pay_status'] === 'paid') {
+            $paidTimeSec = intval($order['paid_time'] ?? 0);
+            $paidTimeMs = $paidTimeSec > 0 ? $paidTimeSec * 1000 : null;
+            $paidTimeStr = $paidTimeSec > 0 ? date('Y-m-d H:i:s', $paidTimeSec) : null;
+
             return UnifiedResponse::success('订单已支付', [
                 'orderId' => $orderId,
                 'status' => 'paid',
-                'paidTime' => $order['paid_time']
+                // 前端统一使用毫秒时间戳，避免显示1970
+                'paidTime' => $paidTimeMs,
+                // 兼容字段：保留原秒级时间戳和可读字符串
+                'paidTimeSeconds' => $paidTimeSec,
+                'paidTimeStr' => $paidTimeStr
             ]);
         }
 
@@ -814,14 +830,19 @@ class Pay extends Api
         // 调试日志
         Log::info('微信支付请求数据: ' . json_encode($data, JSON_UNESCAPED_UNICODE));
         Log::info('微信支付请求XML: ' . $xml);
+        $this->writePaymentLog('[unifiedorder] request out_trade_no=' . $orderId . ', total_fee=' . (int)$amount . ', openid_len=' . strlen($openid));
         
         $response = $this->httpPost('https://api.mch.weixin.qq.com/pay/unifiedorder', $xml);
         $result = $this->xmlToArray($response);
         
         // 调试日志
         Log::info('微信支付响应: ' . json_encode($result, JSON_UNESCAPED_UNICODE));
+        if (isset($result['return_code'])) {
+            $this->writePaymentLog('[unifiedorder] return_code=' . $result['return_code'] . ', result_code=' . ($result['result_code'] ?? 'null') . ', err_code_des=' . ($result['err_code_des'] ?? ''));
+        }
         
         if ($result['return_code'] === 'SUCCESS' && $result['result_code'] === 'SUCCESS') {
+            $this->writePaymentLog('[unifiedorder] success: prepay_id=' . ($result['prepay_id'] ?? '') . ', trade_type=' . ($result['trade_type'] ?? ''));
             return [
                 'prepay_id' => $result['prepay_id']
             ];
@@ -837,6 +858,7 @@ class Pay extends Api
             $errorMsg .= ', err_code_des=' . $result['err_code_des'];
         }
         
+        $this->writePaymentLog('[unifiedorder] fail: ' . $errorMsg);
         throw new \Exception($errorMsg);
     }
 
@@ -1037,7 +1059,28 @@ class Pay extends Api
             throw new \Exception('HTTP请求失败，状态码：' . $httpCode);
         }
         
+        $this->writePaymentLog('[httpPost] url=' . $url . ', http_code=' . $httpCode . ', response_len=' . strlen($response));
         return $response;
+    }
+
+    /**
+     * 支付关键日志写入（兜底文件方式，确保线上可查）
+     */
+    private function writePaymentLog($message)
+    {
+        try {
+            $logRoot = APP_PATH . '../runtime/log/';
+            // 采用与ThinkPHP一致的按月分目录结构
+            $monthlyDir = $logRoot . date('Ym') . '/';
+            if (!is_dir($monthlyDir)) {
+                @mkdir($monthlyDir, 0777, true);
+            }
+            $logFile = $monthlyDir . 'payment-' . date('Ymd') . '.log';
+            $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . "\n";
+            @file_put_contents($logFile, $line, FILE_APPEND);
+        } catch (\Exception $e) {
+            // 忽略日志异常，避免影响主流程
+        }
     }
 
     /**

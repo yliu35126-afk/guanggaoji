@@ -6,9 +6,7 @@ use think\Route;
 Route::post('wechat/login', 'wechat/login');
 Route::get('wechat/userinfo', 'wechat/userinfo');
 
-// 小程序码生成
-Route::post('minicode/generate', 'minicode/generate');  // 真实生成
-Route::post('minicode/demo', 'minicode/demo');          // 演示版本
+// 小程序码生成（移除重复定义，使用下面的正确配置）
 
 // 微信支付
 Route::post('pay/create', 'pay/create');        // 创建支付订单
@@ -22,12 +20,17 @@ Route::post('debug/createorder', 'debug/createorder');
 Route::get('debug/ordercolumns', 'debug/ordercolumns');
 
 // 小程序二维码相关路由
-Route::post('qrcode/generate', 'api/Qrcode/generate');
-Route::get('qrcode/getDeviceQr', 'api/Qrcode/getDeviceQr');
+Route::post('qrcode/generate', 'Qrcode/generate');
+Route::get('qrcode/getDeviceQr', 'Qrcode/getDeviceQr');
 
 // 小程序码生成（测试）
-Route::get('minicode/test', 'api/MiniQrcode/test');
-Route::post('minicode/generate', 'api/MiniQrcode/generate');
+Route::get('minicode/test', 'MiniQrcode/test');
+Route::post('minicode/generate', 'MiniQrcode/generate');
+
+// 测试路由
+Route::get('test/simple', function() {
+    return json(['code' => 1, 'msg' => '简单测试路由工作正常', 'data' => []]);
+});
 
 // 微信绑定选择器直达API（免登录，避免 admin 干扰）
 Route::get('qrbind/list', 'api/QrBind/listWechatUsers');
