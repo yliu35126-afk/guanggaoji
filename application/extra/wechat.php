@@ -27,7 +27,8 @@ return array (
     'apiv3_key' => '',
     // 启用需用户确认收款的V3模式，避免“升级前功能”报错
     'transfer_mode' => 'confirm_v3',
-    'notify_url' => 'http://127.0.0.1:8000/index.php/api/pay/notify',
+    // 线上环境支付回调地址
+    'notify_url' => 'https://yiqilishi.com.cn/index.php/api/pay/notify',
   ),
   'token' => 
   array (

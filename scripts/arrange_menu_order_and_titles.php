@@ -153,4 +153,35 @@ if (!empty($keptIds)) {
 }
 
 echo "共更新 {$updates} 个顶级菜单；保留ID：" . json_encode($keptIds, JSON_UNESCAPED_UNICODE) . "\n";
+
+// Update Referral child menu titles to Chinese
+try {
+    $table = ($prefix ?: '') . 'auth_rule';
+    $stmt = $pdo->prepare("SELECT id,name,title FROM {$table} WHERE name LIKE 'referral/%' AND pid<>0");
+    $stmt->execute();
+    $children = $stmt->fetchAll();
+    if (!empty($children)) {
+        $map = [
+            'referral/index'      => '推荐关系',
+            'referral/reward'     => '推荐奖励',
+            'referral/statistics' => '推荐统计',
+            'referral/stats'      => '推荐统计',
+            'referral/config'     => '推荐配置',
+        ];
+        foreach ($children as $child) {
+            $name = $child['name'];
+            $id = (int)$child['id'];
+            $newTitle = $map[$name] ?? null;
+            if ($newTitle && ($child['title'] ?? '') !== $newTitle) {
+                $pdo->prepare("UPDATE {$table} SET title=?, ismenu=1, status='normal' WHERE id=?")
+                    ->execute([$newTitle, $id]);
+                echo "更新子菜单: id={$id} name={$name} => title='{$newTitle}'\n";
+            }
+        }
+    } else {
+        echo "未检测到 referral 模块子菜单，跳过子菜单中文化\n";
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, "子菜单更新失败：" . $e->getMessage() . "\n");
+}
 echo "完成\n";
