@@ -8,7 +8,7 @@ module.exports = {
     
     // 数据库配置
     database: {
-        host: 'yiqilishi.com.cn',
+        host: '127.0.0.1',
         user: '202510042239',
         password: '202510042239',
         database: '202510042239',
@@ -19,13 +19,10 @@ module.exports = {
     // CORS配置
     cors: {
         origins: [
-            'https://yiqilishi.com.cn', 
-            'http://localhost:3000',
-            'http://127.0.0.1:8000',
-            'http://localhost:8000',
-            'http://127.0.0.1:8080',
-            'http://localhost:8080',
-            '*' // 开发环境允许所有来源
+            'https://yiqilishi.com.cn',
+            'https://www.yiqilishi.com.cn',
+            'http://yiqilishi.com.cn',
+            'http://www.yiqilishi.com.cn'
         ]
     }
 };

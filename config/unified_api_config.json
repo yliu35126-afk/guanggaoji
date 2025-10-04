@@ -6,7 +6,7 @@
     },
     "endpoints": {
       "api_base": "/api",
-      "admin_base": "/gWRGDVqZTd.php"
+      "admin_base": "/index.php/api"
     },
     "current_environment": "production"
   },
