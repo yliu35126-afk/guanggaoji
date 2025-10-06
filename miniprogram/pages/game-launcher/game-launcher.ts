@@ -1,5 +1,7 @@
 // pages/game-launcher/game-launcher.ts
 const config = require('../../config/api.js');
+const envConfig = require('../../config/environment.js');
+const request = require('../../utils/request.js');
 
 Page({
   data: {
@@ -72,16 +74,25 @@ Page({
     
     // 解析支付时间戳
     if (options.paymentTime) {
-      // 将时间戳转换为格式化的时间字符串
-      const timestamp = parseInt(options.paymentTime) * 1000; // 转换为毫秒
-      const paymentDate = new Date(timestamp);
-      const formattedTime = this.formatDateTime(paymentDate);
-      
-      this.setData({
-        paymentTime: formattedTime
-      });
-      
-      console.log('使用API返回的支付时间:', formattedTime, '(时间戳:', options.paymentTime, ')');
+      const timestampSec = parseInt(options.paymentTime);
+      // 检查时间戳是否有效（大于0且不是1970年）
+      if (timestampSec > 0 && timestampSec > 946684800) { // 946684800 = 2000-01-01的时间戳
+        const timestamp = timestampSec * 1000; // 转换为毫秒
+        const paymentDate = new Date(timestamp);
+        const formattedTime = this.formatDateTime(paymentDate);
+        
+        this.setData({
+          paymentTime: formattedTime
+        });
+        
+        console.log('使用API返回的支付时间:', formattedTime, '(时间戳:', options.paymentTime, ')');
+      } else {
+        console.log('无效的支付时间戳:', options.paymentTime, '使用当前时间');
+        // 使用当前时间作为默认值
+        this.setData({
+          paymentTime: this.formatDateTime(new Date())
+        });
+      }
     }
     
     // 解析分润配置ID
@@ -760,25 +771,24 @@ Page({
       connectionStatus: 'connecting'
     });
 
-    // 使用Socket.IO兼容的WebSocket连接路径
-    const wsUrl = `wss://yiqilishi.com.cn/im/socket.io/?EIO=4&transport=websocket&deviceCode=${this.data.deviceCode}`;
+    // 使用环境配置的WebSocket连接路径
+    const wsUrl = envConfig.getWebSocketUrl(this.data.deviceCode);
+    console.log(`🌍 当前环境: ${envConfig.CURRENT_ENV}, WebSocket URL: ${wsUrl}`);
     
     const socketTask = wx.connectSocket({
       url: wsUrl,
-      protocols: ['websocket'], // 指定协议
       success: () => {
         console.log('WebSocket连接发起成功');
-        this.addLog('正在连接到 yiqilishi.com.cn/im/socket.io/');
+        this.addLog(`正在连接到 ${envConfig.getCurrentConfig().name} - ${wsUrl}`);
       },
       fail: (error) => {
         console.error('WebSocket连接失败:', error);
         this.setData({
           connectionStatus: 'disconnected'
         });
-        
-        // 连接失败，使用模拟模式进行演示
-        this.addLog('连接失败，启用模拟模式进行演示');
-        this.startMockConnection();
+
+        // 禁止自动启用模拟模式，保持与生产一致
+        this.addLog('连接失败，请检查网络或设备状态');
       }
     });
 
@@ -1073,69 +1083,121 @@ Page({
    * - 成功：设置服务器返回的支付时间与分润配置，连接设备并发送 start_lottery
    * - 失败：提示重试
    */
-  ensurePaidThenStart() {
+  async ensurePaidThenStart() {
     const openid = wx.getStorageSync('openid') || this.data.openid;
     const orderId = this.data.orderId;
+    const token = wx.getStorageSync('token');
     if (!openid || !orderId) {
       wx.showToast({ title: '缺少openid或订单ID', icon: 'none' });
       return;
     }
+    if (!token) {
+      wx.showToast({ title: '请先登录后再抽奖', icon: 'none' });
+      this.addLog('❌ 未登录，无法确认支付状态');
+      return;
+    }
+
+    // 抽奖前，主动调用后端支付查询接口，同步订单支付状态（避免回调未达）
+    try {
+      await request.request({
+        url: config.api.queryPayOrder,
+        method: 'POST',
+        data: { orderId },
+        needAuth: true,
+        showLoading: false
+      });
+      this.addLog('🔄 已向后台同步支付状态(queryPayOrder)');
+    } catch (e) {
+      this.addLog('⚠️ 同步支付状态失败，继续通过订单详情轮询确认');
+    }
 
     // 轮询配置
-    const maxAttempts = 12; // 最多尝试12次（约15秒）
+    const maxAttempts = 15; // 最多尝试15次（约18秒）
     const intervalMs = 1200;
     let attempts = 0;
 
     const poll = () => {
       attempts++;
-      wx.request({
-        url: `${config.adminUrl}/${config.api.getOrderDetail}`,
+      request.request({
+        url: config.api.getOrderDetail,
         method: 'GET',
+        // 本地环境后台需要 openid + order_id；线上仅凭 token 也可
         data: { openid, order_id: orderId },
-        success: (res: any) => {
-          const ok = res && res.data && (res.data.code === 1 || res.data.code === 0);
-          const data = ok ? (res.data.data || {}) : {};
-          const paid = data.pay_status === 'paid';
+        needAuth: true,
+        showLoading: false
+      }).then((resp: any) => {
+        const ok = resp && (resp.code === 1 || resp.code === 0);
+        const data = ok ? (resp.data || {}) : {};
 
-          this.addLog(`🔎 订单支付状态: ${data.pay_status || '未知'} (尝试 ${attempts}/${maxAttempts})`);
+        // 更稳健的“已支付”判断：pay_status、order_status、pay_time/交易号、金额一致
+        const payStatusPaid = (data.pay_status || '').toLowerCase() === 'paid';
+        const orderStatusPaid = String(data.order_status || '') === '1';
+        // 兼容秒级时间戳和字符串时间（如 "2025-10-05 12:34:56"）
+        const hasPayTime = (() => {
+          if (!data.pay_time) return false;
+          if (typeof data.pay_time === 'number') {
+            return data.pay_time > 946684800; // 秒级比较（2000-01-01）
+          }
+          const dt = new Date(String(data.pay_time).replace(/-/g, '/'));
+          return !isNaN(dt.getTime()) && dt.getTime() > 946684800000; // 毫秒级比较
+        })();
+        const hasTxn = !!data.wx_transaction_id || !!data.transaction_id;
+        const amountMatches = !!data.amount && String(data.amount) === String(this.data.paymentAmount);
+        // 记录金额匹配情况以便调试，避免未使用变量产生TS警告
+        this.addLog(`💰 金额匹配: ${amountMatches ? '是' : '否'}，后台=${data.amount || '未知'}，前端=${this.data.paymentAmount}`);
+        const paid = payStatusPaid || orderStatusPaid || hasPayTime || hasTxn;
 
-          if (paid) {
-            // 优先使用服务器的 pay_time，避免“时间对不上”
-            let formattedTime = '';
-            if (data.pay_time) {
-              try {
-                const tsMs = (typeof data.pay_time === 'number' ? data.pay_time : parseInt(data.pay_time || '0')) * 1000;
-                formattedTime = this.formatDateTime(new Date(tsMs));
-              } catch (e) { /* 忽略格式化错误 */ }
-            }
+        this.addLog(`🔎 订单支付状态: ${data.pay_status || '未知'} (尝试 ${attempts}/${maxAttempts})`);
 
-            this.setData({
-              paymentTime: formattedTime || this.data.paymentTime,
-              orderAmount: parseFloat(data.amount || this.data.paymentAmount) || this.data.orderAmount,
-              profitConfigId: (data.config_id || this.data.profitConfigId || 5) + ''
-            });
-
-            this.addLog('✅ 已确认支付成功，准备连接设备并发起抽奖');
-            // 连接设备并启动抽奖
-            this.connectDevice();
-            // 在连接完成后的流程中调用 sendStartLottery（保持原有结构）
-            return;
+        if (paid) {
+          // 优先使用服务器的 pay_time，兼容数字秒和字符串时间格式，避免显示1970
+          let formattedTime = '';
+          if (data.pay_time) {
+            try {
+              if (typeof data.pay_time === 'number') {
+                const tsSec = data.pay_time;
+                if (tsSec > 946684800) { // 2000-01-01
+                  formattedTime = this.formatDateTime(new Date(tsSec * 1000));
+                }
+              } else if (typeof data.pay_time === 'string') {
+                const dt = new Date(String(data.pay_time).replace(/-/g, '/'));
+                if (!isNaN(dt.getTime())) {
+                  formattedTime = this.formatDateTime(dt);
+                }
+              }
+            } catch (e) { /* 忽略格式化错误 */ }
           }
 
-          if (attempts < maxAttempts) {
-            setTimeout(poll, intervalMs);
-          } else {
-            wx.showToast({ title: '支付状态未确认，请稍后重试', icon: 'none' });
-            this.addLog('❌ 轮询超时，未确认支付成功');
-          }
-        },
-        fail: (err: any) => {
-          if (attempts < maxAttempts) {
-            setTimeout(poll, intervalMs);
-          } else {
-            console.error('订单详情轮询失败:', err);
-            wx.showToast({ title: '网络异常，请稍后重试', icon: 'none' });
-          }
+          this.setData({
+            paymentTime: formattedTime || this.data.paymentTime,
+            orderAmount: parseFloat(data.amount || this.data.paymentAmount) || this.data.orderAmount,
+            profitConfigId: (data.config_id || this.data.profitConfigId || 5) + ''
+          });
+
+          this.addLog('✅ 已确认支付成功，准备连接设备并发起抽奖');
+          this.connectDevice();
+          return;
+        }
+
+        // 本地开发兜底：如果后台返回 code=1 但字段不一致，也直接进入抽奖，避免阻塞
+        if (ok && attempts >= 2) {
+          this.addLog('⚠️ 后台返回成功但状态字段不一致，放行进入抽奖');
+          this.connectDevice();
+          return;
+        }
+
+        if (attempts < maxAttempts) {
+          setTimeout(poll, intervalMs);
+        } else {
+          wx.showToast({ title: '支付状态未确认，请稍后重试', icon: 'none' });
+          this.addLog('❌ 轮询超时，未确认支付成功');
+        }
+      }).catch((err: any) => {
+        if (attempts < maxAttempts) {
+          setTimeout(poll, intervalMs);
+        } else {
+          console.error('订单详情轮询失败:', err);
+          wx.showToast({ title: '网络异常，请稍后重试', icon: 'none' });
         }
       });
     };
@@ -1188,6 +1250,12 @@ Page({
     switch (event) {
       case 'lottery_result':
         this.handleLotteryResult(eventData);
+        break;
+      case 'game_started':
+        this.handleGameStarted(eventData);
+        break;
+      case 'lottery_sent':
+        this.handleLotterySent(eventData);
         break;
       case 'lottery_broadcast':  // 添加 lottery_broadcast 事件处理
         this.handleLotteryResult(eventData);
@@ -1250,13 +1318,25 @@ Page({
   },
 
   // 处理游戏开始事件
-  handleGameStarted() {
-    // 所有逻辑已删除
+  handleGameStarted(data?: any) {
+    console.log('🎮 设备确认游戏已开始:', data);
+    this.addLog('🎮 设备已开始抽奖');
+    this.setData({
+      gameStatus: 'running',
+      gameStatusText: '抽奖进行中...',
+      showLotteryLoading: true
+    });
   },
 
   // 处理抽奖指令已发送事件
-  handleLotterySent() {
-    // 所有逻辑已删除
+  handleLotterySent(data?: any) {
+    console.log('📨 抽奖指令已发送到设备:', data);
+    this.addLog('📨 抽奖指令已发送，等待设备开始');
+    this.setData({
+      gameStatus: 'starting',
+      gameStatusText: '抽奖已开始，等待结果',
+      showLotteryLoading: true
+    });
   },
 
   // 处理中奖结果

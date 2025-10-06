@@ -1,19 +1,38 @@
 // 小程序API配置文件
 // 严格按照API接口文档规范配置
+// 动态环境切换：读取 environment.js 的开关，自动使用本地或线上地址
+const env = require('./environment.js');
+const IS_ONLINE = !!(env && env.IS_ONLINE);
 
-const config = {
-  // 基础配置
-  // 线上生产环境地址
+const dynamic = IS_ONLINE ? {
   baseUrl: 'https://yiqilishi.com.cn/',
   apiUrl: 'https://yiqilishi.com.cn/api/',
   adminUrl: 'https://yiqilishi.com.cn/index.php/api',
-  // 资源域名配置（用于图片、媒体等静态资源）
   resourceDomain: 'https://yiqilishi.com.cn',
-  
-  // 统一提供 wsUrl，供 App/小程序直接引用（生产环境）
-  // 注意：game-launcher 以及 app.ts 中使用了 config.wsUrl
   // 线上域名走 Nginx 反向代理到 3001 端口的 /socket.io/
-  wsUrl: 'wss://yiqilishi.com.cn/im/',
+  // 注意：app.ts 会在此基础上自动拼接 /socket.io
+  wsUrl: 'wss://yiqilishi.com.cn/socket.io'
+} : {
+  // 本地开发地址
+  baseUrl: 'http://127.0.0.1:8000/',
+  apiUrl: 'http://127.0.0.1:8000/api/',
+  adminUrl: 'http://127.0.0.1:8000/index.php/api',
+  resourceDomain: 'http://127.0.0.1:8000',
+  // 直连本地 Socket.IO 服务（无需带 /socket.io 前缀）
+  wsUrl: 'ws://127.0.0.1:3001'
+};
+
+const config = {
+  // 基础配置（根据环境动态设置）
+  baseUrl: dynamic.baseUrl,
+  apiUrl: dynamic.apiUrl,
+  adminUrl: dynamic.adminUrl,
+  // 资源域名配置（用于图片、媒体等静态资源）
+  resourceDomain: dynamic.resourceDomain,
+  
+  // 统一提供 wsUrl，供 App/小程序直接引用
+  // 注意：app.ts 会自动拼接 /socket.io，因此此处不应包含该段
+  wsUrl: dynamic.wsUrl,
   
   // API接口路径配置（严格按照接口文档）
   api: {
@@ -31,6 +50,7 @@ const config = {
     // 支付相关接口 - 使用API模块
     createPayOrder: 'pay/create',                   // POST - 创建支付订单
     payNotify: 'pay/notify',                        // POST - 支付结果通知
+    queryPayOrder: 'pay/query',                     // POST - 查询并同步支付状态
     
     // 订单相关接口 - 使用API模块
     getOrderList: 'orders/list',                    // GET - 获取订单列表
@@ -92,10 +112,9 @@ const config = {
   // 超时配置
   timeout: 10000, // 10秒超时
   
-  // WebSocket配置
+  // WebSocket配置（保持与 wsUrl 一致，供可能的旧代码引用）
   websocket: {
-    // 本地开发环境 WebSocket 地址
-    url: 'ws://localhost:2346',
+    url: dynamic.wsUrl,
     reconnectInterval: 3000,
     maxReconnectAttempts: 5
   }
