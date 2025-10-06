@@ -12,6 +12,7 @@ import androidx.cardview.widget.CardView
 import androidx.gridlayout.widget.GridLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.content.ContextCompat
 
 /**
  * 仿Vue项目的16格环绕转盘视图
@@ -66,7 +67,7 @@ class LotteryWheelView @JvmOverloads constructor(
                     val oldCell = cellViews[field]
                     // 恢复原始状态
                     oldCell.cardElevation = 4f
-                    oldCell.setCardBackgroundColor(context.getColor(android.R.color.white))
+                    oldCell.setCardBackgroundColor(ContextCompat.getColor(context, android.R.color.white))
                     oldCell.background = null
 
                     // 平滑缩放回原始大小 - 对应Vue的transform: scale(1)
@@ -233,7 +234,7 @@ class LotteryWheelView @JvmOverloads constructor(
         val cellContainer = CardView(context).apply {
             radius = 16f
             cardElevation = 4f
-            setCardBackgroundColor(context.getColor(android.R.color.white))
+            setCardBackgroundColor(ContextCompat.getColor(context, android.R.color.white))
         }
 
         val prizeContainer = FrameLayout(context).apply {
@@ -364,7 +365,7 @@ class LotteryWheelView @JvmOverloads constructor(
             val bgWidth = bgImageView.width.toFloat()
             val bgHeight = bgImageView.height.toFloat()
 
-            // 🔹 参数：相对于背景图的比例（可以调）
+          // 🔹 参数：相对于背景图的比例（可以调）
             val qrLeftRatio = 0.34f   // 左边缘位置比例
             val qrTopRatio = 0.55f    // 顶部位置比例
             val qrSizeRatio = 0.40f   // 宽高比例（正方形）
@@ -648,8 +649,8 @@ class LotteryWheelView @JvmOverloads constructor(
         cellView.background = null
         cellView.foreground = null
         cellView.cardElevation = 4f
-        cellView.setCardBackgroundColor(context.getColor(android.R.color.white))
-    }
+        cellView.setCardBackgroundColor(ContextCompat.getColor(context, android.R.color.white))
+        }
 
     private fun enhanceSprintGlow(cellView: CardView) {
         cellView.background = context.getDrawable(R.drawable.vue_sprint_glow)

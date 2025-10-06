@@ -81,7 +81,23 @@ data class DeviceInitData(
     val prizeCheck: PrizeCheck,
     
     @SerializedName("device_info")
-    val deviceInfo: DeviceInfoData
+    val deviceInfo: DeviceInfoData,
+
+    // 是否需要位置授权
+    @SerializedName("need_location_permission")
+    val needLocationPermission: Boolean = false,
+
+    // 是否自动关闭弹窗（达到最低初始化要求）
+    @SerializedName("auto_close_dialog")
+    val autoCloseDialog: Boolean = false,
+
+    // 新增：设备绑定的分润配置ID列表（可选）
+    @SerializedName("profit_config_ids")
+    val profitConfigIds: List<Int>? = null,
+
+    // 新增：后端推荐的默认分润配置ID（可选）
+    @SerializedName("recommended_config_id")
+    val recommendedConfigId: Int? = null
 )
 
 /**

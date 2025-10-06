@@ -11,6 +11,7 @@ import com.example.myapplication.model.DeviceInfoData
 import com.example.myapplication.model.RoleInfo
 import com.example.myapplication.network.ApiManager
 import com.example.myapplication.utils.DeviceUtils
+import com.example.myapplication.utils.NetworkUtils
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -41,6 +42,7 @@ class DeviceRepository {
         Log.d(TAG, "安装位置: $installLocation")
         Log.d(TAG, "商户信息: $merchant")
         Log.d(TAG, "设备信息: ${DeviceUtils.getDeviceInfo()}")
+        Log.d(TAG, "网络信息: ip=${NetworkUtils.getLocalIpV4(context)}, ssid=${NetworkUtils.getCurrentWifiSsid(context)}, bssid=${NetworkUtils.getCurrentWifiBssid(context)}, wifiConnected=${NetworkUtils.isWifiConnected(context)}")
         
         ApiManager.apiService.registerDevice(
             deviceId = deviceId,
@@ -164,6 +166,40 @@ class DeviceRepository {
                     val errorMsg = "设备初始化状态检测失败: ${t.message}"
                     Log.e(TAG, errorMsg, t)
                     onError(errorMsg)
+                }
+            })
+    }
+
+    /**
+     * 更新设备安装位置
+     */
+    fun updateInstallLocation(
+        context: Context,
+        installLocation: String,
+        onSuccess: (DeviceRegisterData) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val deviceId = DeviceUtils.getDeviceId(context)
+        ApiManager.apiService.updateInstallLocation(deviceId, installLocation)
+            .enqueue(object : Callback<DeviceRegisterResponse> {
+                override fun onResponse(
+                    call: Call<DeviceRegisterResponse>,
+                    response: Response<DeviceRegisterResponse>
+                ) {
+                    if (response.isSuccessful) {
+                        val result = response.body()
+                        if (result != null && result.code == 1) {
+                            onSuccess(result.data)
+                        } else {
+                            onError(result?.msg ?: "安装位置更新失败")
+                        }
+                    } else {
+                        onError("网络请求失败: ${response.code()}")
+                    }
+                }
+
+                override fun onFailure(call: Call<DeviceRegisterResponse>, t: Throwable) {
+                    onError(t.message ?: "网络错误")
                 }
             })
     }

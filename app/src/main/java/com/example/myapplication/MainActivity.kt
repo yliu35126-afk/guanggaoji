@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.text.HtmlCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.core.app.ActivityCompat
@@ -39,6 +40,7 @@ import com.example.myapplication.test.ApiTest
 import com.example.myapplication.utils.DeviceUtils
 import com.example.myapplication.utils.AppUtils
 import com.example.myapplication.utils.ImageLoader
+import com.example.myapplication.utils.NetworkUtils
 import com.example.myapplication.websocket.WebSocketConnectionTester
 import com.example.myapplication.websocket.WebSocketManager
 import org.json.JSONObject
@@ -119,10 +121,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         initViews()
         initAudioPlayers()
         
-        // 1. 首先检查设备初始化状态（每次启动都执行）
-        checkDeviceInitStatusOnStartup()
-        
-        // 注册设备和加载奖品将在设备初始化检查完成后执行
+        // 1. 直接进入启动流程：注册设备、加载奖品、二维码等（不再进行任何条件判断或弹窗）
+        continueStartupProcess()
         
         // 2. 初始化WebSocket连接
         initWebSocket()
@@ -219,7 +219,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 功能已隐藏，不再更新配置显示
         /*
         val configIdDisplay = findViewById<TextView>(R.id.configIdDisplay)
-        configIdDisplay.text = "配置ID: $currentConfigId"
+        configIdDisplay.text = "配置ID: ${currentConfigId ?: \"5\"}"
         */
     }
     
@@ -331,13 +331,13 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     Log.d("MainActivity", "设备初始化状态: ${initData.isInitialized}")
                     Log.d("MainActivity", "设备状态: ${initData.status}")
                     
-                    // 显示设备初始化状态信息（如果需要）
-                    if (!initData.isInitialized) {
-                        // 设备未完全初始化，显示详细信息
+                    // 只有设备未注册或初始化失败时才显示弹窗
+                    if (!initData.isInitialized && initData.status == "unregistered") {
+                        // 设备未注册，显示欢迎弹窗
                         showDeviceInitStatusDialog(initData)
                     } else {
-                        // 设备已完全初始化，显示成功信息
-                        Toast.makeText(this, "设备初始化完成，可正常使用", Toast.LENGTH_SHORT).show()
+                        // 设备已注册，直接进入正常使用，不显示弹窗
+                        Log.d("MainActivity", "设备已注册，跳过欢迎弹窗")
                     }
                     
                     // 继续执行后续流程：注册设备和加载奖品
@@ -347,8 +347,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             onError = { errorMsg ->
                 safeRunOnUiThread {
                     Log.e("MainActivity", "设备初始化状态检查失败: $errorMsg")
-                    // 即使初始化检查失败，也继续执行后续流程
-                    Toast.makeText(this, "设备初始化检查失败: $errorMsg", Toast.LENGTH_LONG).show()
+                    // 即使初始化检查失败，也继续执行后续流程，不显示弹窗
                     continueStartupProcess()
                 }
             }
@@ -1593,60 +1592,161 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         Log.d("MainActivity", "缺失角色数量: ${initData.missingRoles.size}")
         Log.d("MainActivity", "绑定角色数量: ${initData.boundRoles.size}")
         
-        val title = if (initData.isInitialized) "设备已初始化" else "设备初始化不完整"
-        
-        val messageBuilder = StringBuilder()
-        messageBuilder.append("设备ID：${initData.deviceId}\n\n")
-        messageBuilder.append("状态：${initData.message}\n\n")
-        
-        // 显示奖品检测信息
-        messageBuilder.append("设备分润配置与奖品数量检测：\n")
-        messageBuilder.append("• ${initData.prizeCheck.message}\n")
-        messageBuilder.append("• 当前奖品数量：${initData.prizeCheck.currentCount}\n")
-        messageBuilder.append("• 要求最少数量：${initData.prizeCheck.requiredCount}\n")
-        if (initData.prizeCheck.sufficient) {
-            messageBuilder.append("• 状态：✓ 奖品数量充足\n\n")
-        } else {
-            messageBuilder.append("• 状态：⚠ 奖品数量不足\n\n")
-        }
-        
-        if (!initData.isInitialized && initData.missingRoles.isNotEmpty()) {
-            messageBuilder.append("缺失的角色：\n")
-            initData.missingRoles.forEach { role ->
-                messageBuilder.append("• ${role.name}\n")
+        // 将弹窗作为欢迎页呈现：标题统一为欢迎加入异起利是
+        val title = "欢迎加入异起利是"
+
+        val msgHtml = buildString {
+            // 友好欢迎语（说明当前状态），作为正文开头
+            val statusText = if (initData.isInitialized) {
+                "<b>状态：</b>设备已初始化，可正常使用。"
+            } else {
+                "<b>状态：</b><font color='#FF3333'>设备初始化不完整，需要完善配置。</font>"
             }
-            messageBuilder.append("\n")
-        }
-        
-        if (initData.boundRoles.isNotEmpty()) {
-            messageBuilder.append("已绑定的角色：\n")
-            initData.boundRoles.forEach { role ->
-                messageBuilder.append("• ${role.name} (ID: ${role.adminId})\n")
+
+            append(statusText)
+            append("<br/><br/>")
+
+            // 基本信息
+            append("<b>设备ID：</b>${initData.deviceId}<br/>")
+            // 安装位置展示：若需要定位授权则引导
+            val locDisplay = if (initData.needLocationPermission) {
+                "<font color='#FF3333'>未授权定位（点击下方“授权定位”按钮获取）</font>"
+            } else initData.deviceInfo.installLocation
+            append("<b>安装位置：</b>$locDisplay<br/>")
+            append("<b>商户：</b>${initData.deviceInfo.merchant}<br/>")
+            append("<br/>")
+
+            // 分润与奖品检测
+            append("<b>分润配置与奖品检测</b><br/>")
+            append("• ${initData.prizeCheck.message}<br/>")
+            append("• 当前奖品数量：${initData.prizeCheck.currentCount}<br/>")
+            append("• 要求最少数量：${initData.prizeCheck.requiredCount}<br/>")
+            if (initData.prizeCheck.sufficient) {
+                append("• 状态：✓ 奖品数量充足<br/>")
+            } else {
+                append("• 状态：<font color='#FF3333'>⚠ 奖品数量不足</font><br/>")
             }
-            messageBuilder.append("\n")
+            append("<br/>")
+
+            // 缺失角色高亮
+            if (!initData.isInitialized && initData.missingRoles.isNotEmpty()) {
+                append("<b>缺失的角色：</b><br/>")
+                initData.missingRoles.forEach { role ->
+                    append("• <font color='#FF3333'>${role.name}</font><br/>")
+                }
+                append("<br/>")
+            }
+
+            // 已绑定角色
+            if (initData.boundRoles.isNotEmpty()) {
+                append("<b>已绑定的角色：</b><br/>")
+                initData.boundRoles.forEach { role ->
+                    append("• ${role.name} (ID: ${role.adminId})<br/>")
+                }
+            }
         }
-        
-        messageBuilder.append("安装位置：${initData.deviceInfo.installLocation}\n")
-        messageBuilder.append("商户：${initData.deviceInfo.merchant}")
-        
-        Log.d("MainActivity", "弹窗完整内容: ${messageBuilder.toString()}")
-        
-        AlertDialog.Builder(this)
+
+        Log.d("MainActivity", "弹窗完整内容(HTML): $msgHtml")
+
+        val spanned = HtmlCompat.fromHtml(msgHtml, HtmlCompat.FROM_HTML_MODE_LEGACY)
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle(title)
-            .setMessage(messageBuilder.toString())
-            .setPositiveButton("复制设备ID") { _, _ ->
+            .setMessage(spanned)
+            .setPositiveButton("复制设备ID", null) // 稍后覆盖点击，避免自动关闭
+            .setNeutralButton("授权定位", null)
+            .setCancelable(true) // 允许点击外部关闭
+            .create()
+        // 允许点击对话框外部区域直接关闭
+        dialog.setCanceledOnTouchOutside(true)
+
+        // 添加右上角关闭按钮
+        dialog.setOnShowListener {
+            // 获取对话框窗口
+            val window = dialog.window
+            window?.let {
+                // 创建关闭按钮
+                val closeButton = android.widget.ImageButton(this)
+                closeButton.setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+                closeButton.background = null
+                closeButton.setPadding(16, 16, 16, 16)
+                closeButton.contentDescription = "关闭"
+                
+                // 设置关闭按钮点击事件（仅关闭，不做任何流程干预）
+                closeButton.setOnClickListener {
+                    dialog.dismiss()
+                }
+                
+                // 将关闭按钮添加到对话框的装饰视图中
+                val decorView = window.decorView as? ViewGroup
+                decorView?.let { parent ->
+                    val layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    layoutParams.setMargins(0, 20, 20, 0)
+                    
+                    // 创建一个容器来放置关闭按钮
+                    val buttonContainer = android.widget.FrameLayout(this)
+                    val containerParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    
+                    val buttonParams = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.TOP or android.view.Gravity.END
+                    )
+                    buttonParams.setMargins(0, 20, 20, 0)
+                    
+                    buttonContainer.addView(closeButton, buttonParams)
+                    parent.addView(buttonContainer, 0, containerParams)
+                }
+            }
+
+            // 复制按钮：不关闭弹窗
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("设备ID", initData.deviceId)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this, "设备ID已复制到剪贴板", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("确定") { dialog, _ ->
-                dialog.dismiss()
-                // 仍然使用默认奖品
-                setupDefaultPrizes()
+
+            // 授权定位按钮：申请权限并提交安装位置到后端
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                requestLocationPermissionAndUpdate(initData)
             }
-            .setCancelable(false)
-            .show()
+
+            // 不再使用底部“关闭”按钮，用户可通过右上角关闭或点击外部关闭
+        }
+        dialog.show()
+    }
+
+    private fun requestLocationPermissionAndUpdate(initData: DeviceInitData) {
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION_PERMISSION)
+            return
+        }
+
+        val ssid = NetworkUtils.getCurrentWifiSsid(this) ?: "-"
+        val bssid = NetworkUtils.getCurrentWifiBssid(this) ?: "-"
+        val ip = NetworkUtils.getLocalIpV4(this) ?: "-"
+        val locationText = "Android设备 | WiFi:${ssid}(${bssid}) | IP:${ip}"
+
+        deviceRepository.updateInstallLocation(
+            context = this,
+            installLocation = locationText,
+            onSuccess = {
+                Toast.makeText(this, "安装位置已更新", Toast.LENGTH_SHORT).show()
+                // 不在APP侧进行任何初始化条件判断，所有校验由后端负责
+            },
+            onError = { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        )
     }
     
     /**
@@ -1734,6 +1834,17 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     Toast.makeText(this, "未获取READ_PHONE_STATE权限，无法使用IMEI", Toast.LENGTH_LONG).show()
                 }
             }
+            REQUEST_LOCATION_PERMISSION -> {
+                val granted = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+                if (granted) {
+                    Toast.makeText(this, "定位权限已授予", Toast.LENGTH_SHORT).show()
+                    // 重新检查初始化并提交安装位置
+                    val deviceId = DeviceUtils.getDeviceId(this)
+                    checkDeviceInitStatus(deviceId)
+                } else {
+                    Toast.makeText(this, "定位权限未授予", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     
@@ -1763,6 +1874,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
 
     companion object {
         private const val REQUEST_PHONE_STATE_PERMISSION = 1001
+        private const val REQUEST_LOCATION_PERMISSION = 1002
     }
     
 }

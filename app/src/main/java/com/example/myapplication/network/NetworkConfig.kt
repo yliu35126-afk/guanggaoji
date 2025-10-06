@@ -50,7 +50,7 @@ object NetworkConfig {
             configured
         } else {
             val host = host()
-            "http://$host:2346"
+            "http://$host:3001"
         }
         Log.d(TAG, "Socket.IO URL resolved: $url")
         return url

@@ -94,7 +94,7 @@ class WebSocketManager private constructor() {
         Log.d(TAG, "=== WebSocket管理器初始化 (重构版) ===")
         Log.d(TAG, "设备ID: $deviceId")
         Log.d(TAG, "服务器地址: $SERVER_URL")
-        Log.d(TAG, "Socket.IO路径: /im/socket.io/")
+        Log.d(TAG, "Socket.IO路径: ${com.example.myapplication.network.NetworkConfig.socketPath()}")
         Log.d(TAG, "心跳间隔: ${HEARTBEAT_INTERVAL}ms")
         Log.d(TAG, "最大重连次数: $MAX_RECONNECT_ATTEMPTS")
     }
@@ -112,14 +112,14 @@ class WebSocketManager private constructor() {
             // 断开现有连接
             disconnect()
             
-            // 配置Socket.IO选项（修复 xhr poll error：强制仅使用 websocket，并校正路径）
+            // 配置Socket.IO选项：优先WebSocket，允许回退到polling，提升复杂网络下的连通性
             val options = IO.Options().apply {
-                transports = arrayOf("websocket")
+                transports = arrayOf("websocket", "polling")
                 timeout = 30000
-                reconnection = false // 禁用自动重连，使用自定义重连逻辑
+                reconnection = true
                 forceNew = true
                 // 与服务端/Nginx一致的 Socket.IO 代理路径
-                path = "/im/socket.io/"
+                path = com.example.myapplication.network.NetworkConfig.socketPath()
             }
             
             socket = IO.socket(SERVER_URL, options)
@@ -242,19 +242,23 @@ class WebSocketManager private constructor() {
             on("lottery_command", Emitter.Listener { args ->
                 try {
                     if (args.isNotEmpty()) {
-                        val data = args[0] as JSONObject
+                        val data = when (val raw = args[0]) {
+                            is JSONObject -> raw
+                            is String -> JSONObject(raw)
+                            else -> JSONObject(raw.toString())
+                        }
                         Log.d(TAG, "🎯 收到抽奖指令: $data")
-                        
+
                         val command = LotteryCommand(
-                            userId = data.getString("user_id"),
-                            deviceId = data.getString("device_id"),
-                            lotteryType = data.getInt("lottery_type"),
+                            userId = jsonGetString(data, "user_id"),
+                            deviceId = jsonGetString(data, "device_id"),
+                            lotteryType = jsonGetInt(data, "lottery_type"),
                             userName = data.optString("user_name", null),
                             userPhone = data.optString("user_phone", null),
-                            orderId = data.getInt("order_id"),
-                            orderAmount = data.getDouble("order_amount"),
-                            configId = data.getString("config_id"),
-                            timestamp = data.getString("timestamp")
+                            orderId = jsonGetInt(data, "order_id"),
+                            orderAmount = jsonGetDouble(data, "order_amount"),
+                            configId = jsonGetString(data, "config_id"),
+                            timestamp = jsonGetString(data, "timestamp")
                         )
                         
                         gameCallback?.onLotteryCommand(command)
@@ -325,6 +329,35 @@ class WebSocketManager private constructor() {
         }
     }
     
+    // -------- JSON 兼容工具函数（处理字符串/数字类型混用） --------
+    private fun jsonGetString(obj: JSONObject, key: String): String {
+        val v = obj.opt(key)
+        return when (v) {
+            is String -> v
+            is Number -> v.toString()
+            JSONObject.NULL -> ""
+            else -> v?.toString() ?: ""
+        }
+    }
+
+    private fun jsonGetInt(obj: JSONObject, key: String): Int {
+        val v = obj.opt(key)
+        return when (v) {
+            is Number -> (v as Number).toInt()
+            is String -> v.toIntOrNull() ?: 0
+            else -> 0
+        }
+    }
+
+    private fun jsonGetDouble(obj: JSONObject, key: String): Double {
+        val v = obj.opt(key)
+        return when (v) {
+            is Number -> (v as Number).toDouble()
+            is String -> v.toDoubleOrNull() ?: 0.0
+            else -> 0.0
+        }
+    }
+
     /**
      * 发送抽奖结果 - 重构版本
      */

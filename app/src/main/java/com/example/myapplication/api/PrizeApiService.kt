@@ -67,6 +67,16 @@ interface PrizeApiService {
     fun initDevice(
         @Field("device_id") deviceId: String
     ): Call<DeviceInitResponse>
+
+    /**
+     * 更新设备安装位置
+     */
+    @FormUrlEncoded
+    @POST("index.php/api/device/updateLocation")
+    fun updateInstallLocation(
+        @Field("device_id") deviceId: String,
+        @Field("install_location") installLocation: String
+    ): Call<DeviceRegisterResponse>
     
     /**
      * 根据设备ID和配置ID获取分润奖品数据

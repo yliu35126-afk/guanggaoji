@@ -4,17 +4,21 @@ plugins {
 }
 
 // 构建完成后复制并重命名 APK，追加时间戳避免文件名重复（Windows 友好）
+// 局域网IP注入：可通过 Gradle 属性 LAN_IP 或环境变量注入
+val LAN_IP: String = (project.findProperty("LAN_IP") as String?)
+    ?: System.getenv("LAN_IP")
+    ?: "192.168.1.2"
 
 android {
     namespace = "com.example.myapplication"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
-        minSdk = 24
-        targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        applicationId = "com.yiqilishi.lottery.app"  // 使用项目专用的包名
+        minSdk = 21  // 恢复到21，保持稳定性
+        targetSdk = 33  // 满足Google Play要求的最低版本
+        versionCode = 5
+        versionName = "1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,10 +30,21 @@ android {
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+            // 显式启用所有签名方案，兼容老设备（V1）与新设备（V2/V3）
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            isDebuggable = true
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -38,6 +53,21 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            // 线上使用 Nginx 反向代理路径 /im/socket.io/，避免直连 3001 端口被防火墙或内网限制
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+        }
+        // 线上安装备用包（避免已安装不同签名导致“无法安装”）：增加包名后缀
+        create("releaseAlt") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+            applicationIdSuffix = ".prod"
+            versionNameSuffix = "-prod"
+            matchingFallbacks += listOf("release")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            // 修复WebSocket连接问题：使用正确的Socket.IO路径
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
@@ -47,10 +77,29 @@ android {
             initWith(getByName("release"))
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
-            // 避免和正式包签名/包名冲突（如设备上残留旧包）
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
+            // 为避免与已安装但不同签名的包冲突，使用独立包名后缀
+            applicationIdSuffix = ".local"
+            // 保持与正式包一致的包名，避免部分设备/Launcher 对带后缀包名解析异常
+            //（如桌面无法解析 LAUNCHER 或多个透明图标）
+            // 如果需要区分，可改为 versionNameSuffix 或内部开关而非包名后缀
+            // applicationIdSuffix = ".dev"
+            versionNameSuffix = "-local"
             matchingFallbacks += listOf("release")
+            // 本地联调安装包（模拟器）：使用 10.0.2.2 映射主机
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+        }
+        // 备用安装方案：更改包名后缀，规避已安装不同签名导致的“App 未安装”
+        create("portable") {
+            initWith(getByName("debug"))
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+            applicationIdSuffix = ".portable"
+            versionNameSuffix = "-portable"
+            matchingFallbacks += listOf("debug")
+            // 真机联调安装包：统一使用线上地址
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
@@ -67,6 +116,17 @@ android {
     }
     kotlinOptions {
         jvmTarget = "11"
+    }
+
+    // 明确指定主清单文件路径，避免因 AGP/SourceSets 配置导致未合并正确的 Manifest
+    sourceSets {
+        getByName("main") {
+            manifest.srcFile("src/main/AndroidManifest.xml")
+        }
+        // 显式指定 installable 变体的清单，确保 MAIN/LAUNCHER 合并到最终 Manifest
+        getByName("installable") {
+            manifest.srcFile("src/installable/AndroidManifest.xml")
+        }
     }
 }
 
@@ -87,6 +147,22 @@ tasks.register<Copy>("renameReleaseApk") {
     rename { "yiqilishi-release-${timestamp}.apk" }
 }
 
+// 复制 releaseAlt 生成的 APK 到 app/app 目录并追加时间戳，便于分发
+tasks.register<Copy>("renameReleaseAltApk") {
+    val src = layout.buildDirectory.file("outputs/apk/releaseAlt/app-releaseAlt.apk")
+    from(src)
+    into(file("${project.projectDir}/app"))
+    rename { "yiqilishi-releaseAlt-${timestamp}.apk" }
+}
+
+// 便携安装包重命名复制
+tasks.register<Copy>("renamePortableApk") {
+    val src = layout.buildDirectory.file("outputs/apk/portable/app-portable.apk")
+    from(src)
+    into(file("${project.projectDir}/app"))
+    rename { "yiqilishi-portable-${timestamp}.apk" }
+}
+
 // 某些AGP版本不会生成 assembleInstallable 任务，这里不强行绑定，避免构建失败
 
 // 避免在配置期直接查找任务导致构建失败，改为遍历匹配
@@ -94,8 +170,14 @@ tasks.configureEach {
     if (name == "assembleRelease") {
         finalizedBy("renameReleaseApk")
     }
+    if (name == "assembleReleaseAlt") {
+        finalizedBy("renameReleaseAltApk")
+    }
     if (name == "assembleInstallable") {
         finalizedBy("renameInstallableApk")
+    }
+    if (name == "assemblePortable") {
+        finalizedBy("renamePortableApk")
     }
 }
 
@@ -116,7 +198,10 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     
     // WebSocket相关依赖
-    implementation("io.socket:socket.io-client:2.1.0")
+    implementation("io.socket:socket.io-client:2.1.0") {
+        // 解决 Lint DuplicatePlatformClasses：排除与 Android 自带 org.json 冲突的依赖
+        exclude(group = "org.json", module = "json")
+    }
     
     // 图片加载库
     implementation("com.github.bumptech.glide:glide:4.15.1")
