@@ -17,16 +17,21 @@ const pool = mysql.createPool(dbConfig);
 
 // 配置CORS - 从config.js获取
 app.use(cors({
-    origin: config.cors.origins,
+    origin: config.corsOrigins,
     credentials: true
 }));
 
 const io = socketIo(server, {
     cors: {
-        origin: config.cors.origins,
+        origin: config.corsOrigins,
         methods: ['GET', 'POST'],
         credentials: true
-    }
+    },
+    // 与微信开发者工具/小程序 Engine.IO 握手保持一致，使用带结尾斜杠的路径
+    path: '/im/socket.io/',
+    transports: ['websocket', 'polling'],
+    // 兼容旧版 Engine.IO v3（Android 客户端 2.x）
+    allowEIO3: true
 });
 
 app.use(express.json());
@@ -534,14 +539,24 @@ async function testDBConnection() {
 // 验证设备是否存在的函数
 async function verifyDevice(deviceId) {
     try {
-        const response = await axios.post(`${config.apiBaseUrl}/device/info`, {
-            device_id: deviceId
-        }, {
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded'
-            }
+        // 以 x-www-form-urlencoded 正确编码请求体，确保后端能接收 device_id
+        // 同时兼容设备码（device_code，例如 DEV_...），避免仅按 device_id 查找导致误判
+        const params = new URLSearchParams();
+        params.append('device_id', deviceId);
+        params.append('device_code', deviceId);
+        params.append('is_debug', '1');
+        const response = await axios.post(`${config.apiBaseUrl}/device/info`, params, {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
         });
-        return response.data.code === 1;
+        const ok = response && response.data && response.data.code === 1;
+        if (!ok) {
+            console.warn('⚠️ 设备验证未通过:', {
+                deviceId,
+                api: `${config.apiBaseUrl}/device/info`,
+                resp: response && response.data
+            });
+        }
+        return ok;
     } catch (error) {
         console.log(`设备验证失败: ${deviceId}`, error.message);
         return false;
@@ -552,6 +567,27 @@ async function verifyDevice(deviceId) {
 io.on('connection', (socket) => {
     console.log(`新连接: ${socket.id}`);
 
+    // 后台管理端注册
+    socket.on('admin_register', (data) => {
+        console.log(`后台管理端连接: ${socket.id}`);
+        socket.join('admin_room');
+        socket.emit('admin_register_response', {
+            success: true,
+            message: '后台管理端连接成功'
+        });
+        
+        // 发送当前设备状态
+        const deviceList = Array.from(devices.values()).map(device => ({
+            device_id: device.device_id,
+            device_type: device.device_type,
+            status: 'online',
+            connected_at: device.connected_at,
+            last_heartbeat: device.last_heartbeat
+        }));
+        
+        socket.emit('device_list_update', deviceList);
+    });
+
     // 设备注册
     socket.on('device_register', async (data) => {
         const { device_id, device_type = 'android' } = data;
@@ -561,8 +597,15 @@ io.on('connection', (socket) => {
             return;
         }
 
-        // 验证设备是否存在
-        const isValidDevice = await verifyDevice(device_id);
+        // 开发模式放宽校验：允许临时设备注册，解除本地闭环阻塞
+        const DEV_FORCE = (process.env.NODE_ENV === 'development') && (data.force_test === true || process.env.FORCE_DEVICE_REGISTER === 'true');
+
+        // 验证设备是否存在（非开发模式或未开启强制时严格校验）
+        let isValidDevice = true;
+        if (!DEV_FORCE) {
+            isValidDevice = await verifyDevice(device_id);
+        }
+        
         if (!isValidDevice) {
             socket.emit('device_register_response', {
                 success: false,
@@ -571,7 +614,7 @@ io.on('connection', (socket) => {
             return;
         }
 
-        // 注册设备
+        // 注册设备（开发模式下允许临时设备信息）
         devices.set(socket.id, {
             device_id,
             device_type,
@@ -585,13 +628,23 @@ io.on('connection', (socket) => {
         socket.join(roomName);
         deviceRooms.set(device_id, roomName);
 
-        console.log(`设备注册成功: ${device_id} (${socket.id})`);
+        console.log(`设备注册成功${DEV_FORCE ? '（开发模式临时设备）' : ''}: ${device_id} (${socket.id})`);
         
         socket.emit('device_register_response', {
             success: true,
-            message: '设备注册成功',
+            message: DEV_FORCE ? '设备注册成功（开发模式）' : '设备注册成功',
             device_id,
             room: roomName
+        });
+
+        // 向后台管理端广播设备上线（包含 is_online 供后台表格直接更新）
+        socket.to('admin_room').emit('device_status_change', {
+            device_id,
+            device_type,
+            status: 'online',
+            is_online: 1,
+            connected_at: new Date(),
+            last_heartbeat: new Date()
         });
     });
 
@@ -743,6 +796,15 @@ io.on('connection', (socket) => {
             connection.release();
         }
         
+        // 开发环境强制测试模式：允许跳过支付校验，使用传入的订单参数
+        if (!existingOrder && process.env.NODE_ENV !== 'production' && data && data.force_test === true) {
+            const fakeId = data.order_id || Date.now();
+            const fakeNo = `TEST_${Date.now()}`;
+            const fakeAmount = parseFloat(data.order_amount || data.amount || 1.00);
+            existingOrder = { id: fakeId, order_id: fakeNo, order_amount: fakeAmount };
+            console.warn(`⚠️ 开发模式启用 force_test，使用模拟订单: ID=${fakeId}, 订单号=${fakeNo}, 金额=${fakeAmount}元`);
+        }
+        
         // 如果没有找到已支付订单，返回错误
         if (!existingOrder) {
             socket.emit('error', { 
@@ -827,6 +889,12 @@ io.on('connection', (socket) => {
         const device = devices.get(socket.id);
         if (!device) {
             socket.emit('error', { message: '设备未注册' });
+            return;
+        }
+
+        // 防御：payload 为空或类型不正确时不再崩溃
+        if (!data || typeof data !== 'object') {
+            console.warn('⚠️ 设备返回抽奖结果 payload 无效，忽略处理:', data);
             return;
         }
 
@@ -937,6 +1005,15 @@ io.on('connection', (socket) => {
             }
             devices.delete(socket.id);
             console.log(`设备断开: ${device.device_id}`);
+            
+            // 向后台管理端广播设备下线（包含 is_online 供后台表格直接更新）
+            socket.to('admin_room').emit('device_status_change', {
+                device_id: device.device_id,
+                device_type: device.device_type,
+                status: 'offline',
+                is_online: 0,
+                disconnected_at: new Date()
+            });
         }
 
         // 清理用户信息
@@ -957,35 +1034,39 @@ io.on('connection', (socket) => {
     });
 });
 
-// HTTP API接口
-app.get('/status', (req, res) => {
-    res.json({
-        success: true,
-        server: 'TV Demo WebSocket Server',
-        timestamp: new Date().toISOString(),
-        connections: {
-            total: devices.size + users.size,
-            devices: devices.size,
-            users: users.size
-        },
-        rooms: Array.from(deviceRooms.keys())
+// HTTP API接口（调试接口按环境开关）
+// 默认关闭；仅当明确设置 ENABLE_DEBUG_ROUTES=true 时开启
+const ENABLE_DEBUG_ROUTES = process.env.ENABLE_DEBUG_ROUTES === 'true' || process.env.ENABLE_DEBUG_ROUTES === '1';
+if (ENABLE_DEBUG_ROUTES) {
+    app.get('/status', (req, res) => {
+        res.json({
+            success: true,
+            server: 'TV Demo WebSocket Server',
+            timestamp: new Date().toISOString(),
+            connections: {
+                total: devices.size + users.size,
+                devices: devices.size,
+                users: users.size
+            },
+            rooms: Array.from(deviceRooms.keys())
+        });
     });
-});
 
-app.get('/devices', (req, res) => {
-    const deviceList = Array.from(devices.values()).map(device => ({
-        device_id: device.device_id,
-        device_type: device.device_type,
-        connected_at: device.connected_at,
-        last_heartbeat: device.last_heartbeat
-    }));
-    
-    res.json({
-        success: true,
-        devices: deviceList,
-        total: deviceList.length
+    app.get('/devices', (req, res) => {
+        const deviceList = Array.from(devices.values()).map(device => ({
+            device_id: device.device_id,
+            device_type: device.device_type,
+            connected_at: device.connected_at,
+            last_heartbeat: device.last_heartbeat
+        }));
+        
+        res.json({
+            success: true,
+            devices: deviceList,
+            total: deviceList.length
+        });
     });
-});
+}
 
 // 查询订单接口
 app.get('/orders', async (req, res) => {
@@ -1063,12 +1144,16 @@ app.get('/orders/:id', async (req, res) => {
 });
 
 // 启动服务器
-server.listen(config.server.port, async () => {
-    console.log(`🚀 TV Demo WebSocket服务器启动成功!`);
-    console.log(`📡 端口: ${config.server.port}`);
-    console.log(`🌐 状态接口: http://localhost:${config.server.port}/status`);
-    console.log(`📱 设备列表: http://localhost:${config.server.port}/devices`);
-    console.log(`⏰ 启动时间: ${new Date().toLocaleString()}`);
+server.listen(config.port, '0.0.0.0', async () => {
+    console.log(`🌍 WebSocket服务器环境: ${config.IS_ONLINE ? '线上' : '本地'}`);
+    console.log(`🚀 端口: ${config.port}`);
+    console.log(`🔗 API地址: ${config.apiBaseUrl}`);
+    console.log(`🚀 WebSocket服务器启动成功!`);
+    console.log(`📡 端口: ${config.port}`);
+    console.log(`🌐 本地访问: http://127.0.0.1:${config.port}/status`);
+    console.log(`📱 模拟器访问: http://10.0.2.2:${config.port}/status`);
+    console.log(`📱 设备列表: http://127.0.0.1:${config.port}/devices`);
+    console.log(`⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}`);
     
     // 测试数据库连接
     await testDBConnection();

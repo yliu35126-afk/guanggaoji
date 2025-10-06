@@ -21,6 +21,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 url: $.fn.bootstrapTable.defaults.extend.index_url,
                 pk: 'id',
                 sortName: 'id',
+                toolbar: '#toolbar',
                 columns: [
                     [
                         {checkbox: true},
@@ -63,6 +64,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=pending',
                 pk: 'id',
                 sortName: 'id',
+                toolbar: '#toolbar-pending',
                 columns: [
                     [
                         {checkbox: true},
@@ -99,6 +101,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=available',
                 pk: 'id',
                 sortName: 'id',
+                toolbar: '#toolbar-available',
                 columns: [
                     [
                         {checkbox: true},
@@ -475,6 +478,37 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         Toastr.error(__('网络错误'));
                     }
                 });
+            });
+
+            // 处理标签页切换时的工具栏显示
+            $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+                var target = $(e.target).attr("href");
+                if (target === '#one') {
+                    // 分润记录标签页
+                    table.bootstrapTable('resetView');
+                } else if (target === '#pending') {
+                    // 待提现标签页
+                    tablePending.bootstrapTable('resetView');
+                } else if (target === '#available') {
+                    // 可提现标签页
+                    tableAvailable.bootstrapTable('resetView');
+                }
+            });
+
+            // 确保按钮状态正确更新
+            table.on('check.bs.table uncheck.bs.table check-all.bs.table uncheck-all.bs.table', function () {
+                var ids = Table.api.selectedids(table);
+                $('#toolbar .btn-batch-audit, #toolbar .btn-del').toggleClass('disabled', !ids.length);
+            });
+
+            tablePending.on('check.bs.table uncheck.bs.table check-all.bs.table uncheck-all.bs.table', function () {
+                var ids = Table.api.selectedids(tablePending);
+                $('#toolbar-pending .btn-export-pending, #toolbar-pending .btn-batch-pay-pending').toggleClass('disabled', !ids.length);
+            });
+
+            tableAvailable.on('check.bs.table uncheck.bs.table check-all.bs.table uncheck-all.bs.table', function () {
+                var ids = Table.api.selectedids(tableAvailable);
+                $('#toolbar-available .btn-export-available, #toolbar-available .btn-batch-pay-available').toggleClass('disabled', !ids.length);
             });
         },
         detail: function () {

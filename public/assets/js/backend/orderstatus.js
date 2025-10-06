@@ -437,6 +437,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             }, function (data, ret) {
                 if (ret.code === 1) {
                     var history = ret.data.history || [];
+                    // 缓存本次查询的历史记录，供详情弹窗使用
+                    Controller._lastHistory = history;
                     Controller.renderHistoryTable(history);
                     $('#historyCount').text(history.length);
                 }
@@ -472,6 +474,36 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 `;
             });
             $('#historyTableBody').html(html);
+        },
+
+        // 展示变更详情弹窗（包含 IP 归属地）
+        showChangeDetail: function (logId) {
+            var list = Controller._lastHistory || [];
+            var item = null;
+            for (var i = 0; i < list.length; i++) {
+                if (String(list[i].id) === String(logId)) {
+                    item = list[i];
+                    break;
+                }
+            }
+            if (!item) {
+                Toastr.error('未找到该变更记录');
+                return;
+            }
+
+            $('#modalChangeTime').text(item.change_time || item.createtime_text || '-');
+            $('#modalOperator').text(item.operator_name || '-');
+            $('#modalOperatorType').text(item.operator_type || '-');
+            $('#modalIpAddress').text(item.ip_address || '-');
+            $('#modalUserAgent').text(item.user_agent || '-');
+            $('#modalOldOrderStatus').text(item.old_order_status_text || '-');
+            $('#modalNewOrderStatus').text(item.new_order_status_text || '-');
+            $('#modalOldPayStatus').text(item.old_pay_status_text || '-');
+            $('#modalNewPayStatus').text(item.new_pay_status_text || '-');
+            $('#modalChangeReason').text(item.reason || '-');
+            $('#modalIpLocation').text(item.ip_location || '-');
+
+            $('#changeDetailModal').modal('show');
         }
     };
 

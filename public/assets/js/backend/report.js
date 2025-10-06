@@ -4,7 +4,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             // 延迟加载所需的图表与组件
             require(['echarts', 'layer', 'bootstrap-datetimepicker', 'moment'], function (echarts, Layer, undefined2, moment) {
                 var Config = window.Config || {};
-                var moduleUrl = (Config.moduleurl || '/gWRGDVqZTd.php/admin');
+                var moduleUrl = (Config.moduleurl || '/gWRGDVqZTd.php');
                 // 初始化日期输入（使用 bootstrap-datetimepicker）
                 function initDatePickers() {
                     var startDefault = moment().subtract(7, 'days').format('YYYY-MM-DD');

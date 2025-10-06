@@ -7,6 +7,8 @@ use app\common\library\ReferralService;
 use app\common\model\ReferralRelation;
 use think\Db;
 use think\Exception;
+use app\common\library\ReferralPermissionService;
+
 use think\exception\PDOException;
 
 /**
@@ -33,7 +35,7 @@ class Referral extends Backend
     {
         if ($this->request->isAjax()) {
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit);
+            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit, $this->auth->id);
             return json($result);
         }
         return $this->view->fetch();
@@ -46,7 +48,7 @@ class Referral extends Backend
     {
         if ($this->request->isAjax()) {
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit);
+            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit, $this->auth->id);
             return json($result);
         }
         return $this->view->fetch();
@@ -59,7 +61,7 @@ class Referral extends Backend
     {
         if ($this->request->isAjax()) {
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRewardsList($where, $sort, $order, $limit);
+            $result = ReferralService::getReferralRewardsList($where, $sort, $order, $limit, $this->auth->id);
             return json($result);
         }
         return $this->view->fetch();

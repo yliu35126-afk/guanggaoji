@@ -69,7 +69,7 @@ class Admin extends Model
      */
     public function getUserIdsByGroupName($groupName)
     {
-        $group = model('AuthGroup')->where('name', $groupName)
+        $group = \app\admin\model\AuthGroup::where('name', $groupName)
             ->where('status', 'normal')
             ->find();
             
@@ -77,7 +77,7 @@ class Admin extends Model
             return [];
         }
         
-        return model('AuthGroupAccess')->where('group_id', $group->id)->column('uid');
+        return \app\admin\model\AuthGroupAccess::where('group_id', $group->id)->column('uid');
     }
 
     /**

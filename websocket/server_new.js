@@ -94,7 +94,7 @@ server.listen(PORT, () => {
     console.log(`🚀 WebSocket服务器启动成功！`);
     console.log(`📡 端口: ${PORT}`);
     console.log(`🌐 CORS允许来源: ${config.cors.origins.join(', ')}`);
-    console.log(`📊 服务器状态: http://localhost:${PORT}/health`);
+    console.log(`📊 服务器状态: http://127.0.0.1:${PORT}/health`);
     console.log(`⏰ 启动时间: ${new Date().toISOString()}`);
     
     // 启动心跳检查服务（仅监控超时，不主动发送）

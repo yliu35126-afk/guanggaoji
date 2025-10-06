@@ -2,13 +2,13 @@
   "api_config": {
     "base_urls": {
       "production": "https://yiqilishi.com.cn",
-      "development": "http://127.0.0.1:8000"
+      "development": "https://yiqilishi.com.cn"
     },
     "endpoints": {
       "api_base": "/api",
       "admin_base": "/index.php/api"
     },
-    "current_environment": "development"
+    "current_environment": "production"
   },
   "unified_endpoints": {
     "auth": {

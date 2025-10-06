@@ -55,6 +55,9 @@ class Jiangpin extends Api
             // 状态过滤 - 只显示正常状态的奖品
             $where['status'] = 1;
             
+            // 供应商奖品基本条件：supplier_user_id > 0
+            $where['supplier_user_id'] = ['>', 0];
+            
             // 供应商过滤
             if (!empty($supplierUserIds)) {
                 $where['supplier_user_id'] = ['in', $supplierUserIds];

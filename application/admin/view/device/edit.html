@@ -425,35 +425,15 @@
                 <div class="row">
                     <!-- 左侧奖品选择区域 -->
                     <div class="col-md-8">
-                        <!-- 搜索和筛选工具栏 -->
-                        <div class="panel panel-default" style="margin-bottom: 15px;">
-                            <div class="panel-body" style="padding: 10px;">
-                                <div class="row">
-                                    <div class="col-md-6">
-                                        <div class="input-group input-group-sm">
-                                            <span class="input-group-addon"><i class="fa fa-search"></i></span>
-                                            <input type="text" id="prize-search" class="form-control" placeholder="搜索奖品名称..." onkeyup="filterPrizes()">
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <select id="prize-category-filter" class="form-control input-sm" onchange="filterPrizes()">
-                                            <option value="">全部分类</option>
-                                            <option value="实物">实物奖品</option>
-                                            <option value="虚拟">虚拟奖品</option>
-                                            <option value="优惠券">优惠券</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="btn-group btn-group-sm" style="width: 100%;">
-                                            <button type="button" class="btn btn-default" onclick="selectAllVisiblePrizes()" title="选择当前页面所有可见奖品">
-                                                <i class="fa fa-check-square-o"></i> 全选
-                                            </button>
-                                            <button type="button" class="btn btn-default" onclick="clearAllPrizes()" title="清空所有选择">
-                                                <i class="fa fa-square-o"></i> 清空
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
+                        <!-- 精简：仅保留全选/取消全选按钮 -->
+                        <div class="text-right" style="margin-bottom: 10px;">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-default" onclick="selectAllVisiblePrizes()">
+                                    <i class="fa fa-check-square-o"></i> 全选
+                                </button>
+                                <button type="button" class="btn btn-default" onclick="clearAllPrizes()">
+                                    <i class="fa fa-square-o"></i> 取消全选
+                                </button>
                             </div>
                         </div>
                         
@@ -680,49 +660,25 @@
 // CSS样式
 var prizeStyles = document.createElement('style');
 prizeStyles.textContent = `
-    .prize-item {
-        transition: all 0.3s ease;
-    }
-    .prize-item:hover {
-        border-color: #5cb85c !important;
-        box-shadow: 0 2px 5px rgba(92, 184, 92, 0.3);
-    }
-    .slot-cell {
-        height: 80px !important;
-        font-size: 12px !important;
-        flex: 1 !important;
-        min-width: 80px !important;
-        max-width: none !important;
-    }
-    .slot-row {
-        display: flex !important;
-        width: 100% !important;
-        margin-bottom: 5px !important;
-    }
-    .slot-row > div[style*="height: 50px"] {
-        height: 80px !important;
-        flex: 1 !important;
-        min-width: 80px !important;
-    }
-    .prize-item.selected {
-        border-color: #5cb85c !important;
-        background-color: #f0f8f0 !important;
-    }
-    .modal.fade.in {
-        display: block !important;
-        z-index: 2050 !important;
-    }
-    .modal-backdrop {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        background-color: #000;
-        opacity: 0.5;
-        z-index: 2040;
-    }
-    #prizeModal { z-index: 2050 !important; }
+    /* 仅在奖品弹窗内的卡片交互效果 */
+    #prizeModal .prize-item { transition: all 0.3s ease; }
+    #prizeModal .prize-item:hover { border-color: #5cb85c; box-shadow: 0 2px 5px rgba(92,184,92,0.3); }
+    #prizeModal .prize-item.selected { border-color: #5cb85c; background-color: #f0f8f0; }
+
+    /* 允许弹窗正文滚动（修复内容过长无法上下滑动） */
+    .modal .modal-body { max-height: 70vh; overflow-y: auto; }
+
+    /* 缩小奖品弹窗整体尺寸 */
+    #prizeModal .modal-dialog { max-width: 900px; width: 88%; }
+    #prizeModal .modal-content { border-radius: 6px; }
+    #prizeModal .modal-header, #prizeModal .modal-footer { padding: 10px 12px; }
+    #prizeModal .modal-body { padding: 12px; }
+
+    /* 高亮当前APP展示的价格专区卡片 */
+    .selected-config-card { position: relative; }
+    .selected-config-card.current { border: 2px solid #f0ad4e !important; box-shadow: 0 0 8px rgba(240,173,78,0.45); }
+    .selected-config-card .current-badge { position: absolute; left: 8px; top: 6px; }
+    .selected-config-card .current-banner { position: absolute; right: 8px; top: 6px; background: #f0ad4e; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 3px; }
 `;
 document.head.appendChild(prizeStyles);
 
@@ -1056,7 +1012,7 @@ function renderSelectedConfigs() {
         var configAmount = configText.split(' - ')[1] || '';
         
         html += '<div class="col-md-6 col-lg-4" style="margin-bottom: 10px;">';
-        html += '<div class="well well-sm" style="margin-bottom: 0; position: relative;">';
+        html += '<div class="well well-sm selected-config-card" data-config-id="' + configId + '" style="margin-bottom: 0; position: relative;">';
         html += '<button type="button" class="close" onclick="quickRemoveConfig(\'' + configId + '\')" style="position: absolute; top: 5px; right: 8px;">&times;</button>';
         html += '<div style="padding-right: 20px;">';
         html += '<strong>' + configName + '</strong><br>';
@@ -1075,6 +1031,9 @@ function renderSelectedConfigs() {
     
     // 更新快速选择下拉框
     updateQuickSelect();
+
+    // 渲染完成后，尝试高亮当前APP展示的配置
+    fetchAndHighlightCurrentConfig();
 }
 
 // 快速添加配置
@@ -1231,6 +1190,35 @@ function updateCurrentProfitConfig() {
     console.log('Current profit config ID:', currentProfitConfigId);
 }
 
+// 获取后端记录的“当前APP展示”配置并高亮
+function fetchAndHighlightCurrentConfig() {
+    if (typeof $ === 'undefined') { setTimeout(fetchAndHighlightCurrentConfig, 100); return; }
+    var deviceId = $('#c-device_id').val();
+    if (!deviceId) { return; }
+    $.get('/index.php/api/device/currentConfig', { device_id: deviceId })
+        .done(function(res){
+            if (res && res.code === 1 && res.data && res.data.config_id) {
+                highlightCurrentConfig(String(res.data.config_id), res.data);
+            }
+        })
+        .fail(function(){ /* 忽略网络错误 */ });
+}
+
+// 高亮指定configId的卡片，并加标识
+function highlightCurrentConfig(configId, info) {
+    var $cards = $('.selected-config-card');
+    $cards.removeClass('current');
+    $cards.find('.current-badge,.current-banner').remove();
+    var $target = $cards.filter('[data-config-id="' + configId + '"]');
+    if ($target.length) {
+        $target.addClass('current');
+        $target.append('<span class="label label-warning current-badge"><i class="fa fa-mobile"></i> 当前APP展示</span>');
+        var text = 'APP: ' + (info && info.config_name ? info.config_name : ('配置ID ' + configId));
+        if (info && info.lottery_amount) { text += ' · ¥' + parseFloat(info.lottery_amount).toFixed(2); }
+        $target.append('<div class="current-banner">' + text + '</div>');
+    }
+}
+
 
 function updatePrizePreviewForConfig() {
     var previewInfo = document.getElementById('config-preview-info');
@@ -1308,6 +1296,8 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // 初始化当前分润配置
     updateCurrentProfitConfig();
+    // 页面初次加载尝试高亮
+    fetchAndHighlightCurrentConfig();
     // 移除自动调用预览更新，只在点击奖品按钮时才更新预览
     
     if (checkedBoxes.length === 0) {
@@ -2271,11 +2261,11 @@ function selectPriceType(prizeId, priceType, buttonElement) {
     
     // 更新选中价格显示
     var selectedPriceDiv = document.getElementById('selected-price-' + prizeId);
-    if (selectedPrizeDiv) {
+    if (selectedPriceDiv) {
         var priceText = buttonElement.textContent.trim();
         var priceValue = priceText.split('¥')[1];
         var priceLabel = priceType === 'original' ? '原价' : '活动价';
-        selectedPrizeDiv.innerHTML = '已选: ' + priceLabel + ' ¥' + priceValue;
+        selectedPriceDiv.innerHTML = '已选: ' + priceLabel + ' ¥' + priceValue;
     }
     
     // 保存价格类型选择到selectedPrizes数组中

@@ -13,18 +13,22 @@ Route::post('pay/create', 'pay/create');        // 创建支付订单
 Route::post('pay/query', 'pay/query');          // 查询支付状态
 Route::post('pay/notify', 'pay/notify');        // 微信支付回调（无需token）
 
-// 调试辅助接口
-Route::get('debug/profits', 'debug/profits');
-Route::get('debug/orders', 'debug/orders');
-Route::post('debug/createorder', 'debug/createorder');
-Route::get('debug/ordercolumns', 'debug/ordercolumns');
+// 调试辅助接口（仅在调试模式启用）
+if (function_exists('config') && config('app_debug') === true) {
+    Route::get('debug/profits', 'debug/profits');
+    Route::get('debug/orders', 'debug/orders');
+    Route::post('debug/createorder', 'debug/createorder');
+    Route::get('debug/ordercolumns', 'debug/ordercolumns');
+}
 
 // 小程序二维码相关路由
 Route::post('qrcode/generate', 'Qrcode/generate');
 Route::get('qrcode/getDeviceQr', 'Qrcode/getDeviceQr');
 
-// 小程序码生成（测试）
-Route::get('minicode/test', 'MiniQrcode/test');
+// 小程序码生成（测试，仅在调试模式启用）
+if (function_exists('config') && config('app_debug') === true) {
+    Route::get('minicode/test', 'MiniQrcode/test');
+}
 Route::post('minicode/generate', 'MiniQrcode/generate');
 
 // 测试路由
@@ -82,10 +86,12 @@ Route::group('withdraw', function () {
 Route::post('updateStatus', 'Withdraw/updateStatus');
 });
 
-// 商户转账相关（本地/线上统一测试入口）
+// 商户转账相关（按配置开关启用）
 Route::get('transfer/health', 'transferhealth/status');   // 自检转账环境
-Route::post('transfer/create', 'transfertest/create');    // 创建测试转账（需开启pay.test_mode）
-Route::post('transfer/query', 'transfertest/query');      // 查询测试转账（需开启pay.test_mode）
+if (function_exists('config') && (config('pay.test_mode') === true || config('app_debug') === true)) {
+    Route::post('transfer/create', 'transfertest/create');    // 创建测试转账（需开启pay.test_mode）
+    Route::post('transfer/query', 'transfertest/query');      // 查询测试转账（需开启pay.test_mode）
+}
 
 // 抽奖相关API路由
 Route::post('lottery/scan', 'Lottery/scan');              // 扫码核销：解析核销码并返回订单信息
@@ -98,8 +104,10 @@ Route::get('lottery/recent', 'Lottery/recent');           // 获取最近抽奖�
 Route::post('qrcode/generate', 'Qrcode/generate');        // 通用二维码生成
 Route::get('qrcode/verify', 'Qrcode/verify');             // 核销码二维码生成
 
-// 支付调试相关（仅本地联调使用）
-Route::post('pay/mockNotify', 'Pay/mockNotify');          // 模拟微信支付通知，置订单为已支付并触发后续逻辑
+// 支付调试相关（仅在测试模式或调试模式启用）
+if (function_exists('config') && (config('pay.test_mode') === true || config('app_debug') === true)) {
+    Route::post('pay/mockNotify', 'Pay/mockNotify');          // 模拟微信支付通知，置订单为已支付并触发后续逻辑
+}
 
 // 奖品相关API路由
 Route::get('prizeapi/list', 'Prizeapi/list');             // 获取奖品列表

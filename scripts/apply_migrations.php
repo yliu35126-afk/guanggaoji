@@ -103,6 +103,13 @@ $files = [
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_wechat_bind_tables.sql',
     // 新增：为微信绑定表补充 appid 字段与索引
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_appid_to_wechat_binds.sql',
+    // 新增：日志相关表与归档表
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_admin_log_table.sql',
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_device_location_log_table.sql',
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_order_status_log_table.sql',
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_log_archive_tables.sql',
+    // 新增：自动归档与清理事件（每日定时）
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_log_archarchiving_events.sql',
 ];
 
 $applied = 0;

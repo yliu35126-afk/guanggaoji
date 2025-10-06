@@ -1,6 +1,14 @@
 <?php
 $cdnurl = function_exists('config') ? config('view_replace_str.__CDN__') : '';
 $publicurl = function_exists('config') ? (config('view_replace_str.__PUBLIC__')?:'/') : '/';
+// 根据当前请求环境，智能设置“返回主页”链接，避免误跳到前台
+$homeurl = $publicurl;
+$uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+$script = isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '';
+if (preg_match('#/gWRGDVqZTd\.php#i', $uri . $script) || (isset($_GET['s']) && stripos($_GET['s'], 'admin') !== false)) {
+    // 处于后台入口或admin模块时，返回后台主页
+    $homeurl = '/gWRGDVqZTd.php?s=admin';
+}
 $debug = function_exists('config') ? config('app_debug') : false;
 
 $lang = [
@@ -93,7 +101,7 @@ $langSet == 'en' && $lang = array_combine(array_keys($lang), array_keys($lang));
 
     </div>
     <div class="buttons-container">
-        <a href="<?=$publicurl?>"><?=$lang['Home']?></a>
+        <a href="<?=$homeurl?>"><?=$lang['Home']?></a>
         <a href="javascript:" onclick="history.go(-1)"><?=$lang['Previous Page']?></a>
     </div>
 </div>

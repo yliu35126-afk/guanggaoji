@@ -4,7 +4,7 @@ return array (
   'name' => '广告机系统',
   'beian' => '',
   'cdnurl' => '',
-  'version' => '1.0.3',
+  'version' => '1.0.36',
   'timezone' => 'Asia/Shanghai',
   'forbiddenip' => '',
   'languages' => 

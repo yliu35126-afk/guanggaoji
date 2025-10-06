@@ -620,7 +620,11 @@ class Pay extends Api
                         ->find();
                     
                     if ($paidOrder) {
-                        $wxResult = ['trade_state' => 'SUCCESS'];
+                        // 当检测到已支付订单时，构造包含交易号的结果，避免后续状态服务因缺少transaction_id而更新失败
+                        $wxResult = [
+                            'trade_state' => 'SUCCESS',
+                            'transaction_id' => $paidOrder['wx_transaction_id'] ?? ''
+                        ];
                     }
                 }
             }
@@ -927,7 +931,7 @@ class Pay extends Api
             'appid' => (string)$wechatConfig['miniprogram']['appid'],
             'mch_id' => (string)$wechatConfig['pay']['mch_id'],
             'key' => (string)$wechatConfig['pay']['key'],
-            'notify_url' => isset($wechatConfig['pay']['notify_url']) ? (string)$wechatConfig['pay']['notify_url'] : 'http://127.0.0.1:8000/index.php/api/pay/notify',
+            'notify_url' => isset($wechatConfig['pay']['notify_url']) ? (string)$wechatConfig['pay']['notify_url'] : 'https://yiqilishi.com.cn/index.php/api/pay/notify',
             'test_mode' => $wechatConfig['pay']['test_mode'] ?? false
         ];
         

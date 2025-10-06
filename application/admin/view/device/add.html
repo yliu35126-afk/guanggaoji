@@ -292,7 +292,7 @@
 
 <!-- 奖品选择模态框 -->
 <div class="modal fade" id="prizeModal" tabindex="-1" role="dialog">
-    <div class="modal-dialog modal-lg" role="document" style="width: 90vw; max-width: 1100px; margin: 30px auto;">
+    <div class="modal-dialog modal-lg" role="document" style="width: 98vw; max-width: 1400px; margin: 20px auto;">
         <div class="modal-content">
             <div class="modal-header">
                 <button type="button" class="close" onclick="closeModal()" aria-label="Close">
@@ -527,49 +527,20 @@
 // CSS样式
 var prizeStyles = document.createElement('style');
 prizeStyles.textContent = `
-    .prize-item {
+    /* 仅在奖品选择模态框内生效，避免影响页面其它布局 */
+    #prizeModal .prize-item {
         transition: all 0.3s ease;
     }
-    .prize-item:hover {
-        border-color: #5cb85c !important;
+    #prizeModal .prize-item:hover {
+        border-color: #5cb85c;
         box-shadow: 0 2px 5px rgba(92, 184, 92, 0.3);
     }
-    .slot-cell {
-        height: 80px !important;
-        font-size: 12px !important;
-        flex: 1 !important;
-        min-width: 80px !important;
-        max-width: none !important;
+    #prizeModal .prize-item.selected {
+        border-color: #5cb85c;
+        background-color: #f0f8f0;
     }
-    .slot-row {
-        display: flex !important;
-        width: 100% !important;
-        margin-bottom: 5px !important;
-    }
-    .slot-row > div[style*="height: 50px"] {
-        height: 80px !important;
-        flex: 1 !important;
-        min-width: 80px !important;
-    }
-    .prize-item.selected {
-        border-color: #5cb85c !important;
-        background-color: #f0f8f0 !important;
-    }
-    .modal.fade.in {
-        display: block !important;
-        z-index: 2050 !important;
-    }
-    .modal-backdrop {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        background-color: #000;
-        opacity: 0.5;
-        z-index: 2040;
-    }
-    #prizeModal { z-index: 2050 !important; }
+    /* 保持原有页面的 slot 预览尺寸，不再强制覆盖高度/宽度 */
+    #prizeModal { z-index: 2050; }
 `;
 document.head.appendChild(prizeStyles);
 
@@ -659,7 +630,7 @@ function showPrizeModal(configId) {
             if (typeof fillConfigPrizes === 'function') {
                 fillConfigPrizes(selected, getPositionToSortMapping());
             }
-        }, { merchantId: merchantId });
+        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId) });
     } else {
         // 回退方案：沿用原先的模态框
         document.getElementById('prizeModal').style.display = 'block';
@@ -780,7 +751,8 @@ function loadSupplierPrizes(supplierId) {
     
     // 调用后端接口获取供应商奖品
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', '{:url("device/getSupplierPrizes")}?supplier_id=' + supplierId, true);
+    var currentConfig = window.currentConfigId || currentProfitConfigId || '';
+    xhr.open('GET', '{:url("device/getSupplierPrizes")}?supplier_id=' + supplierId + (currentConfig ? ('&profit_config_id=' + currentConfig) : ''), true);
     xhr.onreadystatechange = function() {
         if (xhr.readyState === 4) {
             if (xhr.status === 200) {
@@ -809,7 +781,8 @@ function loadMerchantPrizes(merchantId) {
     
     // 调用后端接口获取实体商家奖品
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', '{:url("device/getMerchantPrizes")}?merchant_id=' + merchantId, true);
+    var currentConfig = window.currentConfigId || currentProfitConfigId || '';
+    xhr.open('GET', '{:url("device/getMerchantPrizes")}?merchant_id=' + merchantId + (currentConfig ? ('&profit_config_id=' + currentConfig) : ''), true);
     xhr.onreadystatechange = function() {
         if (xhr.readyState === 4) {
             if (xhr.status === 200) {
@@ -835,15 +808,19 @@ function loadMerchantPrizes(merchantId) {
 function renderPrizeList(containerId, prizes) {
     var container = document.getElementById(containerId);
     var html = '';
+    var isMerchantContainer = (containerId === 'merchant-prizes-list');
     
     prizes.forEach(function(prize) {
         var isSelected = selectedPrizes.some(function(p) { return p.id === prize.id; });
         var selectedClass = isSelected ? 'selected' : '';
         var borderColor = isSelected ? '#5cb85c' : '#ddd';
         var backgroundColor = isSelected ? '#f5f5f5' : '#fff';
+        var activityPrice = prize.activity_price || prize.activityPrice || null;
+        var originalPrice = prize.original_price || prize.price || null;
+        var prizeWithTypeStr = JSON.stringify(Object.assign({}, prize, { type: (isMerchantContainer ? 'merchant' : 'supplier') })).replace(/"/g, '&quot;');
         
         html += '<div class="col-md-4 col-sm-6 col-xs-12">';
-        html += '<div class="prize-item ' + selectedClass + '" data-prize-id="' + prize.id + '" style="border: 2px solid ' + borderColor + '; margin-bottom: 10px; padding: 8px; border-radius: 5px; cursor: pointer; background-color: ' + backgroundColor + '; height: 220px; display: flex; flex-direction: column; overflow: hidden;" onclick="togglePrize(' + JSON.stringify(prize).replace(/"/g, '&quot;') + ')">';
+        html += '<div class="prize-item ' + selectedClass + '" data-prize-id="' + prize.id + '" style="border: 2px solid ' + borderColor + '; margin-bottom: 10px; padding: 8px; border-radius: 5px; cursor: pointer; background-color: ' + backgroundColor + '; height: 220px; display: flex; flex-direction: column; overflow: hidden;" onclick="togglePrize(' + prizeWithTypeStr + ')">';
         
         // 奖品图片区域 - 固定高度
         html += '<div style="text-align: center; height: 70px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; background-color: #f8f9fa; border-radius: 3px;">';
@@ -868,7 +845,14 @@ function renderPrizeList(containerId, prizes) {
         }
         html += '</div>';
         
-        // 移除价格选项条与选中价格显示（按要求删除）
+        // 简洁价格显示（活动价优先，其次原价/价格）
+        html += '<div style="text-align: center; height: 18px; margin-bottom: 6px; color: #333; font-size: 12px;">' +
+            (activityPrice && Number(activityPrice) > 0
+                ? ('活动价: ¥' + Number(activityPrice).toFixed(2))
+                : (originalPrice
+                    ? ('价格: ¥' + Number(originalPrice).toFixed(2))
+                    : '价格未知')) +
+            '</div>';
         html += '</div>';
         
         // 状态显示区域 - 固定高度

@@ -2,8 +2,8 @@
     <div class="panel-heading">
         <ul class="nav nav-tabs">
             <li class="active"><a href="#one" data-toggle="tab">{:__('分润记录')}</a></li>
-            <li><a href="#pending" data-toggle="tab">{:__('待提现')}</a></li>
-            <li><a href="#available" data-toggle="tab">{:__('可提现')}</a></li>
+            <li><a href="#pending" data-toggle="tab">{:__('待核销提现')} <small class="text-muted">(订单未核销)</small></a></li>
+            <li><a href="#available" data-toggle="tab">{:__('可立即提现')} <small class="text-success">(订单已核销)</small></a></li>
             <li><a href="#two" data-toggle="tab">{:__('统计分析')}</a></li>
         </ul>
     </div>
@@ -12,7 +12,7 @@
             <div class="tab-pane fade active in" id="one">
                 <div id="myTabContent" class="tab-content">
                     <div class="widget-body no-padding">
-                        <div id="toolbar" class="toolbar">
+                        <div id="toolbar" class="toolbar" style="margin-bottom: 10px;">
                             <a class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> </a>
                             <a class="btn btn-warning btn-batch-audit btn-disabled disabled" title="{:__('批量审核')}" ><i class="fa fa-check"></i> {:__('批量审核')}</a>
                             <a class="btn btn-warning btn-magic btn-xs" href="javascript:;" onclick="Fast.api.open('profitrecord/validateRecord','数据验证',{area:['800px','600px']})"><i class="fa fa-check-circle"></i> 数据验证</a>
@@ -21,6 +21,7 @@
                         <table id="table" class="table table-striped table-bordered table-hover table-nowrap"
                                data-operate-detail="true"
                                data-operate-del="true"
+                               data-toolbar="#toolbar"
                                width="100%">
                         </table>
                     </div>
@@ -28,14 +29,19 @@
             </div>
             <div class="tab-pane fade" id="pending">
                 <div id="pendingTabContent" class="tab-content">
+                    <div class="alert alert-warning" style="margin-bottom: 15px;">
+                        <i class="fa fa-exclamation-triangle"></i> 
+                        <strong>待核销提现说明：</strong>这些分润记录已审核通过，但对应的订单尚未核销。建议等待订单核销后再进行提现，以避免退款风险。
+                    </div>
                     <div class="widget-body no-padding">
-                        <div id="toolbar-pending" class="toolbar">
+                        <div id="toolbar-pending" class="toolbar" style="margin-bottom: 10px;">
                             <a class="btn btn-primary btn-refresh-pending" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> </a>
                             <a class="btn btn-success btn-export-pending btn-disabled disabled" title="{:__('导出')}" ><i class="fa fa-download"></i> {:__('导出')}</a>
                             <a class="btn btn-info btn-batch-pay-pending btn-disabled disabled" title="{:__('批量支付')}" ><i class="fa fa-money"></i> {:__('批量支付')}</a>
                         </div>
                         <table id="table-pending" class="table table-striped table-bordered table-hover table-nowrap"
                                data-operate-detail="true"
+                               data-toolbar="#toolbar-pending"
                                width="100%">
                         </table>
                     </div>
@@ -43,14 +49,19 @@
             </div>
             <div class="tab-pane fade" id="available">
                 <div id="availableTabContent" class="tab-content">
+                    <div class="alert alert-success" style="margin-bottom: 15px;">
+                        <i class="fa fa-check-circle"></i> 
+                        <strong>可立即提现说明：</strong>这些分润记录已审核通过，且对应的订单已核销确认。可以安全进行提现操作，无退款风险。
+                    </div>
                     <div class="widget-body no-padding">
-                        <div id="toolbar-available" class="toolbar">
+                        <div id="toolbar-available" class="toolbar" style="margin-bottom: 10px;">
                             <a class="btn btn-primary btn-refresh-available" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> </a>
                             <a class="btn btn-success btn-export-available btn-disabled disabled" title="{:__('导出')}" ><i class="fa fa-download"></i> {:__('导出')}</a>
                             <a class="btn btn-info btn-batch-pay-available btn-disabled disabled" title="{:__('批量支付')}" ><i class="fa fa-money"></i> {:__('批量支付')}</a>
                         </div>
                         <table id="table-available" class="table table-striped table-bordered table-hover table-nowrap"
                                data-operate-detail="true"
+                               data-toolbar="#toolbar-available"
                                width="100%">
                         </table>
                     </div>

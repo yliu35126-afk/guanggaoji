@@ -235,10 +235,8 @@ class PermissionService
             return false;
         }
 
-        // 管理员可以访问所有设备
-        if (self::isAdmin($userId)) {
-            return true;
-        }
+        // 只有超级管理员拥有对所有设备的完全访问权限；
+        // 普通“管理员”不再拥有全量访问（需满足具体归属角色条件）。
 
         $deviceData = is_object($device) ? $device->toArray() : $device;
         $userRoles = self::getUserRoles($userId);

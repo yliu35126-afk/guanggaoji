@@ -6,6 +6,10 @@ use app\common\controller\Api;
 use app\admin\model\Device as DeviceModel;
 use app\common\service\BusinessMonitorService;
 use app\common\library\PrizeService;
+use app\common\library\IpLocationService;
+use app\common\service\RegionMatcher;
+use app\common\service\WifiLocator;
+use app\common\service\ReverseGeocoder;
 use app\common\library\UnifiedResponse;
 use app\common\validate\DeviceValidate;
 use app\common\validate\PrizeValidate;
@@ -16,7 +20,7 @@ use think\Request;
  */
 class Device extends Api
 {
-    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'profitconfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery'];
+    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery'];
     protected $noNeedRight = ['*'];
 
     /**
@@ -267,6 +271,41 @@ class Device extends Api
                 'createtime' => $device['createtime'] ? date('Y-m-d H:i:s', $device['createtime']) : '',
                 'updatetime' => $device['updatetime'] ? date('Y-m-d H:i:s', $device['updatetime']) : ''
             ];
+
+            // 新增：是否需要位置授权（当安装位置为空或为占位值时）
+            $needLocationPermission = empty($device['install_location']) || $device['install_location'] === 'Android设备';
+            // 新增：是否应自动关闭弹窗（达到最低初始化要求时）
+            $autoCloseDialog = $isInitialized ? true : false;
+
+            // 管理端强制关闭注册页标记（覆盖自动关闭逻辑）
+            try {
+                $forceCloseOverride = cache('device_force_close_' . $deviceId);
+                if (!empty($forceCloseOverride)) {
+                    $autoCloseDialog = true;
+                }
+            } catch (\Throwable $e) { /* 忽略缓存异常 */ }
+
+            // 返回设备绑定的分润配置ID列表以及推荐的配置ID（用于APP默认加载）
+            $profitConfigIds = [];
+            if (!empty($device['profit_config_ids'])) {
+                try {
+                    $profitConfigIds = json_decode($device['profit_config_ids'], true);
+                    if (!is_array($profitConfigIds)) {
+                        $profitConfigIds = [];
+                    }
+                } catch (\Exception $e) {
+                    $profitConfigIds = [];
+                }
+            }
+            // 推荐配置策略：优先使用设备已绑定的第一个配置；若未绑定则回退到默认5
+            $recommendedConfigId = null;
+            if (!empty($profitConfigIds)) {
+                $first = is_array($profitConfigIds) ? reset($profitConfigIds) : null;
+                $recommendedConfigId = $first !== null ? (int)$first : null;
+            }
+            if ($recommendedConfigId === null) {
+                $recommendedConfigId = 5; // 默认活动配置
+            }
             
             // 更新设备心跳时间
             \think\Db::name('device')->where('device_id', $deviceId)->update([
@@ -289,7 +328,11 @@ class Device extends Api
                     'bound_roles' => $boundRoles,
                     'prize_check' => $prizeCheck,
                     'lottery_amount' => isset($device['lottery_amount']) ? (int)$device['lottery_amount'] : 0,
-                    'device_info' => $deviceInfo
+                    'device_info' => $deviceInfo,
+                    'need_location_permission' => (bool)$needLocationPermission,
+                    'auto_close_dialog' => (bool)$autoCloseDialog,
+                    'profit_config_ids' => array_map('intval', (array)$profitConfigIds),
+                    'recommended_config_id' => (int)$recommendedConfigId
                 ]
             ]);
             
@@ -304,23 +347,78 @@ class Device extends Api
     }
 
     /**
+     * 更新设备安装位置
+     * POST /api/device/updateLocation
+     */
+    public function updateLocation()
+    {
+        $deviceId = $this->request->param('device_id', '');
+        $installLocation = $this->request->param('install_location', '');
+
+        if (empty($deviceId)) {
+            return json(['code' => 0, 'msg' => '设备ID不能为空', 'time' => date('Y-m-d H:i:s'), 'data' => null]);
+        }
+        if (empty($installLocation)) {
+            return json(['code' => 0, 'msg' => '安装位置不能为空', 'time' => date('Y-m-d H:i:s'), 'data' => null]);
+        }
+
+        try {
+            $device = \think\Db::name('device')->where('device_id', $deviceId)->find();
+            if (!$device) {
+                return json(['code' => 0, 'msg' => '设备不存在', 'time' => date('Y-m-d H:i:s'), 'data' => null]);
+            }
+
+            \think\Db::name('device')->where('device_id', $deviceId)->update([
+                'install_location' => $installLocation,
+                'updatetime' => time(),
+            ]);
+
+            return json([
+                'code' => 1,
+                'msg' => '安装位置已更新',
+                'time' => date('Y-m-d H:i:s'),
+                'data' => [
+                    'device_id' => $deviceId,
+                    'install_location' => $installLocation
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '更新失败：' . $e->getMessage(), 'time' => date('Y-m-d H:i:s'), 'data' => null]);
+        }
+    }
+
+    /**
      * 获取设备信息
      */
     public function info()
     {
-        $device_id = $this->request->request('device_id');
-        
-        if (empty($device_id)) {
+        // 兼容设备ID或设备码，但优先按 device_id 查询；
+        // 如果数据库不存在 device_code 列，避免 500 错误。
+        $identifier = $this->request->request('device_id');
+        if (empty($identifier)) {
+            $identifier = $this->request->request('device_code');
+        }
+
+        if (empty($identifier)) {
             return UnifiedResponse::error('设备ID不能为空');
         }
-        
-        // 查找设备信息
-        $device = DeviceModel::where('device_id', $device_id)->find();
-        
+
+        // 优先按 device_id 查询
+        $device = DeviceModel::where('device_id', $identifier)->find();
+
+        // 若未找到，再尝试 device_code（捕获列不存在的异常）
+        if (!$device) {
+            try {
+                $device = DeviceModel::where('device_code', $identifier)->find();
+            } catch (\Exception $e) {
+                // 忽略：在没有 device_code 列的库上兼容返回未找到
+            }
+        }
+
         if (!$device) {
             return UnifiedResponse::error('设备不存在');
         }
-        
+
         return UnifiedResponse::success('获取设备信息成功', [
             'device_id' => $device->device_id,
             'install_location' => $device->install_location,
@@ -370,13 +468,17 @@ class Device extends Api
     {
         $device_id = $this->request->request('device_id');
         $ip_address = $this->request->request('ip_address');
+        // 可选 WiFi 接入点信息（JSON 字符串或数组）
+        $wifiJson = $this->request->request('wifi');
+        $wifiAPsParam = $this->request->request('wifi_access_points');
         
         if (empty($device_id)) {
             return UnifiedResponse::error('设备ID不能为空');
         }
         
-        if (empty($ip_address)) {
-            return UnifiedResponse::error('操作IP不能为空');
+        // 当既没有 IP 又没有 WiFi 数据时，才报错
+        if (empty($ip_address) && empty($wifiJson) && empty($wifiAPsParam)) {
+            return UnifiedResponse::error('定位数据缺失（需提供IP或WiFi信息）');
         }
         
         // 查找设备是否存在
@@ -395,7 +497,91 @@ class Device extends Api
         // 更新设备最后访问时间
         $device->updatetime = time();
         $device->save();
-        
+
+        // 解析IP归属地（用于展示）
+        $loc = !empty($ip_address) ? IpLocationService::resolve($ip_address) : [];
+        // 为后续日志使用的坐标/地理变量预设
+        $coord = [];
+        $geo = [];
+
+        // 原始WiFi数据解析（统一为数组，便于后续日志落库）
+        $wifiListRaw = [];
+        try {
+            if (!empty($wifiJson)) {
+                $wifiListRaw = is_array($wifiJson) ? $wifiJson : json_decode($wifiJson, true);
+            } elseif (!empty($wifiAPsParam)) {
+                $wifiListRaw = is_array($wifiAPsParam) ? $wifiAPsParam : json_decode($wifiAPsParam, true);
+            }
+        } catch (\Throwable $e) { $wifiListRaw = []; }
+
+        // 首次绑定：优先使用 WiFi 精准定位，其次使用 IP 归属地（不可覆盖）
+        try {
+            $alreadyBound = !empty($device->province_code) || !empty($device->city_code) || !empty($device->district_code);
+            if (!$alreadyBound) {
+                $update = [];
+
+                // 1) 优先 WiFi -> 经纬度 -> 反向地理编码 -> 省市区
+                $wifiList = $wifiListRaw;
+
+                $sourceUsed = null;
+                if (is_array($wifiList) && !empty($wifiList)) {
+                    $coord = WifiLocator::locate($wifiList);
+                    if (!empty($coord) && isset($coord['lat']) && isset($coord['lon'])) {
+                        $geo = ReverseGeocoder::reverse((float)$coord['lat'], (float)$coord['lon']);
+                        if (!empty($geo)) {
+                            $codes = RegionMatcher::matchProvinceCityDistrict($geo['country'] ?? '', $geo['province'] ?? '', $geo['city'] ?? '', $geo['district'] ?? '');
+                            if (!empty($codes['province_code'])) { $update['province_code'] = $codes['province_code']; }
+                            if (!empty($codes['city_code'])) { $update['city_code'] = $codes['city_code']; }
+                            if (!empty($codes['district_code'])) { $update['district_code'] = $codes['district_code']; }
+                            if (!empty($update)) { $sourceUsed = 'wifi'; }
+                        }
+                    }
+                }
+
+                // 2) IP 归属地作为兜底（若 WiFi 未成功或未提供）
+                if (empty($update) && !empty($loc)) {
+                    $codes = RegionMatcher::matchProvinceCity($loc['country'] ?? '', $loc['province'] ?? '', $loc['city'] ?? '');
+                    if (!empty($codes['province_code'])) { $update['province_code'] = $codes['province_code']; }
+                    if (!empty($codes['city_code'])) { $update['city_code'] = $codes['city_code']; }
+                    if (!empty($codes['district_code'])) { $update['district_code'] = $codes['district_code']; }
+                    if (!empty($update)) { $sourceUsed = 'ip'; }
+                }
+
+                if (!empty($update)) {
+                    // 可选记录绑定来源与时间（如果存在字段）
+                    $fields = \think\Db::name('device')->getTableFields();
+                    if (in_array('region_bind_source', $fields)) {
+                        $update['region_bind_source'] = $sourceUsed ?: 'unknown';
+                    }
+                    if (in_array('region_bind_time', $fields)) {
+                        $update['region_bind_time'] = date('c');
+                    }
+                    \think\Db::name('device')->where('id', $device->id)->update($update);
+                }
+            }
+        } catch (\Throwable $e) { /* 绑定失败不影响启动 */ }
+
+        // —— 将一次定位过程落库（无论是否首次绑定）——
+        try {
+            $this->saveLocationLog([
+                'device_pkid'   => (int)$device->id,
+                'device_id'     => (string)$device_id,
+                'ip_address'    => (string)$ip_address,
+                'wifi_payload'  => is_array($wifiListRaw) ? json_encode($wifiListRaw, JSON_UNESCAPED_UNICODE) : (string)$wifiJson,
+                'source'        => isset($sourceUsed) ? (string)$sourceUsed : (!empty($wifiListRaw) ? 'wifi' : (!empty($ip_address) ? 'ip' : 'unknown')),
+                'coord_lat'     => isset($coord['lat']) ? (float)$coord['lat'] : null,
+                'coord_lon'     => isset($coord['lon']) ? (float)$coord['lon'] : null,
+                'coord_acc'     => isset($coord['accuracy']) ? (float)$coord['accuracy'] : null,
+                'country'       => isset($geo['country']) ? (string)$geo['country'] : ($loc['country'] ?? null),
+                'province'      => isset($geo['province']) ? (string)$geo['province'] : ($loc['province'] ?? null),
+                'city'          => isset($geo['city']) ? (string)$geo['city'] : ($loc['city'] ?? null),
+                'district'      => isset($geo['district']) ? (string)$geo['district'] : null,
+                'location'      => isset($geo['location']) ? (string)$geo['location'] : ($loc['location'] ?? null),
+            ]);
+        } catch (\Throwable $e) {
+            \think\Log::warning('保存设备定位日志失败: ' . $e->getMessage());
+        }
+
         return UnifiedResponse::success('允许启动游戏', [
             'device_id' => $device_id,
             'status' => 'allowed',
@@ -406,8 +592,60 @@ class Device extends Api
                 'is_debug' => $device->is_debug
             ],
             'ip_address' => $ip_address,
-            'start_time' => date('Y-m-d H:i:s')
+            'ip_location' => $loc['location'] ?? '-',
+            'wifi_used' => isset($sourceUsed) ? ($sourceUsed === 'wifi') : false,
+        'start_time' => date('Y-m-d H:i:s')
         ]);
+    }
+
+    /**
+     * 保存设备定位日志（若表不存在则自动创建）
+     */
+    protected function saveLocationLog(array $payload)
+    {
+        $prefix = config('database.prefix') ?: '';
+        $table = $prefix . 'device_location_log';
+
+        // 自动建表（仅包含必要字段）
+        $ddl = "CREATE TABLE IF NOT EXISTS `{$table}` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `device_pkid` INT UNSIGNED NULL,
+            `device_id` VARCHAR(64) NOT NULL,
+            `ip_address` VARCHAR(64) NULL,
+            `wifi_payload` TEXT NULL,
+            `source` VARCHAR(16) NULL,
+            `coord_lat` DECIMAL(10,6) NULL,
+            `coord_lon` DECIMAL(10,6) NULL,
+            `coord_acc` DECIMAL(10,2) NULL,
+            `country` VARCHAR(64) NULL,
+            `province` VARCHAR(64) NULL,
+            `city` VARCHAR(64) NULL,
+            `district` VARCHAR(64) NULL,
+            `location` VARCHAR(128) NULL,
+            `created_at` DATETIME NOT NULL,
+            PRIMARY KEY (`id`),
+            INDEX `idx_device_id` (`device_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+        \think\Db::execute($ddl);
+
+        $row = [
+            'device_pkid' => $payload['device_pkid'] ?? null,
+            'device_id'   => (string)($payload['device_id'] ?? ''),
+            'ip_address'  => (string)($payload['ip_address'] ?? ''),
+            'wifi_payload'=> (string)($payload['wifi_payload'] ?? ''),
+            'source'      => (string)($payload['source'] ?? ''),
+            'coord_lat'   => $payload['coord_lat'] ?? null,
+            'coord_lon'   => $payload['coord_lon'] ?? null,
+            'coord_acc'   => $payload['coord_acc'] ?? null,
+            'country'     => (string)($payload['country'] ?? ''),
+            'province'    => (string)($payload['province'] ?? ''),
+            'city'        => (string)($payload['city'] ?? ''),
+            'district'    => (string)($payload['district'] ?? ''),
+            'location'    => (string)($payload['location'] ?? ''),
+            'created_at'  => date('Y-m-d H:i:s')
+        ];
+
+        \think\Db::name('device_location_log')->insert($row);
     }
     
     /**
@@ -634,26 +872,13 @@ class Device extends Api
                 }
                 
                 if (!$targetConfig) {
-                    // 如果设备没有绑定配置，尝试查找默认配置
-                    $defaultConfig = \think\Db::name('profit_config')
-                        ->where('lottery_amount', $lotteryAmount)
-                        ->where('status', 1)
-                        ->field('id, config_name, lottery_amount, config_data')
-                        ->order('id ASC')
-                        ->find();
-                    
-                    if ($defaultConfig) {
-                        $targetConfig = $defaultConfig;
-                        // 记录日志：使用了默认配置
-                        \think\Log::info("设备 {$deviceId} 使用默认分润配置 {$defaultConfig['id']}");
-                    } else {
-                        return json([
-                            'code' => 0,
-                            'msg' => "未找到抽奖金额为 {$lotteryAmount} 元的分润配置",
-                            'time' => time(),
-                            'data' => null
-                        ]);
-                    }
+                    // 严格模式：设备未绑定该抽奖金额的分润配置时不回退默认配置
+                    return json([
+                        'code' => 0,
+                        'msg' => "设备未绑定抽奖金额为 {$lotteryAmount} 元的分润配置",
+                        'time' => time(),
+                        'data' => null
+                    ]);
                 }
             }
             
@@ -833,6 +1058,66 @@ class Device extends Api
 
         } catch (\Exception $e) {
             return json(['code' => 0, 'msg' => '获取失败: ' . $e->getMessage(), 'time' => time(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 返回设备当前APP展示的分润配置（用于后台高亮）
+     * @ApiMethod   (GET)
+     * @ApiParams   (name="device_id", type="string", required=true, description="设备ID")
+     * @ApiReturn   ({
+     *   "code": 1,
+     *   "msg": "获取成功",
+     *   "data": {"device_id": "dev123", "config_id": 7, "config_name": "20元专区活动", "lottery_amount": 20}
+     * })
+     */
+    public function currentConfig()
+    {
+        $deviceId = $this->request->param('device_id', '');
+        if (empty($deviceId)) {
+            return json(['code' => 0, 'msg' => '设备ID不能为空', 'time' => time(), 'data' => null]);
+        }
+
+        try {
+            // 读取运行时记录
+            $runtimePath = defined('RUNTIME_PATH') ? RUNTIME_PATH : (defined('ROOT_PATH') ? ROOT_PATH . 'runtime' . DIRECTORY_SEPARATOR : __DIR__ . '/../../../runtime/');
+            $storeDir = rtrim($runtimePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'current_config';
+            $filePath = $storeDir . DIRECTORY_SEPARATOR . 'device_' . md5((string)$deviceId) . '.json';
+            $data = null;
+            if (is_file($filePath)) {
+                $content = @file_get_contents($filePath);
+                if ($content) {
+                    $data = @json_decode($content, true);
+                }
+            }
+
+            // 如果没有记录，尝试返回设备绑定的第一个分润配置（兜底）
+            if (!$data) {
+                $device = \think\Db::name('device')->where('device_id', $deviceId)->field('device_id, profit_config_ids')->find();
+                if ($device && !empty($device['profit_config_ids'])) {
+                    $ids = @json_decode($device['profit_config_ids'], true);
+                    if (is_array($ids) && count($ids) > 0) {
+                        $config = \think\Db::name('profit_config')->where('id', intval($ids[0]))->field('id, config_name, lottery_amount')->find();
+                        if ($config) {
+                            $data = [
+                                'device_id' => (string)$deviceId,
+                                'config_id' => intval($config['id']),
+                                'config_name' => (string)($config['config_name'] ?? ''),
+                                'lottery_amount' => isset($config['lottery_amount']) ? floatval($config['lottery_amount']) : 0,
+                                'updated_at' => time()
+                            ];
+                        }
+                    }
+                }
+            }
+
+            if (!$data) {
+                return json(['code' => 1, 'msg' => '暂无记录', 'time' => time(), 'data' => ['device_id' => (string)$deviceId, 'config_id' => null, 'config_name' => '', 'lottery_amount' => null]]);
+            }
+
+            return json(['code' => 1, 'msg' => '获取成功', 'time' => time(), 'data' => $data]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'time' => time(), 'data' => null]);
         }
     }
 

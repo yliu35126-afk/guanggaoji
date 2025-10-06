@@ -300,7 +300,38 @@ class Auth extends \fast\Auth
 
     public function isSuperAdmin()
     {
-        return in_array('*', $this->getRuleIds()) ? true : false;
+        // 首先按权限规则通配符判断（标准做法）
+        if (in_array('*', $this->getRuleIds())) {
+            return true;
+        }
+
+        // 兜底：根据分组信息识别超级管理员
+        // 某些环境下可能存在规则缓存或分组规则未正确维护的情况，导致通配符未生效
+        // 为保障超级管理员账号不被误判，这里增加分组维度的识别：
+        // - 分组ID为1（常见的“超级管理组”）
+        // - 分组规则为“*”
+        // - 分组名称包含“超级管理员”或“Super Admin”
+        try {
+            $groups = $this->getGroups();
+            foreach ($groups as $g) {
+                if (isset($g['id']) && (int)$g['id'] === 1) {
+                    return true;
+                }
+                if (isset($g['rules']) && $g['rules'] === '*') {
+                    return true;
+                }
+                if (!empty($g['name'])) {
+                    $name = (string)$g['name'];
+                    if (mb_strpos($name, '超级管理员') !== false || mb_stripos($name, 'Super Admin') !== false) {
+                        return true;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // 忽略异常，按默认逻辑返回
+        }
+
+        return false;
     }
 
     /**

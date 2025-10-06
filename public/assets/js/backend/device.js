@@ -98,6 +98,39 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
             table.on('post-body.bs.table', function (e, settings, json, xhr) {
                 $(".btn-editone").data("area", ["2000px", "1000px"]);
             });
+            
+            // 初始化WebSocket连接
+            Controller.initWebSocket();
+            
+            // 绑定刷新按钮事件
+            $('.btn-refresh').off('click').on('click', function() {
+                Controller.refreshTable();
+            });
+
+            // 绑定强制关闭注册页按钮事件（仅超级管理员可见）
+            $('.btn-close-register').off('click').on('click', function() {
+                var selections = table.bootstrapTable('getSelections') || [];
+                if (!selections.length) {
+                    Toastr.warning('请先勾选一个设备');
+                    return;
+                }
+                var row = selections[0];
+                Layer.confirm('确定为选中设备强制关闭注册页？', function(index) {
+                    Layer.close(index);
+                    Fast.api.ajax({
+                        url: Fast.api.fixurl('device/forceCloseRegister'),
+                        data: { device_id: row.device_id },
+                        method: 'post'
+                    }, function(data, ret) {
+                        Toastr.success('已发送关闭指令');
+                        Controller.refreshTable();
+                        return false;
+                    }, function(err) {
+                        Toastr.error(err && err.msg ? err.msg : '操作失败');
+                        return false;
+                    });
+                });
+            });
         },
         add: function () {
             Controller._initLotteryAmounts([]);
@@ -289,6 +322,10 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 console.log('打开奖品选择弹窗, URL:', url);
                 
                 // 创建自定义奖品选择弹窗，委托到 DevicePrizeSelector（统一使用 API 获取数据）
+                // 读取当前分润配置ID与设备ID，以便按价池过滤
+                var currentConfigId = (window.currentConfigId || window.currentProfitConfigId || null);
+                var deviceIdVal = $('#c-device_id').val() || '';
+
                 DevicePrizeSelector.showPrizeSelector(supplierUserIdParam, function(selectedPrizes) {
                     if (selectedPrizes && selectedPrizes.length > 0) {
                         // 支持多奖品配置，将所有选中的奖品及权重保存
@@ -305,7 +342,13 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                                 // 判断来源：若奖品的 supplier_user_id 属于绑定的供应商ID，则视为供应商奖品，否则为商家奖品
                                 type: (supplierIds && supplierIds.map(function(x){return x.toString();}).indexOf(String(prize.supplier_user_id)) !== -1) ? 'supplier' : 'merchant'
                             });
-                            prizeNames.push(prize.prize_name + '(权重:' + prize.probability + ')');
+                            var priceText = '';
+                            if (typeof prize.activity_price !== 'undefined' && prize.activity_price !== null) {
+                                priceText = '活动价:¥' + Number(prize.activity_price).toFixed(2);
+                            } else if (typeof prize.original_price !== 'undefined' && prize.original_price !== null) {
+                                priceText = '原价:¥' + Number(prize.original_price).toFixed(2);
+                            }
+                            prizeNames.push(prize.prize_name + (priceText ? '（' + priceText + '）' : '') + ' 权重:' + prize.probability);
                             totalWeight += parseFloat(prize.probability);
                         });
                         
@@ -320,7 +363,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         
                         console.log('奖品配置完成:', prizesData);
                     }
-                }, { merchantId: merchantId });
+                }, { merchantId: merchantId, profitConfigId: currentConfigId, deviceId: deviceIdVal });
                 
                 return false;
             });
@@ -333,24 +376,190 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
         },
 
 // 更新统计信息
-updateStats: function(rows) {
-    var onlineCount = 0;
-    var offlineCount = 0;
-    var totalCount = rows.length;
-    
-    rows.forEach(function(row) {
-        if (row.is_online == 1) {
-            onlineCount++;
-        } else {
-            offlineCount++;
-        }
-    });
-    
-    // 更新页面上的统计信息（与模板中的ID选择器一致）
-    $('#online-count').text(onlineCount);
-    $('#offline-count').text(offlineCount);
-    $('#total-count').text(totalCount);
-},
+        updateStats: function(rows) {
+            var onlineCount = 0;
+            var offlineCount = 0;
+            var totalCount = rows.length;
+            
+            rows.forEach(function(row) {
+                if (row.is_online == 1) {
+                    onlineCount++;
+                } else {
+                    offlineCount++;
+                }
+            });
+            
+            // 更新页面上的统计信息（与模板中的ID选择器一致）
+            $('#online-count').text(onlineCount);
+            $('#offline-count').text(offlineCount);
+            $('#total-count').text(totalCount);
+            $('#last-update').text(new Date().toLocaleTimeString());
+        },
+
+        // WebSocket连接管理
+        websocket: null,
+        websocketConnected: false,
+        
+        // 初始化WebSocket连接
+        initWebSocket: function() {
+            try {
+                // 检查是否已经连接
+                if (Controller.websocketConnected && Controller.websocket) {
+                    return;
+                }
+                
+                // 动态加载socket.io客户端
+                if (typeof io === 'undefined') {
+                    var script = document.createElement('script');
+                    script.src = 'https://cdn.socket.io/4.7.2/socket.io.min.js';
+                    script.onload = function() {
+                        Controller.connectWebSocket();
+                    };
+                    script.onerror = function() {
+                        console.warn('无法加载Socket.IO客户端，将使用定时刷新');
+                        Controller.startPolling();
+                    };
+                    document.head.appendChild(script);
+                } else {
+                    Controller.connectWebSocket();
+                }
+            } catch (error) {
+                console.warn('WebSocket初始化失败，使用定时刷新:', error);
+                Controller.startPolling();
+            }
+        },
+        
+        // 连接WebSocket服务器
+        connectWebSocket: function() {
+            try {
+                // 动态选择连接地址与路径：
+                // - 本地开发直接连 127.0.0.1:3001
+                // - 线上环境走域名，并通过 Nginx 代理到 /im/socket.io/
+                var origin = (window.location && window.location.origin) ? window.location.origin.replace(/\/+$/, '') : '';
+                var isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(origin);
+                var endpoint = isLocal ? 'http://127.0.0.1:3001' : origin;
+                var socketPath = isLocal ? '/socket.io/' : '/im/socket.io/';
+
+                Controller.websocket = io(endpoint, {
+                    transports: ['websocket', 'polling'],
+                    timeout: 5000,
+                    reconnection: true,
+                    reconnectionDelay: 2000,
+                    reconnectionAttempts: 5,
+                    path: socketPath
+                });
+                
+                Controller.websocket.on('connect', function() {
+                    console.log('WebSocket连接成功');
+                    Controller.websocketConnected = true;
+                    
+                    // 注册为后台管理端
+                    Controller.websocket.emit('admin_register', {
+                        type: 'admin',
+                        timestamp: new Date().getTime()
+                    });
+                });
+                
+                Controller.websocket.on('disconnect', function() {
+                    console.log('WebSocket连接断开');
+                    Controller.websocketConnected = false;
+                });
+                
+                Controller.websocket.on('connect_error', function(error) {
+                    console.warn('WebSocket连接失败:', error);
+                    Controller.websocketConnected = false;
+                    // 如果WebSocket连接失败，启用定时刷新
+                    Controller.startPolling();
+                });
+                
+                // 后台管理端注册响应
+                Controller.websocket.on('admin_register_response', function(data) {
+                    console.log('后台管理端注册响应:', data);
+                    if (data.success) {
+                        console.log('后台管理端注册成功');
+                    }
+                });
+
+                // 设备列表更新
+                Controller.websocket.on('device_list_update', function(deviceList) {
+                    console.log('设备列表更新:', deviceList);
+                    // 这里可以根据需要更新页面显示
+                    Controller.refreshTable();
+                });
+
+                // 监听设备状态变化
+                Controller.websocket.on('device_status_change', function(data) {
+                    console.log('收到设备状态变化:', data);
+                    Controller.handleDeviceStatusChange(data);
+                });
+                
+                // 监听设备注册事件
+                Controller.websocket.on('device_registered', function(data) {
+                    console.log('设备注册:', data);
+                    Controller.refreshTable();
+                });
+                
+                // 监听设备断开事件
+                Controller.websocket.on('device_disconnected', function(data) {
+                    console.log('设备断开:', data);
+                    Controller.refreshTable();
+                });
+                
+            } catch (error) {
+                console.warn('WebSocket连接异常:', error);
+                Controller.startPolling();
+            }
+        },
+        
+        // 处理设备状态变化
+        handleDeviceStatusChange: function(data) {
+            var table = $("#table");
+            var tableData = table.bootstrapTable('getData');
+            var updated = false;
+            
+            // 更新表格中对应设备的状态
+            for (var i = 0; i < tableData.length; i++) {
+                if (tableData[i].device_id === data.device_id) {
+                    tableData[i].is_online = data.is_online;
+                    tableData[i].last_heartbeat = data.last_heartbeat;
+                    tableData[i].heartbeat_status = data.heartbeat_status || 'healthy';
+                    updated = true;
+                    break;
+                }
+            }
+            
+            if (updated) {
+                // 刷新表格显示
+                table.bootstrapTable('load', tableData);
+                // 更新统计信息
+                Controller.updateStats(tableData);
+            }
+        },
+        
+        // 刷新表格数据
+        refreshTable: function() {
+            var table = $("#table");
+            table.bootstrapTable('refresh');
+        },
+        
+        // 启动定时刷新（WebSocket连接失败时的备用方案）
+        startPolling: function() {
+            if (Controller.pollingInterval) {
+                clearInterval(Controller.pollingInterval);
+            }
+            
+            Controller.pollingInterval = setInterval(function() {
+                Controller.refreshTable();
+            }, 30000); // 每30秒刷新一次
+        },
+        
+        // 停止定时刷新
+        stopPolling: function() {
+            if (Controller.pollingInterval) {
+                clearInterval(Controller.pollingInterval);
+                Controller.pollingInterval = null;
+            }
+        },
 api: {
     bindevent: function () {
         Form.api.bindevent($("form[role=form]"));

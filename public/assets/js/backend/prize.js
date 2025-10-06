@@ -860,6 +860,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             
             // 检查下拉框是否已经初始化过，避免重复初始化
             var select = $('#profit-config-filter');
+            var filterContainer = select.closest('.form-group');
             console.log('找到下拉框元素:', select.length);
             
             if (select.data('initialized') || select.data('initializing')) {
@@ -879,22 +880,44 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 console.log('获取分润配置成功:', ret);
                 console.log('数据:', data);
                 
-                select.empty().append('<option value="">全部分润配置</option>');
-                
-                if (data && data.length > 0) {
-                    console.log('开始添加选项，数据长度:', data.length);
-                    data.forEach(function(config, index) {
-                        var productCount = parseInt(config.product_count) || 0;
-                        var displayText = config.config_name + ' (¥' + parseFloat(config.lottery_amount).toFixed(2) + ') [' + productCount + '个产品]';
-                        select.append('<option value="' + config.id + '">' + displayText + '</option>');
+                // 检查是否有权限访问分润配置
+                if (ret.code === 1) {
+                    // 有权限，显示筛选器
+                    filterContainer.show();
+                    select.empty().append('<option value="">全部分润配置</option>');
+                    
+                    if (data && data.length > 0) {
+                        console.log('开始添加选项，数据长度:', data.length);
+                        data.forEach(function(config, index) {
+                            var productCount = parseInt(config.product_count) || 0;
+                            var displayText = config.config_name + ' (¥' + parseFloat(config.lottery_amount).toFixed(2) + ') [' + productCount + '个产品]';
+                            select.append('<option value="' + config.id + '">' + displayText + '</option>');
+                            
+                            if (index < 3) { // 只打印前3个避免日志过多
+                                console.log('添加选项 ' + index + ':', displayText);
+                            }
+                        });
+                        console.log('所有选项添加完成');
+                    } else {
+                        console.log('没有数据或数据为空');
+                    }
+                    
+                    // 绑定筛选事件（先解绑避免重复绑定）
+                    select.off('change.profitFilter').on('change.profitFilter', function() {
+                        var configId = $(this).val();
+                        console.log('Selected profit config:', configId);
                         
-                        if (index < 3) { // 只打印前3个避免日志过多
-                            console.log('添加选项 ' + index + ':', displayText);
-                        }
+                        // 刷新表格，添加分润配置筛选参数
+                        table.bootstrapTable('refresh', {
+                            query: {
+                                profit_config_id: configId
+                            }
+                        });
                     });
-                    console.log('所有选项添加完成');
                 } else {
-                    console.log('没有数据或数据为空');
+                    // 无权限，隐藏筛选器
+                    console.log('用户无权限访问分润配置，隐藏筛选器');
+                    filterContainer.hide();
                 }
                 
                 // 标记为已初始化，清除初始化中标记
@@ -902,22 +925,20 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 select.removeData('initializing');
                 console.log('下拉框初始化完成');
                 
-                // 绑定筛选事件（先解绑避免重复绑定）
-                select.off('change.profitFilter').on('change.profitFilter', function() {
-                    var configId = $(this).val();
-                    console.log('Selected profit config:', configId);
-                    
-                    // 刷新表格，添加分润配置筛选参数
-                    table.bootstrapTable('refresh', {
-                        query: {
-                            profit_config_id: configId
-                        }
-                    });
-                });
             }, function(data, ret) {
                 console.error('获取分润配置失败:', ret);
                 console.error('错误数据:', data);
-                Toastr.error('获取分润配置失败: ' + ret.msg);
+                
+                // 根据错误类型处理
+                if (ret.code === 0 && ret.msg && ret.msg.indexOf('权限') !== -1) {
+                    // 权限不足，隐藏筛选器，不显示错误提示
+                    console.log('权限不足，隐藏分润配置筛选器');
+                    filterContainer.hide();
+                } else {
+                    // 其他错误，显示错误提示
+                    Toastr.error('获取分润配置失败: ' + ret.msg);
+                }
+                
                 // 失败时也要清除初始化中标记
                 select.removeData('initializing');
             });

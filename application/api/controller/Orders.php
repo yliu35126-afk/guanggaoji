@@ -101,7 +101,7 @@ class Orders extends Api
                 'order_status' => $orderStatus,
                 'config_id' => (int)($order['config_id'] ?? 0), // 添加分润配置ID
                 'create_time' => date('Y-m-d H:i:s', $order['createtime']),
-                'pay_time' => $order['paid_time'] ? date('Y-m-d H:i:s', $order['paid_time']) : '',
+                'pay_time' => ($order['paid_time'] && $order['paid_time'] > 0) ? date('Y-m-d H:i:s', $order['paid_time']) : '',
                 'update_time' => $order['updatetime'] ? date('Y-m-d H:i:s', $order['updatetime']) : '',
                 'lottery_result' => $lotteryResult['result'],
                 'prize_id' => (int)$order['prize_id'],

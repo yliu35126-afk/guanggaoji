@@ -21,6 +21,9 @@ class Device extends Backend
      * @var \app\admin\model\Device
      */
     protected $model = null;
+    
+    // 开启全局搜索字段：支持按设备ID与常用地区/商户字段快速搜索
+    protected $searchFields = 'device_id,province_name,city_name,district_name,install_location,merchant';
 
     public function _initialize()
     {
@@ -101,7 +104,14 @@ class Device extends Backend
         // 获取用户的角色组
         $userGroups = \app\admin\model\AuthGroupAccess::where('uid', $this->auth->id)
             ->column('group_id');
-        
+
+        // 开发环境兜底：允许管理员(17)在调试模式查看全部设备（只影响列表可见性，不改变编辑/删除权限）
+        try {
+            if (!empty($userGroups) && in_array(17, $userGroups, true) && config('app_debug')) {
+                return $model;
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
         if (empty($userGroups)) {
             // 如果没有角色组，返回空结果
             return $model->where('1=0');
@@ -326,6 +336,31 @@ class Device extends Backend
         $this->success();
     }
 
+    /**
+     * 强制关闭注册页（仅超级管理员）
+     * POST: device_id
+     */
+    public function forceCloseRegister()
+    {
+        // 权限校验：仅超级管理员可操作
+        if (!$this->auth->isSuperAdmin()) {
+            $this->error('只有超级管理员可以操作');
+        }
+
+        $deviceId = $this->request->post('device_id') ?: $this->request->param('device_id');
+        if (!$deviceId) {
+            $this->error('缺少设备ID');
+        }
+
+        try {
+            // 写入强制关闭标记，默认有效期24小时
+            cache('device_force_close_' . $deviceId, 1, 86400);
+            $this->success('已强制关闭注册页', ['device_id' => $deviceId]);
+        } catch (\Exception $e) {
+            $this->error('操作失败：' . $e->getMessage());
+        }
+    }
+
 
 
     /**
@@ -390,38 +425,90 @@ class Device extends Backend
     public function online_status()
     {
         try {
-            // 调用WebSocket服务器的API获取在线设备
-            $websocket_url = 'https://yiqilishi.com.cn:3001/devices';
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $websocket_url);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
-            
-            $response = curl_exec($ch);
-            $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-            
-            if ($http_code === 200 && $response) {
-                $data = json_decode($response, true);
-                if ($data && isset($data['devices'])) {
-                    // 将在线设备信息转换为以device_id为键的数组
-                    $online_devices = [];
-                    foreach ($data['devices'] as $device) {
-                        $online_devices[$device['device_id']] = [
-                            'connected_at' => $device['connected_at'],
-                            'last_heartbeat' => $device['last_heartbeat'],
-                            'device_type' => $device['device_type']
-                        ];
+            // 先尝试本地WebSocket汇总服务
+            $online_devices = [];
+            if (function_exists('curl_init')) {
+                try {
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, 'http://127.0.0.1:3001/devices');
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                    $response = curl_exec($ch);
+                    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($http_code === 200 && $response) {
+                        $data = json_decode($response, true);
+                        if ($data && isset($data['devices'])) {
+                            foreach ($data['devices'] as $device) {
+                                $online_devices[$device['device_id']] = [
+                                    'connected_at' => $device['connected_at'] ?? '',
+                                    'last_heartbeat' => $device['last_heartbeat'] ?? '',
+                                    'device_type' => $device['device_type'] ?? ''
+                                ];
+                            }
+                        }
                     }
-                    
-                    $this->success('获取成功', null, $online_devices);
-                } else {
-                    $this->success('获取成功', null, []);
-                }
-            } else {
-                $this->error('WebSocket服务器连接失败');
+                } catch (\Exception $e) { /* ignore */ }
             }
+
+            // 若本地未获取到数据，回退到远程服务（优先尝试HTTP，其次HTTPS）
+            if (empty($online_devices) && function_exists('curl_init')) {
+                // 1) 远程HTTP
+                try {
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, 'http://yiqilishi.com.cn:3001/devices');
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                    $response = curl_exec($ch);
+                    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($http_code === 200 && $response) {
+                        $data = json_decode($response, true);
+                        if ($data && isset($data['devices'])) {
+                            foreach ($data['devices'] as $device) {
+                                $online_devices[$device['device_id']] = [
+                                    'connected_at' => $device['connected_at'] ?? '',
+                                    'last_heartbeat' => $device['last_heartbeat'] ?? '',
+                                    'device_type' => $device['device_type'] ?? ''
+                                ];
+                            }
+                        }
+                    }
+                } catch (\Exception $e) { /* ignore */ }
+
+                // 2) 若HTTP仍无结果，尝试HTTPS（某些环境启用TLS）
+                if (empty($online_devices)) {
+                    try {
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, 'https://yiqilishi.com.cn:3001/devices');
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                        // 开发环境容错：忽略证书校验
+                        @curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                        @curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        $response = curl_exec($ch);
+                        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                        curl_close($ch);
+                        if ($http_code === 200 && $response) {
+                            $data = json_decode($response, true);
+                            if ($data && isset($data['devices'])) {
+                                foreach ($data['devices'] as $device) {
+                                    $online_devices[$device['device_id']] = [
+                                        'connected_at' => $device['connected_at'] ?? '',
+                                        'last_heartbeat' => $device['last_heartbeat'] ?? '',
+                                        'device_type' => $device['device_type'] ?? ''
+                                    ];
+                                }
+                            }
+                        }
+                    } catch (\Exception $e) { /* ignore */ }
+                }
+            }
+
+            $this->success('获取成功', null, $online_devices);
         } catch (\Exception $e) {
             $this->error('获取设备在线状态失败: ' . $e->getMessage());
         }
@@ -433,21 +520,19 @@ class Device extends Backend
     public function index()
     {
         // 获取在线设备信息（兼容未启用cURL的环境，避免500错误）
-        $websocket_url = 'https://yiqilishi.com.cn:3001/devices';
         $online_devices = [];
         
         if (function_exists('curl_init')) {
+            // 首选本地设备汇总服务
             try {
                 $ch = curl_init();
-                curl_setopt($ch, CURLOPT_URL, $websocket_url);
+                curl_setopt($ch, CURLOPT_URL, 'http://127.0.0.1:3001/devices');
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-                
                 $response = curl_exec($ch);
                 $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 curl_close($ch);
-                
                 if ($http_code === 200 && $response) {
                     $data = json_decode($response, true);
                     if ($data && isset($data['devices'])) {
@@ -456,8 +541,53 @@ class Device extends Backend
                         }
                     }
                 }
-            } catch (\Exception $e) {
-                // 忽略WebSocket连接错误，继续显示基本信息
+            } catch (\Exception $e) { /* ignore */ }
+
+            // 若本地无结果，回退请求远程服务（先HTTP，后HTTPS）
+            if (empty($online_devices)) {
+                // 1) 远程HTTP
+                try {
+                    $ch = curl_init();
+                    curl_setopt($ch, CURLOPT_URL, 'http://yiqilishi.com.cn:3001/devices');
+                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                    $response = curl_exec($ch);
+                    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($http_code === 200 && $response) {
+                        $data = json_decode($response, true);
+                        if ($data && isset($data['devices'])) {
+                            foreach ($data['devices'] as $device) {
+                                $online_devices[$device['device_id']] = $device;
+                            }
+                        }
+                    }
+                } catch (\Exception $e) { /* ignore */ }
+
+                // 2) 若HTTP无结果，再尝试HTTPS
+                if (empty($online_devices)) {
+                    try {
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, 'https://yiqilishi.com.cn:3001/devices');
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                        @curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                        @curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                        $response = curl_exec($ch);
+                        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                        curl_close($ch);
+                        if ($http_code === 200 && $response) {
+                            $data = json_decode($response, true);
+                            if ($data && isset($data['devices'])) {
+                                foreach ($data['devices'] as $device) {
+                                    $online_devices[$device['device_id']] = $device;
+                                }
+                            }
+                        }
+                    } catch (\Exception $e) { /* ignore */ }
+                }
             }
         }
         
@@ -467,6 +597,17 @@ class Device extends Backend
             
             // 根据用户角色添加过滤条件
             $model = $this->addRoleFilter($this->model);
+
+            // 全局排序优化：将在线设备置顶（在SQL层按在线device_id优先）
+            try {
+                $onlineIds = array_keys($online_devices);
+                if (!empty($onlineIds)) {
+                    // 使用 FIELD(device_id, ...) 进行优先排序，再叠加原有排序
+                    $safeIds = array_map('addslashes', $onlineIds);
+                    $inList = implode("','", $safeIds);
+                    $model = $model->orderRaw("FIELD(device_id, '" . $inList . "') DESC");
+                }
+            } catch (\Throwable $e) { /* ignore */ }
             
             $list = $model
                 ->where($where)
@@ -528,6 +669,22 @@ class Device extends Backend
                     }
                 }
             }
+            
+            // 按在线状态排序：在线设备排在前面
+            usort($result['rows'], function($a, $b) {
+                $a_online = is_object($a) ? $a->is_online : $a['is_online'];
+                $b_online = is_object($b) ? $b->is_online : $b['is_online'];
+                
+                // 在线设备排在前面
+                if ($a_online != $b_online) {
+                    return $b_online - $a_online;
+                }
+                
+                // 如果在线状态相同，按ID排序
+                $a_id = is_object($a) ? $a->id : $a['id'];
+                $b_id = is_object($b) ? $b->id : $b['id'];
+                return $b_id - $a_id;
+            });
             
             // 返回FastAdmin表格所需的纯数据结构 {total, rows}
             return json($result);
@@ -684,7 +841,18 @@ class Device extends Backend
         // 绑定字段权限拦截：设备已绑定后，非管理员禁止修改绑定；实体商家默认禁止修改“其他角色绑定”
         // 注意：奖品供应商为公开资源，允许选择与更新，不纳入拦截
         $bindingKeys = ['shebei_goumaizhe_id','shebei_pushezhe_id','shiti_shangjia_id'];
-        $hasBindingUpdate = count(array_intersect(array_keys($params), $bindingKeys)) > 0;
+        // 仅当绑定字段的值实际发生变化时，才视为“绑定更新”并触发权限拦截
+        $hasBindingUpdate = false;
+        foreach ($bindingKeys as $key) {
+            if (array_key_exists($key, $params)) {
+                $oldVal = isset($row[$key]) ? strval($row[$key]) : '';
+                $newVal = strval($params[$key]);
+                if ($newVal !== $oldVal) {
+                    $hasBindingUpdate = true;
+                    break;
+                }
+            }
+        }
 
         if ($hasBindingUpdate && !$this->auth->isSuperAdmin()) {
             // 显式权限：device/edit-bindings（可在权限规则中配置给允许编辑绑定的组）
@@ -944,6 +1112,7 @@ class Device extends Backend
         }
         
         $supplierId = $this->request->param('supplier_id');
+        $profitConfigId = $this->request->param('profit_config_id');
         // （已删除）调试日志：请求参数
         
         if (!$supplierId) {
@@ -952,10 +1121,16 @@ class Device extends Backend
         }
         
         try {
-            // 查询奖品供应商的奖品数据
-            $prizes = Db::name('prize')
+            // 查询奖品供应商的奖品数据（可选按分润配置过滤）
+            $query = Db::name('prize')
                 ->where('supplier_user_id', $supplierId)
-                ->where('status', 1) // 只查询正常状态的奖品
+                ->where('status', 1); // 只查询正常状态的奖品
+
+            if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
+                $query->where('profit_config_id', intval($profitConfigId));
+            }
+
+            $prizes = $query
                 ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
                 ->order('sort asc, id asc')
                 ->select();
@@ -988,16 +1163,23 @@ class Device extends Backend
         }
         
         $merchantId = $this->request->param('merchant_id');
+        $profitConfigId = $this->request->param('profit_config_id');
         
         if (!$merchantId) {
             return json(['code' => 0, 'msg' => '商家ID不能为空', 'data' => []]);
         }
         
         try {
-            // 查询实体商家的奖品数据
-            $prizes = Db::name('prize')
+            // 查询实体商家的奖品数据（可选按分润配置过滤）
+            $query = Db::name('prize')
                 ->where('merchant_user_id', $merchantId)
-                ->where('status', 1) // 只查询正常状态的奖品
+                ->where('status', 1); // 只查询正常状态的奖品
+
+            if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
+                $query->where('profit_config_id', intval($profitConfigId));
+            }
+
+            $prizes = $query
                 ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
                 ->order('sort asc, id asc')
                 ->select();

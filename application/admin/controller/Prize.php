@@ -939,6 +939,14 @@ class Prize extends Backend
     public function getProfitConfigs()
     {
         try {
+            // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+            if (!$this->auth->isSuperAdmin()) {
+                if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
+                    !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                    return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
+                }
+            }
+            
             $configs = \think\Db::name('profit_config')
                 ->where('status', 1)
                 ->field('id, config_name, lottery_amount, config_data')
@@ -953,14 +961,31 @@ class Prize extends Backend
                     $configData = json_decode($config['config_data'], true);
                     
                     if (is_array($configData) && isset($configData['prizes'])) {
-                        // 统计商家奖品数量
-                        if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
-                            $productCount += count($configData['prizes']['merchant']['data']);
-                        }
+                        // 根据用户角色统计相关奖品数量
+                        $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
+                        $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);
                         
-                        // 统计供应商奖品数量
-                        if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
-                            $productCount += count($configData['prizes']['supplier']['data']);
+                        // 超级管理员可以看到所有奖品数量
+                        if ($this->auth->isSuperAdmin()) {
+                            // 统计商家奖品数量
+                            if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                                $productCount += count($configData['prizes']['merchant']['data']);
+                            }
+                            
+                            // 统计供应商奖品数量
+                            if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                                $productCount += count($configData['prizes']['supplier']['data']);
+                            }
+                        } else {
+                            // 商家只能看到商家奖品数量
+                            if ($isMerchant && isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                                $productCount += count($configData['prizes']['merchant']['data']);
+                            }
+                            
+                            // 供应商只能看到供应商奖品数量
+                            if ($isSupplier && isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                                $productCount += count($configData['prizes']['supplier']['data']);
+                            }
                         }
                     }
                 }

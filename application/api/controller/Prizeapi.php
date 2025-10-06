@@ -33,11 +33,17 @@ class Prizeapi extends Api
         $limit = $this->request->param('limit', 10, 'intval');
         $status = $this->request->param('status', null);
         $device_id = $this->request->param('device_id', ''); // 必需的设备ID参数
+        $config_id = $this->request->param('config_id', 0, 'intval'); // 分润配置ID参数
 
         try {
             // 强制要求设备ID参数
             if (empty($device_id)) {
                 return json(['code' => 0, 'msg' => '缺少必需参数：device_id', 'data' => null]);
+            }
+
+            // 强制要求config_id参数
+            if (empty($config_id)) {
+                return json(['code' => 0, 'msg' => '缺少必需参数：config_id', 'data' => null]);
             }
 
             // 检查设备信息
@@ -60,21 +66,22 @@ class Prizeapi extends Api
                 }
             }
 
-            // 检查是否绑定了"20元专区活动（默认活动）"配置 (ID: 5)
-            $defaultConfigId = 5;
-            $hasBoundDefaultConfig = in_array($defaultConfigId, $profitConfigIds);
+            // 检查设备是否绑定了指定的分润配置
+            $profitConfigIdsInt = array_map('intval', $profitConfigIds);
+            $hasBoundConfig = in_array(intval($config_id), $profitConfigIdsInt);
+            
             // 测试设备允许使用默认奖池（无需绑定），register 时写入 is_debug=1
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
             
-            if (!$hasBoundDefaultConfig && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备未绑定默认分润配置（20元专区活动），无法获取奖品', 'data' => null]);
+            if (!$hasBoundConfig && !$isDebugDevice) {
+                return json(['code' => 0, 'msg' => '该设备未绑定默认分润配置（config_id=' . $config_id . '）', 'data' => null]);
             }
 
-            // 获取默认分润配置中的奖品数据
-            $profitConfig = \think\Db::name('profit_config')->where('id', $defaultConfigId)->find();
+            // 获取指定分润配置中的奖品数据
+            $profitConfig = \think\Db::name('profit_config')->where('id', $config_id)->find();
             
             if (!$profitConfig || empty($profitConfig['config_data'])) {
-                return json(['code' => 0, 'msg' => '默认分润配置数据异常，无法获取奖品', 'data' => null]);
+                return json(['code' => 0, 'msg' => '指定分润配置数据异常，无法获取奖品', 'data' => null]);
             }
 
             // 解析配置中的奖品数据
@@ -94,7 +101,7 @@ class Prizeapi extends Api
             }
 
             if (empty($allPrizes)) {
-                return json(['code' => 0, 'msg' => '默认分润配置中没有配置奖品', 'data' => null]);
+                return json(['code' => 0, 'msg' => '指定分润配置中没有配置奖品', 'data' => null]);
             }
 
             // 根据status过滤（如果指定了）
@@ -112,6 +119,26 @@ class Prizeapi extends Api
             $count = count($allPrizes);
             $offset = ($page - 1) * $limit;
             $list = array_slice($allPrizes, $offset, $limit);
+            
+            // 在运行时记录设备最近使用的分润配置，供后台高亮
+            try {
+                $runtimePath = defined('RUNTIME_PATH') ? RUNTIME_PATH : (defined('ROOT_PATH') ? ROOT_PATH . 'runtime' . DIRECTORY_SEPARATOR : __DIR__ . '/../../../../runtime/');
+                $storeDir = rtrim($runtimePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'current_config';
+                if (!is_dir($storeDir)) {
+                    @mkdir($storeDir, 0755, true);
+                }
+                $filePath = $storeDir . DIRECTORY_SEPARATOR . 'device_' . md5((string)$device_id) . '.json';
+                $record = [
+                    'device_id' => (string)$device_id,
+                    'config_id' => intval($config_id),
+                    'config_name' => (string)($profitConfig['config_name'] ?? ''),
+                    'lottery_amount' => isset($profitConfig['lottery_amount']) ? floatval($profitConfig['lottery_amount']) : 0,
+                    'updated_at' => time()
+                ];
+                @file_put_contents($filePath, json_encode($record, JSON_UNESCAPED_UNICODE));
+            } catch (\Exception $e) {
+                \think\Log::warning('记录当前设备分润配置失败: ' . $e->getMessage());
+            }
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {

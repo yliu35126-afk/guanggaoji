@@ -17,7 +17,7 @@ return array (
   ),
   'pay' => 
   array (
-    'test_mode' => true,
+    'test_mode' => false,
     'mch_id' => '1726343561',
     'key' => 'L20250911SuccessForever123456789',
     // 更新为本机项目中的证书路径（Windows）
@@ -27,7 +27,7 @@ return array (
     'apiv3_key' => '',
     // 启用需用户确认收款的V3模式，避免“升级前功能”报错
     'transfer_mode' => 'confirm_v3',
-    // 线上环境支付回调地址
+    // 生产环境支付回调地址
     'notify_url' => 'https://yiqilishi.com.cn/index.php/api/pay/notify',
   ),
   'token' => 

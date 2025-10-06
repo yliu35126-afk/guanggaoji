@@ -4,6 +4,7 @@ namespace app\common\service;
 
 use think\Db;
 use think\Log;
+use app\common\library\IpLocationService;
 
 /**
  * 订单状态管理服务
@@ -174,22 +175,45 @@ class OrderStatusService
      */
     private static function logStatusChange($orderId, $oldOrderStatus, $newOrderStatus, $oldPayStatus, $newPayStatus, $reason)
     {
-        $logData = [
-            'order_id' => $orderId,
-            'old_order_status' => $oldOrderStatus,
-            'new_order_status' => $newOrderStatus,
-            'old_pay_status' => $oldPayStatus,
-            'new_pay_status' => $newPayStatus ?? $oldPayStatus,
-            'reason' => $reason,
-            'operator_id' => 0, // 系统操作
-            'operator_name' => 'system',
-            'operator_type' => 'system',
-            'ip_address' => request()->ip() ?? '',
-            'user_agent' => request()->header('user-agent') ?? '',
-            'createtime' => time()
-        ];
+        try {
+            $logData = [
+                'order_id' => $orderId,
+                'old_order_status' => $oldOrderStatus,
+                'new_order_status' => $newOrderStatus,
+                'old_pay_status' => $oldPayStatus,
+                'new_pay_status' => $newPayStatus ?? $oldPayStatus,
+                'reason' => $reason,
+                'operator_id' => 0, // 系统操作
+                'operator_name' => 'system',
+                'operator_type' => 'system',
+                'ip_address' => request()->ip() ?? '',
+                'user_agent' => request()->header('user-agent') ?? '',
+                'createtime' => time()
+            ];
 
-        Db::name('order_status_log')->insert($logData);
+            // 检查日志表是否存在（本地环境可能未创建该表）
+            $connection = Db::connect();
+            $prefix = $connection->getConfig('prefix') ?: '';
+            $fullTableName = $prefix . 'order_status_log';
+            $exists = false;
+            try {
+                $res = Db::query("SHOW TABLES LIKE '" . $fullTableName . "'");
+                $exists = !empty($res);
+            } catch (\Exception $e) {
+                $exists = false;
+            }
+
+            if (!$exists) {
+                // 表不存在时跳过记录，避免因日志失败导致事务回滚
+                Log::info("order_status_log表不存在，跳过状态变更日志: 订单ID={$orderId}");
+                return;
+            }
+
+            Db::name('order_status_log')->insert($logData);
+        } catch (\Throwable $e) {
+            // 日志记录失败不影响主流程
+            Log::error('记录订单状态变更日志失败: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -354,6 +378,8 @@ class OrderStatusService
             $record['old_pay_status_text'] = self::getPayStatusText($record['old_pay_status']);
             $record['new_pay_status_text'] = self::getPayStatusText($record['new_pay_status']);
             $record['createtime_text'] = date('Y-m-d H:i:s', $record['createtime']);
+            // 解析并附加 IP 归属地
+            $record['ip_location'] = !empty($record['ip_address']) ? IpLocationService::resolve($record['ip_address']) : '';
         }
 
         return $history;
@@ -364,6 +390,16 @@ class OrderStatusService
      */
     public static function handlePaymentSuccess($orderId, $transactionId = '')
     {
+        // 读取当前订单，避免已完成订单被错误回退到“处理中”
+        $order = Db::name('order')->where('id', $orderId)->find();
+        if (!$order) {
+            return ['success' => false, 'message' => '订单不存在'];
+        }
+
+        $newOrderStatus = ($order['order_status'] == self::ORDER_STATUS_COMPLETED)
+            ? self::ORDER_STATUS_COMPLETED
+            : self::ORDER_STATUS_PROCESSING;
+
         $extraData = [];
         if ($transactionId) {
             $extraData['wx_transaction_id'] = $transactionId;
@@ -371,9 +407,9 @@ class OrderStatusService
         }
 
         return self::updateOrderStatus(
-            $orderId, 
-            self::ORDER_STATUS_PROCESSING, 
-            self::PAY_STATUS_PAID, 
+            $orderId,
+            $newOrderStatus,
+            self::PAY_STATUS_PAID,
             '支付成功',
             $extraData
         );

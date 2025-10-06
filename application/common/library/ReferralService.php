@@ -4,6 +4,8 @@ namespace app\common\library;
 
 use think\Db;
 use think\Exception;
+use app\common\library\ReferralPermissionService;
+
 
 /**
  * 推荐关系管理服务
@@ -616,4 +618,81 @@ class ReferralService
         $decoded = json_decode($resp, true);
         return is_array($decoded) ? $decoded : null;
     }
+
+    /**
+     * 获取推荐关系列表（带权限控制）
+     * @param array $where 查询条件
+     * @param string $sort 排序字段
+     * @param string $order 排序方式
+     * @param int $limit 分页限制
+     * @param int $userId 当前用户ID
+     * @return array
+     */
+    public static function getReferralRelationsList($where = [], $sort = "id", $order = "desc", $limit = 10, $userId = null)
+    {
+        if (!$userId) {
+            $userId = session("admin.id");
+        }
+        
+        $query = Db::name("referral_relation")
+            ->alias("rr")
+            ->join("admin a1", "rr.referrer_id = a1.id", "LEFT")
+            ->join("admin a2", "rr.referee_id = a2.id", "LEFT")
+            ->field("rr.*, a1.username as referrer_username, a1.nickname as referrer_nickname, 
+                     a2.username as referee_username, a2.nickname as referee_nickname");
+        
+        // 应用数据权限过滤
+        $query = ReferralPermissionService::applyReferralRelationFilter($query, $userId);
+        
+        // 应用查询条件
+        if (!empty($where)) {
+            $query->where($where);
+        }
+        
+        $total = $query->count();
+        $list = $query->order($sort, $order)->limit($limit)->select();
+        
+        return [
+            "total" => $total,
+            "rows" => $list
+        ];
+    }
+
+    /**
+     * 获取推荐奖励列表（带权限控制）
+     * @param array $where 查询条件
+     * @param string $sort 排序字段
+     * @param string $order 排序方式
+     * @param int $limit 分页限制
+     * @param int $userId 当前用户ID
+     * @return array
+     */
+    public static function getReferralRewardsList($where = [], $sort = "id", $order = "desc", $limit = 10, $userId = null)
+    {
+        if (!$userId) {
+            $userId = session("admin.id");
+        }
+        
+        $query = Db::name("referral_reward")
+            ->alias("rr")
+            ->join("admin a", "rr.user_id = a.id", "LEFT")
+            ->field("rr.*, a.username, a.nickname");
+        
+        // 应用数据权限过滤
+        $query = ReferralPermissionService::applyReferralRewardFilter($query, $userId);
+        
+        // 应用查询条件
+        if (!empty($where)) {
+            $query->where($where);
+        }
+        
+        $total = $query->count();
+        $list = $query->order($sort, $order)->limit($limit)->select();
+        
+        return [
+            "total" => $total,
+            "rows" => $list
+        ];
+    }
+
 }
