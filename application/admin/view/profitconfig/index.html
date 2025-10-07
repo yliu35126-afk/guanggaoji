@@ -21,6 +21,14 @@
                            data-operate-del="{:$isAdmin}"
                            width="100%">
                     </table>
+                    <div class="alert alert-info" style="margin-top:10px;">
+                        <strong>系统默认展示分润配置（只读）说明</strong>
+                        <ul style="margin:8px 0 0 18px;">
+                            <li>用途：作为设备无配置或接口异常等情况的过渡展示，不参与真实分润。</li>
+                            <li>出现场景：设备未绑定任何分润配置、指定抽奖金额下奖池为空、调试设备（is_debug=1）、后端接口临时异常。</li>
+                            <li>维护规则：由系统自动从数据库抽取启用奖品生成，普通用户不可编辑；如需调整，请在真实业务配置中维护，不建议直接修改该默认展示配置。</li>
+                        </ul>
+                    </div>
                 </div>
             </div>
 

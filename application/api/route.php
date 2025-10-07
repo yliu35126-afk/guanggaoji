@@ -72,6 +72,10 @@ Route::group('device', function () {
     
     // 启动游戏
     Route::post('start_game', 'api/device/start_game');
+
+    // 获取设备分享内容（朋友圈/好友分享文案与媒体）
+    // 显式路由映射，修复 /api/device/shareContent 404
+    Route::get('shareContent', 'Device/shareContent');
 });
 
 // 提现记录API路由

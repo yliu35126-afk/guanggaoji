@@ -20,7 +20,7 @@ use think\Request;
  */
 class Device extends Api
 {
-    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery'];
+    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery', 'heartbeat'];
     protected $noNeedRight = ['*'];
 
     /**
@@ -48,6 +48,11 @@ class Device extends Api
             // 设备已存在，更新访问时间
             $device->updatetime = time();
             $device->save();
+
+            // 首次地区绑定：根据当前请求的IP/WiFi自动匹配省市区
+            try {
+                $this->bindRegionFromRequestIfUnset($device);
+            } catch (\Throwable $e) { /* 绑定失败不影响流程 */ }
             
             // 业务监控：检查设备离线状态
             try {
@@ -78,6 +83,11 @@ class Device extends Api
             ];
             
             $device = DeviceModel::create($data);
+
+            // 新设备注册后尝试自动进行地区绑定
+            try {
+                $this->bindRegionFromRequestIfUnset($device);
+            } catch (\Throwable $e) { /* 忽略绑定异常 */ }
             
             return json([
                 'code' => 1,
@@ -347,6 +357,85 @@ class Device extends Api
     }
 
     /**
+     * 心跳/上线/离线落库接口
+     * POST /api/device/heartbeat
+     * 参数：device_id(string, 必填), event(string, 可选: online|heartbeat|offline), timestamp(int|ISO字符串, 可选)
+     */
+    public function heartbeat()
+    {
+        $deviceId = $this->request->param('device_id', '');
+        $event = strtolower($this->request->param('event', 'heartbeat'));
+        $ts = $this->request->param('timestamp', '');
+
+        if (empty($deviceId)) {
+            return json(['code' => 0, 'msg' => '设备ID不能为空', 'time' => time(), 'data' => null]);
+        }
+
+        // 统一时间格式为 Y-m-d H:i:s
+        $nowStr = date('Y-m-d H:i:s');
+        if (!empty($ts)) {
+            // 兼容 ISO8601 与 Unix 时间戳
+            try {
+                if (is_numeric($ts)) {
+                    $nowStr = date('Y-m-d H:i:s', intval($ts));
+                } else {
+                    $parsed = strtotime($ts);
+                    if ($parsed) { $nowStr = date('Y-m-d H:i:s', $parsed); }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        try {
+            $device = \think\Db::name('device')->where('device_id', $deviceId)->find();
+            if (!$device) {
+                return json(['code' => 0, 'msg' => '设备不存在', 'time' => time(), 'data' => null]);
+            }
+
+            $update = [
+                'updatetime' => time(),
+            ];
+
+            // 检测表字段，避免写入不存在的列
+            $fields = \think\Db::name('device')->getTableFields();
+            $hasHeartbeat = in_array('last_heartbeat_time', $fields);
+            $hasOnline = in_array('last_online_time', $fields);
+            $hasIsOnline = in_array('is_online', $fields);
+
+            switch ($event) {
+                case 'online':
+                    if ($hasOnline) { $update['last_online_time'] = $nowStr; }
+                    if ($hasHeartbeat) { $update['last_heartbeat_time'] = $nowStr; }
+                    if ($hasIsOnline) { $update['is_online'] = 1; }
+                    break;
+                case 'offline':
+                    if ($hasHeartbeat) { $update['last_heartbeat_time'] = $nowStr; }
+                    if ($hasIsOnline) { $update['is_online'] = 0; }
+                    break;
+                case 'heartbeat':
+                default:
+                    if ($hasHeartbeat) { $update['last_heartbeat_time'] = $nowStr; }
+                    if ($hasIsOnline) { $update['is_online'] = 1; }
+                    break;
+            }
+
+            \think\Db::name('device')->where('device_id', $deviceId)->update($update);
+
+            return json([
+                'code' => 1,
+                'msg' => '心跳信息更新成功',
+                'time' => time(),
+                'data' => [
+                    'device_id' => $deviceId,
+                    'event' => $event,
+                    'updated' => $update
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '更新失败: ' . $e->getMessage(), 'time' => time(), 'data' => null]);
+        }
+    }
+
+    /**
      * 更新设备安装位置
      * POST /api/device/updateLocation
      */
@@ -372,6 +461,12 @@ class Device extends Api
                 'install_location' => $installLocation,
                 'updatetime' => time(),
             ]);
+
+            // 若设备尚未绑定省市区，尝试依据本次请求的IP/WiFi进行自动绑定
+            try {
+                $fresh = DeviceModel::where('device_id', $deviceId)->find();
+                if ($fresh) { $this->bindRegionFromRequestIfUnset($fresh); }
+            } catch (\Throwable $e) { /* 忽略绑定异常 */ }
 
             return json([
                 'code' => 1,
@@ -556,6 +651,19 @@ class Device extends Api
                     if (in_array('region_bind_time', $fields)) {
                         $update['region_bind_time'] = date('c');
                     }
+
+                    // 根据最新省市区编码自动绑定对应代理（参与分润）
+                    try {
+                        $prov = isset($update['province_code']) ? (string)$update['province_code'] : (string)\think\Db::name('device')->where('id', $device->id)->value('province_code');
+                        $city = isset($update['city_code']) ? (string)$update['city_code'] : (string)\think\Db::name('device')->where('id', $device->id)->value('city_code');
+                        $dist = isset($update['district_code']) ? (string)$update['district_code'] : (string)\think\Db::name('device')->where('id', $device->id)->value('district_code');
+                        if ($prov !== '' || $city !== '' || $dist !== '') {
+                            $agentsMap = \app\admin\service\AgentRegionService::getAgentsByRegionCodes($prov, $city, $dist);
+                            if (isset($agentsMap['sheng_daili'])) { $update['sheng_daili_id'] = $agentsMap['sheng_daili']; }
+                            if (isset($agentsMap['shi_daili']))   { $update['shi_daili_id']   = $agentsMap['shi_daili']; }
+                            if (isset($agentsMap['quxian_daili'])){ $update['quxian_daili_id']= $agentsMap['quxian_daili']; }
+                        }
+                    } catch (\Throwable $e) { /* 代理绑定异常不阻塞地区更新 */ }
                     \think\Db::name('device')->where('id', $device->id)->update($update);
                 }
             }
@@ -646,6 +754,103 @@ class Device extends Api
         ];
 
         \think\Db::name('device_location_log')->insert($row);
+    }
+
+    /**
+     * 首次地区绑定：根据当前请求的IP与可选WiFi列表，自动匹配省/市/区并写入设备。
+     * 仅在设备尚未绑定任何地区编码时执行；并记录一次定位日志。
+     */
+    protected function bindRegionFromRequestIfUnset($device)
+    {
+        if (!$device) { return; }
+        $alreadyBound = !empty($device->province_code) || !empty($device->city_code) || !empty($device->district_code);
+        if ($alreadyBound) { return; }
+
+        // 获取请求来源IP与可选WiFi信息（兼容JSON/数组与wifi_access_points）
+        $ip_address = $this->request->request('ip_address') ?: $this->request->ip();
+        $wifiJson = $this->request->request('wifi');
+        $wifiAPsParam = $this->request->request('wifi_access_points');
+
+        $loc = !empty($ip_address) ? IpLocationService::resolve($ip_address) : [];
+        $wifiListRaw = [];
+        try {
+            if (!empty($wifiJson)) {
+                $wifiListRaw = is_array($wifiJson) ? $wifiJson : json_decode($wifiJson, true);
+            } elseif (!empty($wifiAPsParam)) {
+                $wifiListRaw = is_array($wifiAPsParam) ? $wifiAPsParam : json_decode($wifiAPsParam, true);
+            }
+        } catch (\Throwable $e) { $wifiListRaw = []; }
+
+        $update = [];
+        $coord = [];
+        $geo = [];
+        $sourceUsed = null;
+
+        // 优先 WiFi -> 反地理编码 -> 省市区
+        if (is_array($wifiListRaw) && !empty($wifiListRaw)) {
+            $coord = WifiLocator::locate($wifiListRaw);
+            if (!empty($coord) && isset($coord['lat']) && isset($coord['lon'])) {
+                $geo = ReverseGeocoder::reverse((float)$coord['lat'], (float)$coord['lon']);
+                if (!empty($geo)) {
+                    $codes = RegionMatcher::matchProvinceCityDistrict($geo['country'] ?? '', $geo['province'] ?? '', $geo['city'] ?? '', $geo['district'] ?? '');
+                    if (!empty($codes['province_code'])) { $update['province_code'] = $codes['province_code']; }
+                    if (!empty($codes['city_code'])) { $update['city_code'] = $codes['city_code']; }
+                    if (!empty($codes['district_code'])) { $update['district_code'] = $codes['district_code']; }
+                    if (!empty($update)) { $sourceUsed = 'wifi'; }
+                }
+            }
+        }
+
+        // IP 归属地兜底
+        if (empty($update) && !empty($loc)) {
+            $codes = RegionMatcher::matchProvinceCity($loc['country'] ?? '', $loc['province'] ?? '', $loc['city'] ?? '');
+            if (!empty($codes['province_code'])) { $update['province_code'] = $codes['province_code']; }
+            if (!empty($codes['city_code'])) { $update['city_code'] = $codes['city_code']; }
+            if (!empty($codes['district_code'])) { $update['district_code'] = $codes['district_code']; }
+            if (!empty($update)) { $sourceUsed = 'ip'; }
+        }
+
+        if (!empty($update)) {
+            $fields = \think\Db::name('device')->getTableFields();
+            if (in_array('region_bind_source', $fields)) {
+                $update['region_bind_source'] = $sourceUsed ?: 'unknown';
+            }
+            if (in_array('region_bind_time', $fields)) {
+                $update['region_bind_time'] = date('c');
+            }
+            // 根据首次绑定的省市区编码自动绑定对应代理（参与分润）
+            try {
+                $prov = isset($update['province_code']) ? (string)$update['province_code'] : '';
+                $city = isset($update['city_code']) ? (string)$update['city_code'] : '';
+                $dist = isset($update['district_code']) ? (string)$update['district_code'] : '';
+                if ($prov !== '' || $city !== '' || $dist !== '') {
+                    $agentsMap = \app\admin\service\AgentRegionService::getAgentsByRegionCodes($prov, $city, $dist);
+                    if (isset($agentsMap['sheng_daili'])) { $update['sheng_daili_id'] = $agentsMap['sheng_daili']; }
+                    if (isset($agentsMap['shi_daili']))   { $update['shi_daili_id']   = $agentsMap['shi_daili']; }
+                    if (isset($agentsMap['quxian_daili'])){ $update['quxian_daili_id']= $agentsMap['quxian_daili']; }
+                }
+            } catch (\Throwable $e) { /* 代理绑定异常不阻塞地区更新 */ }
+            \think\Db::name('device')->where('id', $device->id)->update($update);
+        }
+
+        // 记录一次定位过程
+        try {
+            $this->saveLocationLog([
+                'device_pkid'   => (int)$device->id,
+                'device_id'     => (string)$device->device_id,
+                'ip_address'    => (string)$ip_address,
+                'wifi_payload'  => is_array($wifiListRaw) ? json_encode($wifiListRaw, JSON_UNESCAPED_UNICODE) : (string)$wifiJson,
+                'source'        => isset($sourceUsed) ? (string)$sourceUsed : (!empty($wifiListRaw) ? 'wifi' : (!empty($ip_address) ? 'ip' : 'unknown')),
+                'coord_lat'     => isset($coord['lat']) ? (float)$coord['lat'] : null,
+                'coord_lon'     => isset($coord['lon']) ? (float)$coord['lon'] : null,
+                'coord_acc'     => isset($coord['accuracy']) ? (float)$coord['accuracy'] : null,
+                'country'       => isset($geo['country']) ? (string)$geo['country'] : ($loc['country'] ?? null),
+                'province'      => isset($geo['province']) ? (string)$geo['province'] : ($loc['province'] ?? null),
+                'city'          => isset($geo['city']) ? (string)$geo['city'] : ($loc['city'] ?? null),
+                'district'      => isset($geo['district']) ? (string)$geo['district'] : null,
+                'location'      => isset($geo['location']) ? (string)$geo['location'] : ($loc['location'] ?? null),
+            ]);
+        } catch (\Throwable $e) { /* 忽略日志异常 */ }
     }
     
     /**
@@ -893,13 +1098,26 @@ class Device extends Api
                     // 处理供应商奖品
                     if (isset($configData['prizes']['supplier']) && isset($configData['prizes']['supplier']['data'])) {
                         foreach ($configData['prizes']['supplier']['data'] as $prize) {
+                            $prizeId = isset($prize['id']) ? intval($prize['id']) : 0;
+                            
+                            // 查询奖品库存信息
+                            $stockInfo = \think\Db::name('prize')
+                                ->where('id', $prizeId)
+                                ->field('stock_quantity')
+                                ->find();
+                            
+                            $stockQuantity = $stockInfo ? intval($stockInfo['stock_quantity']) : 0;
+                            $isDepleted = $stockQuantity <= 0 ? 1 : 0;
+                            
                             $supplierPrizes[] = [
-                                'id' => isset($prize['id']) ? intval($prize['id']) : 0,
+                                'id' => $prizeId,
                                 'name' => $prize['name'] ?? '',
                                 'price' => floatval($prize['original_price'] ?? 0), // 前端兼容字段统一为原价
                                 'original_price' => $prize['original_price'] ?? '0.00',
                                 'image' => $prize['image'] ?? '',
-                                'description' => $prize['description'] ?? ''
+                                'description' => $prize['description'] ?? '',
+                                'stock_quantity' => $stockQuantity,
+                                'is_depleted' => $isDepleted
                             ];
                         }
                     }
@@ -907,13 +1125,26 @@ class Device extends Api
                     // 处理商户奖品
                     if (isset($configData['prizes']['merchant']) && isset($configData['prizes']['merchant']['data'])) {
                         foreach ($configData['prizes']['merchant']['data'] as $prize) {
+                            $prizeId = isset($prize['id']) ? intval($prize['id']) : 0;
+                            
+                            // 查询奖品库存信息
+                            $stockInfo = \think\Db::name('prize')
+                                ->where('id', $prizeId)
+                                ->field('stock_quantity')
+                                ->find();
+                            
+                            $stockQuantity = $stockInfo ? intval($stockInfo['stock_quantity']) : 0;
+                            $isDepleted = $stockQuantity <= 0 ? 1 : 0;
+                            
                             $merchantPrizes[] = [
-                                'id' => isset($prize['id']) ? intval($prize['id']) : 0,
+                                'id' => $prizeId,
                                 'name' => $prize['name'] ?? '',
                                 'price' => floatval($prize['original_price'] ?? 0), // 前端兼容字段统一为原价
                                 'original_price' => $prize['original_price'] ?? '0.00',
                                 'image' => $prize['image'] ?? '',
-                                'description' => $prize['description'] ?? ''
+                                'description' => $prize['description'] ?? '',
+                                'stock_quantity' => $stockQuantity,
+                                'is_depleted' => $isDepleted
                             ];
                         }
                     }
@@ -1390,42 +1621,40 @@ class Device extends Api
             $calculationDetails = [];
             
             if ($probabilityType == 1) {
-                // 库存概率算法 - 修改为100%中奖模式
-                $algorithmType = '库存概率(100%中奖)';
+                // 库存概率算法 - 修改为只抽取有库存的奖品
+                $algorithmType = '库存概率(仅抽取有库存奖品)';
                 
-                // 优先使用有库存的奖品
+                // 只使用有库存的奖品参与抽奖
                 $availablePrizes = array_filter($allPrizes, function($prize) {
                     return $prize['stock_quantity'] > 0;
                 });
                 
-                // 如果没有有库存的奖品，使用所有奖品确保100%中奖
+                // 如果没有有库存的奖品，返回错误
                 if (empty($availablePrizes)) {
-                    $availablePrizes = $allPrizes;
-                    \think\Log::info("库存概率算法: 所有奖品库存为0，使用全部奖品确保100%中奖");
+                    return json([
+                        'code' => 0,
+                        'msg' => '当前没有库存充足的奖品，请联系管理员补货',
+                        'time' => time(),
+                        'data' => null
+                    ]);
                 }
                 
                 // 计算库存概率：实际概率 = (奖品库存 × 奖品库存概率值) / 所有奖品库存总和
-                // 修改：对于库存为0的奖品，使用最小权重1确保仍可中奖
+                // 只计算有库存的奖品
                 $totalStockValue = 0;
                 $stockCalculations = [];
                 
                 foreach ($availablePrizes as $prize) {
-                    // 对于库存为0的奖品，使用权重1确保仍可中奖
-                    $stockValue = $prize['stock_quantity'] > 0 
-                        ? $prize['stock_quantity'] * $prize['stock_probability']
-                        : 1 * $prize['stock_probability']; // 库存为0时使用权重1
+                    // 只有库存>0的奖品才参与计算
+                    $stockValue = $prize['stock_quantity'] * $prize['stock_probability'];
                     
                     $stockCalculations[] = [
                         'prize' => $prize,
                         'stock_value' => $stockValue,
-                        'calculation' => $prize['stock_quantity'] > 0 
-                            ? "{$prize['stock_quantity']} × {$prize['stock_probability']} = {$stockValue}"
-                            : "1(虚拟库存) × {$prize['stock_probability']} = {$stockValue}"
+                        'calculation' => "{$prize['stock_quantity']} × {$prize['stock_probability']} = {$stockValue}"
                     ];
                     $totalStockValue += $stockValue;
                 }
-                
-                // 移除总权重为0的检查，确保总是可以抽奖
                 
                 // 计算每个奖品的实际概率并执行抽奖
                 $randomValue = mt_rand(1, (int)($totalStockValue * 100)) / 100;
@@ -1447,9 +1676,24 @@ class Device extends Api
                 }
                 
             } else {
-                // 随机概率算法（沿用当前逻辑）- 修改为100%中奖模式
+                // 随机概率算法 - 修改为只抽取有库存的奖品
                 // 当strict_random=1时，按严格随机模式：不做历史调整，直接以random_probability作为权重
-                $algorithmType = $strictRandom == 1 ? '严格随机(100%中奖)' : '随机概率(100%中奖)';
+                $algorithmType = $strictRandom == 1 ? '严格随机(仅抽取有库存奖品)' : '随机概率(仅抽取有库存奖品)';
+                
+                // 只使用有库存的奖品参与抽奖
+                $availablePrizes = array_filter($allPrizes, function($prize) {
+                    return $prize['stock_quantity'] > 0;
+                });
+                
+                // 如果没有有库存的奖品，返回错误
+                if (empty($availablePrizes)) {
+                    return json([
+                        'code' => 0,
+                        'msg' => '当前没有库存充足的奖品，请联系管理员补货',
+                        'time' => time(),
+                        'data' => null
+                    ]);
+                }
                 
                 // 基于fa_order表分析历史中奖数据（即使严格随机也保留统计用于返回调试信息）
                 $today = date('Y-m-d');
@@ -1476,7 +1720,7 @@ class Device extends Api
                 
                 // 智能概率调整算法 / 严格随机算法
                 $adjustedPrizes = [];
-                foreach ($allPrizes as $prize) {
+                foreach ($availablePrizes as $prize) { // 只处理有库存的奖品
                     // 统计该奖品今日中奖次数
                     $prizeWinCount = \think\Db::name('order')
                         ->where('device_id', $deviceId)

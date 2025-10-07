@@ -50,6 +50,8 @@ function getAllDeviceStatus() {
 const devices = new Map(); // 设备连接信息
 const users = new Map();   // 用户连接信息
 const deviceRooms = new Map(); // 设备房间管理
+// 引入配置，用于按环境控制心跳超时的断开策略
+const config = require('./config.js');
 
 // 心跳管理 - 仅监控客户端发送的心跳
 function startHeartbeatCheck(io, updateDeviceOnlineStatus) {
@@ -69,10 +71,22 @@ function startHeartbeatCheck(io, updateDeviceOnlineStatus) {
                 // 释放设备状态
                 releaseDevice(device.device_id);
                 
-                // 断开Socket连接
+                // 断开Socket连接（按配置决定是否强制断开，生产默认保持原有逻辑）
                 const socket = io.sockets.sockets.get(socketId);
                 if (socket) {
-                    socket.disconnect(true);
+                    const enforce = (typeof config.heartbeatEnforceDisconnect === 'boolean') ? config.heartbeatEnforceDisconnect : true;
+                    try {
+                        if (enforce) {
+                            // 保持原生产逻辑：强制关闭（客户端可能显示 1005/no status rcvd）
+                            socket.disconnect(true);
+                        } else {
+                            // 开发/联调：安全断开，发出原因并正常关闭
+                            socket.emit('server_disconnect', { reason: 'heartbeat_timeout' });
+                            socket.disconnect();
+                        }
+                    } catch (e) {
+                        console.warn('断开失败（忽略）:', e && e.message ? e.message : e);
+                    }
                 }
                 
                 // 清理设备信息

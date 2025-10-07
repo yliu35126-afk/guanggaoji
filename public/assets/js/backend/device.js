@@ -452,6 +452,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 Controller.websocket.on('connect', function() {
                     console.log('WebSocket连接成功');
                     Controller.websocketConnected = true;
+                    // 停止备用的轮询刷新（如之前因断线开启）
+                    Controller.stopPolling();
                     
                     // 注册为后台管理端
                     Controller.websocket.emit('admin_register', {
@@ -463,6 +465,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 Controller.websocket.on('disconnect', function() {
                     console.log('WebSocket连接断开');
                     Controller.websocketConnected = false;
+                    // 启用30s轮询作为断线容错
+                    Controller.startPolling();
                 });
                 
                 Controller.websocket.on('connect_error', function(error) {
@@ -483,8 +487,36 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 // 设备列表更新
                 Controller.websocket.on('device_list_update', function(deviceList) {
                     console.log('设备列表更新:', deviceList);
-                    // 这里可以根据需要更新页面显示
-                    Controller.refreshTable();
+                    // 将 device_list_update 合并到现有表格数据，不走HTTP刷新
+                    var table = $("#table");
+                    var rows = table.bootstrapTable('getData') || [];
+                    var idMap = {};
+                    for (var i = 0; i < rows.length; i++) {
+                        var rid = rows[i].device_id;
+                        if (rid) idMap[rid] = i;
+                    }
+                    if (Array.isArray(deviceList)) {
+                        for (var j = 0; j < deviceList.length; j++) {
+                            var dev = deviceList[j];
+                            var idx = idMap[dev.device_id];
+                            if (typeof idx === 'number') {
+                                rows[idx].is_online = dev.is_online;
+                                rows[idx].last_heartbeat = dev.last_heartbeat;
+                                // 兼容字段
+                                if (dev.heartbeat_status) {
+                                    rows[idx].heartbeat_status = dev.heartbeat_status;
+                                }
+                            }
+                        }
+                        // 重新加载表格并更新统计
+                        table.bootstrapTable('load', rows);
+                        if (typeof Controller.updateStats === 'function') {
+                            Controller.updateStats(rows);
+                        }
+                    } else {
+                        // 无法解析时，回退为刷新
+                        Controller.refreshTable();
+                    }
                 });
 
                 // 监听设备状态变化

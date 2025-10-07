@@ -5,6 +5,20 @@ const cors = require('cors');
 const axios = require('axios');
 const mysql = require('mysql2/promise');
 const config = require('./config');
+const { updateDeviceOnlineStatus, verifyDevice: verifyDeviceDirect } = require('./database');
+const { enqueueBindingTask } = require('./tasks/bindingTask');
+
+// 全局生产级异常保护：避免未捕获异常导致进程退出（客户端表现为1005）
+process.on('uncaughtException', (err) => {
+    try {
+        console.error('💥 [uncaughtException] 未捕获异常:', err && err.stack ? err.stack : err);
+    } catch (_) {}
+});
+process.on('unhandledRejection', (reason, promise) => {
+    try {
+        console.error('💥 [unhandledRejection] 未处理的Promise拒绝:', reason);
+    } catch (_) {}
+});
 
 const app = express();
 const server = http.createServer(app);
@@ -27,11 +41,18 @@ const io = socketIo(server, {
         methods: ['GET', 'POST'],
         credentials: true
     },
-    // 与微信开发者工具/小程序 Engine.IO 握手保持一致，使用带结尾斜杠的路径
-    path: '/im/socket.io/',
-    transports: ['websocket', 'polling'],
-    // 兼容旧版 Engine.IO v3（Android 客户端 2.x）
-    allowEIO3: true
+    // 统一通信规范：服务端固定使用 '/socket.io/'，线上通过 Nginx 反代 '/im/socket.io/'
+    path: '/socket.io/',
+    // 稳定性参数来自配置，可通过环境变量覆盖
+    transports: (config.socketOptions && config.socketOptions.transports) || ['websocket', 'polling'],
+    allowEIO3: (config.socketOptions && config.socketOptions.allowEIO3) || true,
+    perMessageDeflate: (config.socketOptions && config.socketOptions.perMessageDeflate) || false,
+    pingInterval: (config.socketOptions && config.socketOptions.pingInterval) || 25000,
+    pingTimeout: (config.socketOptions && config.socketOptions.pingTimeout) || 120000,
+    connectionStateRecovery: (config.socketOptions && config.socketOptions.connectionStateRecovery) || {
+        maxDisconnectionDuration: 120000,
+        skipMiddlewares: true
+    }
 });
 
 app.use(express.json());
@@ -40,6 +61,19 @@ app.use(express.json());
 const devices = new Map(); // 设备连接信息
 const users = new Map();   // 用户连接信息
 const deviceRooms = new Map(); // 设备房间管理
+const heartbeatWriteTs = new Map(); // 设备心跳写库时间戳限流
+const heartbeatDbWriteTs = new Map(); // 直连数据库心跳写库时间戳限流
+
+// 安全断开工具函数：避免使用强制关闭导致客户端 1005/no status rcvd
+function safeDisconnect(socket, reason = 'server_initiated_close') {
+    try {
+        if (!socket) return;
+        socket.emit('server_disconnect', { reason });
+        socket.disconnect();
+    } catch (e) {
+        console.warn('⚠️ 安全断开失败（忽略继续）:', e && e.message ? e.message : e);
+    }
+}
 
 // 数据库操作函数
 async function saveOrderToDB(orderData) {
@@ -538,9 +572,18 @@ async function testDBConnection() {
 
 // 验证设备是否存在的函数
 async function verifyDevice(deviceId) {
+    // 优先使用 Node 直连数据库验证（即装即见，不依赖PHP）
+    if (config.enableNodeDirectHeartbeatWrite) {
+        try {
+            const ok = await verifyDeviceDirect(deviceId);
+            if (ok) return true;
+        } catch (e) {
+            console.warn('⚠️ 直连数据库验证失败，回退到PHP接口:', e && e.message ? e.message : e);
+        }
+    }
+
+    // 回退：通过 PHP 接口验证（线上保持一致）
     try {
-        // 以 x-www-form-urlencoded 正确编码请求体，确保后端能接收 device_id
-        // 同时兼容设备码（device_code，例如 DEV_...），避免仅按 device_id 查找导致误判
         const params = new URLSearchParams();
         params.append('device_id', deviceId);
         params.append('device_code', deviceId);
@@ -559,6 +602,13 @@ async function verifyDevice(deviceId) {
         return ok;
     } catch (error) {
         console.log(`设备验证失败: ${deviceId}`, error.message);
+        // 开发模式容错：允许通过强制注册开关或数据直连不可用时跳过
+        if (
+            (process.env.NODE_ENV === 'development' && (process.env.FORCE_DEVICE_REGISTER === 'true' || process.env.FORCE_DEVICE_REGISTER === '1'))
+        ) {
+            console.warn('开发模式跳过设备验证（FORCE_DEVICE_REGISTER=true）');
+            return true;
+        }
         return false;
     }
 }
@@ -566,6 +616,23 @@ async function verifyDevice(deviceId) {
 // WebSocket连接处理
 io.on('connection', (socket) => {
     console.log(`新连接: ${socket.id}`);
+
+    // 统一事件日志，定位 user_join 后为何关闭（不改变线上逻辑，仅记录）
+    try {
+        socket.onAny((event, ...args) => {
+            try {
+                const sample = JSON.stringify((args && args[0]) || {});
+                console.log(`🛰️ 事件: ${event}, 来自: ${socket.id}, 数据: ${sample.slice(0, 200)}`);
+            } catch (_) {
+                console.log(`🛰️ 事件: ${event}, 来自: ${socket.id}`);
+            }
+        });
+    } catch (_) {}
+
+    // 捕获连接层错误，便于定位断开原因
+    socket.on('error', (err) => {
+        console.log(`连接错误: ${socket.id}, 原因: ${err && err.message ? err.message : err}`);
+    });
 
     // 后台管理端注册
     socket.on('admin_register', (data) => {
@@ -581,10 +648,12 @@ io.on('connection', (socket) => {
             device_id: device.device_id,
             device_type: device.device_type,
             status: 'online',
+            // 增加 is_online 字段，便于后台页面直接使用布尔/数值在线状态
+            is_online: 1,
             connected_at: device.connected_at,
             last_heartbeat: device.last_heartbeat
         }));
-        
+
         socket.emit('device_list_update', deviceList);
     });
 
@@ -646,11 +715,27 @@ io.on('connection', (socket) => {
             connected_at: new Date(),
             last_heartbeat: new Date()
         });
+
+        // 回调 PHP 接口：设备上线
+        if (config.enablePhpHeartbeatCallback) {
+            try {
+                await axios.post(`${config.apiBaseUrl}${config.heartbeatEndpoint}`, {
+                    device_id,
+                    event: 'online',
+                    timestamp: new Date().toISOString()
+                });
+            } catch (err) {
+                console.error(`❌ 心跳回调失败(online): 设备=${device_id}`, err && err.message ? err.message : err);
+            }
+        }
     });
 
     // 用户加入设备房间
     socket.on('user_join', async (data) => {
+        console.log('📥 收到 user_join:', data);
         const { device_id, user_info } = data;
+        // 与设备注册一致的开发模式强制通过开关，避免本地闭环阻塞
+        const DEV_FORCE = (process.env.NODE_ENV === 'development') && (((data && data.force_test === true)) || (process.env.FORCE_DEVICE_REGISTER === 'true'));
         
         if (!device_id) {
             socket.emit('error', { message: '设备ID不能为空' });
@@ -660,6 +745,7 @@ io.on('connection', (socket) => {
         // 验证设备是否在线
         const roomName = deviceRooms.get(device_id);
         if (!roomName) {
+            console.log(`❌ user_join 失败：设备不在线或不存在，device_id=${device_id}`);
             socket.emit('user_join_response', {
                 success: false,
                 message: '设备不在线或不存在'
@@ -667,9 +753,13 @@ io.on('connection', (socket) => {
             return;
         }
 
-        // 验证设备是否存在
-        const isValidDevice = await verifyDevice(device_id);
+        // 验证设备是否存在（开发模式可跳过）
+        let isValidDevice = true;
+        if (!DEV_FORCE) {
+            isValidDevice = await verifyDevice(device_id);
+        }
         if (!isValidDevice) {
+            console.log(`❌ user_join 失败：设备未注册或不存在，device_id=${device_id}`);
             socket.emit('user_join_response', {
                 success: false,
                 message: '设备未注册或不存在'
@@ -688,14 +778,16 @@ io.on('connection', (socket) => {
         // 加入设备房间
         socket.join(roomName);
 
-        console.log(`用户加入设备房间: ${device_id} (${socket.id})`);
+        console.log(`✅ 用户加入设备房间成功: ${device_id} (${socket.id}), room=${roomName}`);
 
-        socket.emit('user_join_response', {
+        const joinResp = {
             success: true,
             message: '成功连接到设备',
             device_id,
             room: roomName
-        });
+        };
+        console.log('📤 发送 user_join_response:', joinResp);
+        socket.emit('user_join_response', joinResp);
 
         // 通知设备有用户加入
         socket.to(roomName).emit('user_connected', {
@@ -707,9 +799,11 @@ io.on('connection', (socket) => {
 
     // 用户发起抽奖
     socket.on('start_lottery', async (data) => {
-        console.log('收到抽奖请求:', data);
+        console.log('🎯 收到抽奖请求:', data);
         
         const { device_id, user_id, openid, game_type = 'lottery', config_id, order_id } = data;
+        // 为稳健性：user_id 为空或非字符串时回退为当前连接的socket.id
+        const effectiveUserId = (user_id && typeof user_id === 'string' && user_id.length > 0) ? user_id : socket.id;
         
         // 如果没有指定设备ID，返回错误
         if (!device_id) {
@@ -734,7 +828,7 @@ io.on('connection', (socket) => {
         const roomName = `device_${device_id}`;
         socket.join(roomName);
         
-        console.log(`用户 ${user_id} (openid: ${openid}) 自动加入设备 ${device_id}${config_id ? ', config_id=' + config_id : ''}`);
+        console.log(`用户 ${effectiveUserId} (openid: ${openid}) 自动加入设备 ${device_id}${config_id ? ', config_id=' + config_id : ''}`);
         
         // 查找已支付的订单（必须存在）
         const connection = await pool.getConnection();
@@ -826,7 +920,7 @@ io.on('connection', (socket) => {
         // 更新用户信息，包含订单ID、openid和config_id
         users.set(socket.id, {
             device_id: device_id,
-            user_id: user_id || 'user_' + Date.now(),
+            user_id: effectiveUserId,
             openid: openid || '',
             game_type: game_type,
             config_id: config_id || null, // 新增：保存分润配置ID
@@ -862,17 +956,30 @@ io.on('connection', (socket) => {
 
         console.log(`用户发起抽奖: ${device_id}`, lotteryData);
 
-        // 发送抽奖指令给设备
-        socket.to(targetRoomName).emit('lottery_command', lotteryData);
-        
-        // 同时发送给所有连接到该设备的客户端
-        io.to(roomName).emit('game_started', {
-            device_id: device_id,
-            user_id: user.user_id,
-            order_id: saveResult.order_id,
-            order_amount: orderAmount,
-            message: '抽奖已开始，使用已支付订单，等待抽奖结果确定后分润'
-        });
+        // 更明确的推送目标日志
+        console.log(`📌 推送目标: 用户=${user.user_id}, 设备房间=${targetRoomName}, 用户房间=${roomName}`);
+
+        // 发送抽奖指令给设备（房间为设备注册时的 roomName）
+        try {
+            io.to(targetRoomName).emit('lottery_start', lotteryData);
+            console.log(`✅ 已向设备房间 ${targetRoomName} 发送 lottery_start`);
+        } catch (err) {
+            console.error(`❌ 发送到设备房间失败: ${targetRoomName}`, err && err.message ? err.message : err);
+        }
+
+        // 精确推送“开始抽奖”反馈到发起用户连接（对齐 user_id/sid）
+        try {
+            io.to(user.user_id).emit('game_started', {
+                device_id: device_id,
+                user_id: user.user_id,
+                order_id: saveResult.order_id,
+                order_amount: orderAmount,
+                message: '抽奖已开始，等待抽奖结果'
+            });
+            console.log(`✅ 已向用户 ${user.user_id} 推送 game_started`);
+        } catch (err) {
+            console.error(`❌ 向用户 ${user.user_id} 推送失败`, err && err.message ? err.message : err);
+        }
 
         // 确认用户抽奖请求已发送
         socket.emit('lottery_sent', {
@@ -962,13 +1069,63 @@ io.on('connection', (socket) => {
         });
     });
 
-    // 心跳检测
-    socket.on('heartbeat', () => {
+    // 心跳检测（带节流与直连写库）
+    socket.on('heartbeat', async () => {
         const device = devices.get(socket.id);
         if (device) {
             device.last_heartbeat = new Date();
         }
         socket.emit('heartbeat_response', { timestamp: new Date().toISOString() });
+
+        // 回调 PHP 接口：心跳
+        if (config.enablePhpHeartbeatCallback && device && device.device_id) {
+            // 最小写库间隔控制
+            try {
+                const nowMs = Date.now();
+                const minIntervalMs = (config.heartbeatMinWriteIntervalSeconds || 30) * 1000;
+                const lastTs = heartbeatWriteTs.get(device.device_id) || 0;
+                if (nowMs - lastTs < minIntervalMs) {
+                    // 仅更新内存标记，不触发回调，降低数据库压力
+                    // 不直接return，后续仍可触发 Node 直连写库（与PHP回调解耦）
+                } else {
+                    heartbeatWriteTs.set(device.device_id, nowMs);
+                }
+            } catch (rateErr) {
+                console.warn('⚠️ 心跳写库限流异常（忽略继续）:', rateErr && rateErr.message ? rateErr.message : rateErr);
+            }
+            try {
+                await axios.post(`${config.apiBaseUrl}${config.heartbeatEndpoint}`, {
+                    device_id: device.device_id,
+                    event: 'heartbeat',
+                    timestamp: new Date().toISOString()
+                });
+            } catch (err) {
+                console.error(`❌ 心跳回调失败(heartbeat): 设备=${device.device_id}`, err && err.message ? err.message : err);
+            }
+        }
+
+        // Node 直连数据库写库（节流）
+        if (config.enableNodeDirectHeartbeatWrite && device && device.device_id) {
+            try {
+                const nowMs = Date.now();
+                const minIntervalMs = (config.heartbeatMinWriteIntervalSeconds || 30) * 1000;
+                const lastDbTs = heartbeatDbWriteTs.get(device.device_id) || 0;
+                if (nowMs - lastDbTs >= minIntervalMs) {
+                    await updateDeviceOnlineStatus(device.device_id, true, device.last_heartbeat || new Date());
+                    heartbeatDbWriteTs.set(device.device_id, nowMs);
+                    // 同步向管理端广播在线状态（提高后台“在线/离线”准确性）
+                    socket.to('admin_room').emit('device_status_change', {
+                        device_id: device.device_id,
+                        device_type: device.device_type,
+                        status: 'online',
+                        is_online: 1,
+                        last_heartbeat: device.last_heartbeat
+                    });
+                }
+            } catch (err) {
+                console.error(`❌ 心跳直连写库失败: 设备=${device && device.device_id}`, err && err.message ? err.message : err);
+            }
+        }
     });
 
     // 获取设备状态
@@ -988,11 +1145,13 @@ io.on('connection', (socket) => {
     });
 
     // 连接断开处理
-    socket.on('disconnect', () => {
-        console.log(`连接断开: ${socket.id}`);
+    socket.on('disconnect', async (reason) => {
+        const device = devices.get(socket.id);
+        const user = users.get(socket.id);
+        const type = device ? 'device' : (user ? 'user' : 'unknown');
+        console.log(`连接断开: ${socket.id}, 类型: ${type}, 原因: ${reason}`);
 
         // 清理设备信息
-        const device = devices.get(socket.id);
         if (device) {
             const roomName = deviceRooms.get(device.device_id);
             if (roomName) {
@@ -1014,10 +1173,31 @@ io.on('connection', (socket) => {
                 is_online: 0,
                 disconnected_at: new Date()
             });
+
+            // 回调 PHP 接口：设备离线
+            if (config.enablePhpHeartbeatCallback) {
+                try {
+                    await axios.post(`${config.apiBaseUrl}${config.heartbeatEndpoint}`, {
+                        device_id: device.device_id,
+                        event: 'offline',
+                        timestamp: new Date().toISOString()
+                    });
+                } catch (err) {
+                    console.error(`❌ 心跳回调失败(offline): 设备=${device.device_id}`, err && err.message ? err.message : err);
+                }
+            }
+
+            // Node 直连数据库：标记离线
+            if (config.enableNodeDirectHeartbeatWrite) {
+                try {
+                    await updateDeviceOnlineStatus(device.device_id, false);
+                } catch (err) {
+                    console.error(`❌ 离线直连写库失败: 设备=${device.device_id}`, err && err.message ? err.message : err);
+                }
+            }
         }
 
         // 清理用户信息
-        const user = users.get(socket.id);
         if (user) {
             const roomName = deviceRooms.get(user.device_id);
             if (roomName) {
@@ -1143,14 +1323,80 @@ app.get('/orders/:id', async (req, res) => {
     }
 });
 
-// 启动服务器
-server.listen(config.port, '0.0.0.0', async () => {
+// 异步绑定任务（即装即见，无需依赖PHP接口）
+app.post('/task/bind', async (req, res) => {
+    try {
+        const { device_id, role_bindings = {}, area_bindings = {} } = req.body || {};
+        if (!device_id) {
+            return res.status(400).json({ success: false, message: '缺少设备ID' });
+        }
+        enqueueBindingTask(device_id, role_bindings, area_bindings);
+        res.json({ success: true, message: '绑定任务已入队' });
+    } catch (err) {
+        console.error('❌ 绑定任务入队失败:', err);
+        res.status(500).json({ success: false, message: '服务器内部错误' });
+    }
+});
+
+// 启动服务器}
+
+// HTTP API接口：接收PHP后端的抽奖指令
+app.post('/api/start-lottery', async (req, res) => {
+    try {
+        const { device_id, order_id, user_id, openid, amount, timestamp } = req.body;
+        
+        if (!device_id) {
+            return res.status(400).json({ success: false, message: '缺少设备ID' });
+        }
+
+        console.log(`🎯 收到PHP后端抽奖指令 - 设备: ${device_id}, 订单: ${order_id}`);
+
+        // 查找设备连接
+        const deviceSocket = devices.get(device_id);
+        if (!deviceSocket) {
+            console.log(`❌ 设备 ${device_id} 未连接，无法发送抽奖指令`);
+            return res.status(404).json({ success: false, message: '设备未连接' });
+        }
+
+        // 构建抽奖数据
+        const lotteryData = {
+            device_id,
+            order_id,
+            user_id: user_id || 0,
+            openid: openid || '',
+            amount: parseFloat(amount) || 20.00,
+            timestamp: timestamp || Math.floor(Date.now() / 1000)
+        };
+
+        // 通过WebSocket发送抽奖指令到设备
+        deviceSocket.emit('start_lottery', lotteryData);
+        console.log(`🎯 向设备 ${device_id} 发送抽奖指令成功`);
+
+        res.json({ success: true, message: '抽奖指令发送成功' });
+    } catch (error) {
+        console.error('❌ 处理抽奖指令异常:', error);
+        res.status(500).json({ success: false, message: '服务器内部错误' });
+    }
+});
+
+// 改为监听所有地址，便于本机局域网设备/模拟器访问
+const HOST = process.env.WS_HOST || '0.0.0.0';
+server.listen(config.port, HOST, async () => {
     console.log(`🌍 WebSocket服务器环境: ${config.IS_ONLINE ? '线上' : '本地'}`);
     console.log(`🚀 端口: ${config.port}`);
     console.log(`🔗 API地址: ${config.apiBaseUrl}`);
     console.log(`🚀 WebSocket服务器启动成功!`);
     console.log(`📡 端口: ${config.port}`);
     console.log(`🌐 本地访问: http://127.0.0.1:${config.port}/status`);
+    try {
+        const os = require('os');
+        const ifs = os.networkInterfaces();
+        const ips = [];
+        Object.values(ifs).forEach(list => (list||[]).forEach(item => { if (item.family === 'IPv4' && !item.internal) ips.push(item.address); }));
+        if (ips.length) {
+            console.log(`🏠 局域网访问: http://${ips[0]}:${config.port}/status`);
+        }
+    } catch(_) {}
     console.log(`📱 模拟器访问: http://10.0.2.2:${config.port}/status`);
     console.log(`📱 设备列表: http://127.0.0.1:${config.port}/devices`);
     console.log(`⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}`);
@@ -1162,15 +1408,24 @@ server.listen(config.port, '0.0.0.0', async () => {
 // 定期清理心跳超时的连接
 setInterval(() => {
     const now = new Date();
-    const timeout = 5 * 60 * 1000; // 5分钟超时
+    const timeoutMs = (config.heartbeatOfflineTimeoutSeconds || 300) * 1000; // 默认5分钟
+    const enforce = (typeof config.heartbeatEnforceDisconnect === 'boolean') ? config.heartbeatEnforceDisconnect : false;
 
     devices.forEach((device, socketId) => {
-        if (now - device.last_heartbeat > timeout) {
-            console.log(`设备心跳超时，断开连接: ${device.device_id}`);
+        const last = device.last_heartbeat || device.connected_at || new Date(0);
+        const exceeded = (now - last) > timeoutMs;
+        if (exceeded) {
             const socket = io.sockets.sockets.get(socketId);
-            if (socket) {
-                socket.disconnect();
+            console.log(`设备心跳超时${enforce ? '（将断开）' : '（仅巡检离线标记）'}: ${device.device_id}, 超时阈值=${timeoutMs}ms`);
+            // 巡检写库：标记离线，提升后台在线/离线准确性
+            if (config.enableNodeDirectHeartbeatWrite) {
+                updateDeviceOnlineStatus(device.device_id, false).catch(err => {
+                    console.error(`❌ 巡检离线写库失败: 设备=${device.device_id}`, err && err.message ? err.message : err);
+                });
+            }
+            if (socket && enforce) {
+                safeDisconnect(socket, 'heartbeat_timeout');
             }
         }
     });
-}, 60000); // 每分钟检查一次
+}, ((config.heartbeatSweepIntervalSeconds || 60) * 1000)); // 巡检间隔

@@ -46,6 +46,13 @@ if (preg_match('#^/admin\b#i', $path)) {
     return;
 }
 
+// 以 /api.php 开头的请求走 api.php（API模块入口）
+if (preg_match('#^/api\.php\b#i', $path)) {
+    $_SERVER["SCRIPT_FILENAME"] = __DIR__ . '/api.php';
+    require __DIR__ . '/api.php';
+    return;
+}
+
 // 其他请求保持默认 index.php 入口
 $_SERVER["SCRIPT_FILENAME"] = __DIR__ . '/index.php';
 require __DIR__ . "/index.php";

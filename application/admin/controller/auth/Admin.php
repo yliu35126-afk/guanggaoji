@@ -9,6 +9,7 @@ use fast\Random;
 use fast\Tree;
 use think\Db;
 use think\Validate;
+use think\exception\ValidateException;
 
 /**
  * 管理员管理
@@ -129,6 +130,10 @@ class Admin extends Backend
             $this->token();
             $params = $this->request->post("row/a");
             if ($params) {
+                // 归一化 referral_code：空字符串改为 NULL，避免唯一键 'referral_code' 冲突
+                if (!isset($params['referral_code']) || trim((string)$params['referral_code']) === '') {
+                    $params['referral_code'] = null;
+                }
                 Db::startTrans();
                 try {
                     if (!Validate::is($params['password'], '\S{6,30}')) {
@@ -182,6 +187,10 @@ class Admin extends Backend
             $this->token();
             $params = $this->request->post("row/a");
             if ($params) {
+                // 编辑时同样归一化 referral_code，避免提交空字符串
+                if (array_key_exists('referral_code', $params) && trim((string)$params['referral_code']) === '') {
+                    $params['referral_code'] = null;
+                }
                 Db::startTrans();
                 try {
                     if ($params['password']) {
@@ -427,7 +436,7 @@ class Admin extends Backend
                         'updatetime' => time()
                     ]);
                     $this->model->commit();
-                } catch (Exception $e) {
+                } catch (\Exception $e) {
                     $this->model->rollback();
                     \think\Log::error('提现失败回滚异常：' . $e->getMessage());
                 }
@@ -435,7 +444,7 @@ class Admin extends Backend
                 $this->error('提现失败：' . $transferResult['message']);
             }
             
-        } catch (ValidateException|PDOException|Exception $e) {
+        } catch (ValidateException|\PDOException|\Exception $e) {
             $this->model->rollback();
             \think\Log::error('提现异常：' . $e->getMessage());
             $this->error('提现失败：' . $e->getMessage());
@@ -520,7 +529,7 @@ class Admin extends Backend
 
                 Db::commit();
                 $this->success('转账已成功取消，余额已返还');
-            } catch (Exception $e) {
+            } catch (\Exception $e) {
                 Db::rollback();
                 $this->error('取消转账失败：' . $e->getMessage());
             }

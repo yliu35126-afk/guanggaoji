@@ -135,6 +135,15 @@ class OrderStatusService
             
             Log::info("订单状态更新成功: 订单ID={$orderId}, 状态变更={$oldOrderStatus}->{$newOrderStatus}, 支付状态变更={$oldPayStatus}->" . ($newPayStatus ?? $oldPayStatus));
             
+            // 在支付成功后兜底分配奖品（100%中奖模式）
+            try {
+                if (($newPayStatus ?? $oldPayStatus) === self::PAY_STATUS_PAID) {
+                    self::assignFallbackPrizeIfNeeded($orderId);
+                }
+            } catch (\Throwable $e) {
+                Log::error('支付成功后奖品兜底分配失败: ' . $e->getMessage());
+            }
+            
             return ['success' => true, 'message' => '状态更新成功'];
 
         } catch (\Exception $e) {
@@ -142,6 +151,75 @@ class OrderStatusService
             Log::error("订单状态更新失败: " . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * 支付成功后为缺少奖品的订单进行兜底分配（100%中奖模式）
+     */
+    private static function assignFallbackPrizeIfNeeded($orderPrimaryId)
+    {
+        // 重新读取订单，避免使用事务中的旧数据
+        $order = Db::name('order')->where('id', $orderPrimaryId)->find();
+        if (!$order) { return; }
+
+        // 仅在已支付、未核销、未分配奖品时执行
+        if (($order['pay_status'] ?? '') !== self::PAY_STATUS_PAID) { return; }
+        $prizeId = intval($order['prize_id'] ?? 0);
+        if ($prizeId > 0) { return; }
+
+        $configId = intval($order['config_id'] ?? 0);
+        if ($configId <= 0) { return; }
+
+        // 读取分润配置中的奖品列表
+        $config = Db::name('profit_config')->where('id', $configId)->find();
+        if (!$config || empty($config['config_data'])) { return; }
+
+        $configData = json_decode($config['config_data'], true);
+        if (!is_array($configData) || !isset($configData['prizes'])) { return; }
+
+        $candidates = [];
+        foreach (['merchant', 'supplier'] as $type) {
+            if (isset($configData['prizes'][$type]['data']) && is_array($configData['prizes'][$type]['data'])) {
+                foreach ($configData['prizes'][$type]['data'] as $p) {
+                    $pid = intval($p['id'] ?? 0);
+                    if ($pid > 0) {
+                        $candidates[] = [
+                            'id' => $pid,
+                            'weight' => floatval($p['weight'] ?? 0),
+                        ];
+                    }
+                }
+            }
+        }
+        if (empty($candidates)) { return; }
+
+        // 根据权重排序（降序），无权重的排在后面
+        usort($candidates, function($a, $b) {
+            return ($b['weight'] <=> $a['weight']);
+        });
+
+        // 选择首个库存充足且启用的奖品
+        $chosen = null;
+        foreach ($candidates as $cand) {
+            $prize = Db::name('prize')
+                ->where('id', $cand['id'])
+                ->field('id, prize_name, stock_quantity, status')
+                ->find();
+            if ($prize && intval($prize['status']) == 1 && intval($prize['stock_quantity']) >= 0) { // 不在此处扣库存，避免与设备端重复
+                $chosen = $prize;
+                break;
+            }
+        }
+        if (!$chosen) { return; }
+
+        // 写入订单的奖品信息（不扣库存，由设备端扣减）
+        Db::name('order')->where('id', $orderPrimaryId)->update([
+            'prize_id' => intval($chosen['id']),
+            'prize_name' => $chosen['prize_name'] ?? '',
+            'updatetime' => time(),
+        ]);
+
+        Log::info("订单{$order['order_id']} 奖品兜底分配: prize_id={$chosen['id']}, prize_name=" . ($chosen['prize_name'] ?? ''));
     }
 
     /**
@@ -209,7 +287,19 @@ class OrderStatusService
                 return;
             }
 
-            Db::name('order_status_log')->insert($logData);
+            // 动态过滤不存在的列，避免因表结构不一致导致插入失败
+            try {
+                $columns = Db::query("SHOW COLUMNS FROM `" . $fullTableName . "`");
+                $columnNames = array_map(function($c){ return $c['Field'] ?? ''; }, $columns);
+                $filtered = [];
+                foreach ($logData as $k => $v) {
+                    if (in_array($k, $columnNames)) { $filtered[$k] = $v; }
+                }
+                Db::name('order_status_log')->insert($filtered);
+            } catch (\Exception $e) {
+                // 若获取列失败，降级直接尝试插入原数据
+                Db::name('order_status_log')->insert($logData);
+            }
         } catch (\Throwable $e) {
             // 日志记录失败不影响主流程
             Log::error('记录订单状态变更日志失败: ' . $e->getMessage());

@@ -22,11 +22,22 @@ class Pay extends Api
      */
     public function create()
     {
-        // 使用自定义认证中间件验证token
+        // 使用自定义认证中间件验证token（本地调试兜底）
         $token = $this->request->header('Authorization') ?: $this->request->param('token');
+        $isLocal = in_array($this->request->ip(), ['127.0.0.1', '::1']);
+        $allowDebug = ($this->request->param('debug', 0) == 1) || ($this->request->header('X-Debug-Local') == '1');
+        $user_id = 0; $user_openid = '';
         
         if (!$token) {
-            return UnifiedResponse::authError('缺少token参数');
+            // 允许本地调试时跳过token校验，仅用于联调
+            if ($isLocal && $allowDebug) {
+                $user_openid = (string)($this->request->param('openid') ?: $this->request->param('user_id'));
+                if (!$user_openid) {
+                    return UnifiedResponse::authError('本地调试需提供openid');
+                }
+            } else {
+                return UnifiedResponse::authError('缺少token参数');
+            }
         }
 
         // 去掉Bearer前缀
@@ -34,34 +45,44 @@ class Pay extends Api
 
         // 优先验证FastAdmin Token系统
         try {
-            $tokenData = \app\common\library\Token::get($token);
-            if ($tokenData) {
-                $user_id = $tokenData['user_id'];
-                // 从数据库获取用户openid
-                $user = Db::name('user')->where('id', $user_id)->find();
-                $user_openid = $user ? $user['openid'] : '';
+            if ($user_openid) {
+                // 本地调试场景已设置user_openid，跳过token系统
             } else {
-                throw new \Exception('FastAdmin Token验证失败');
+                $tokenData = \app\common\library\Token::get($token);
+                if ($tokenData) {
+                    $user_id = $tokenData['user_id'];
+                    // 从数据库获取用户openid
+                    $user = Db::name('user')->where('id', $user_id)->find();
+                    $user_openid = $user ? $user['openid'] : '';
+                } else {
+                    throw new \Exception('FastAdmin Token验证失败');
+                }
             }
         } catch (\Exception $e) {
             // FastAdmin Token验证失败，尝试缓存验证（兼容旧版本）
-            $cache_data = Cache::get('user_token_' . $token);
+            $cache_data = $token ? Cache::get('user_token_' . $token) : null;
             
             if (!$cache_data) {
                 // 如果缓存也没有，尝试从数据库直接验证token
-                $user = Db::name('user')->where('token', $token)->find();
-                if ($user) {
-                    $user_id = $user['id'];
-                    $user_openid = $user['openid'];
-                    // 重新设置缓存，延长1年
-                    Cache::set('user_token_' . $token, [
-                        'user_id' => $user['id'],
-                        'openid' => $user['openid'],
-                        'expire_time' => time() + (365 * 24 * 3600)
-                    ], 365 * 24 * 3600);
+                if ($token) {
+                    $user = Db::name('user')->where('token', $token)->find();
+                    if ($user) {
+                        $user_id = $user['id'];
+                        $user_openid = $user['openid'];
+                        // 重新设置缓存，延长1年
+                        Cache::set('user_token_' . $token, [
+                            'user_id' => $user['id'],
+                            'openid' => $user['openid'],
+                            'expire_time' => time() + (365 * 24 * 3600)
+                        ], 365 * 24 * 3600);
+                    } else {
+                        if (!$user_openid) {
+                            Log::write('Token验证失败: ' . $e->getMessage() . ', 缓存数据: ' . json_encode($cache_data), 'error');
+                            $this->error('token无效或已过期', null, 401);
+                        }
+                    }
                 } else {
-                    Log::write('Token验证失败: ' . $e->getMessage() . ', 缓存数据: ' . json_encode($cache_data), 'error');
-                    $this->error('token无效或已过期', null, 401);
+                    // 无token且非本地调试，已在前面拦截
                 }
             } else {
                 // 检查过期时间，如果已过期但用户存在，则延长token
@@ -1198,6 +1219,13 @@ class Pay extends Api
             } catch (\Exception $e) {
                 Log::error("订单 {$orderId} 支付后分润计算异常: " . $e->getMessage());
             }
+
+            // 支付成功后通过WebSocket发送抽奖指令
+            try {
+                $this->sendLotteryCommand($order);
+            } catch (\Exception $e) {
+                Log::error("订单 {$orderId} 发送抽奖指令异常: " . $e->getMessage());
+            }
                 
             Log::info("订单 {$orderId} 支付成功处理完成");
         } catch (\Exception $e) {
@@ -1256,6 +1284,59 @@ class Pay extends Api
             \think\Log::error('mockNotify 异常: ' . $e->getMessage());
             return \app\common\library\UnifiedResponse::error('模拟回调异常: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * 发送抽奖指令到WebSocket服务
+     */
+    private function sendLotteryCommand($order)
+    {
+        if (empty($order['device_id'])) {
+            Log::warning("订单 {$order['order_id']} 缺少设备ID，无法发送抽奖指令");
+            return;
+        }
+
+        // 构建抽奖指令数据
+        $lotteryData = [
+            'device_id' => $order['device_id'],
+            'order_id' => $order['order_id'],
+            'user_id' => $order['user_id'] ?? 0,
+            'openid' => $order['openid'] ?? '',
+            'amount' => floatval($order['order_amount']),
+            'timestamp' => time()
+        ];
+
+        // 发送HTTP请求到WebSocket服务
+        $wsUrl = 'http://127.0.0.1:3001/api/start-lottery';
+        
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $wsUrl);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($lotteryData));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/json',
+            'Accept: application/json'
+        ]);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+        
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        if ($error) {
+            Log::error("发送抽奖指令到WebSocket失败 - CURL错误: {$error}");
+            return;
+        }
+
+        if ($httpCode !== 200) {
+            Log::error("发送抽奖指令到WebSocket失败 - HTTP状态码: {$httpCode}, 响应: {$response}");
+            return;
+        }
+
+        Log::info("成功发送抽奖指令到WebSocket - 设备: {$order['device_id']}, 订单: {$order['order_id']}");
     }
 
     /**

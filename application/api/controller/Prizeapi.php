@@ -147,6 +147,11 @@ class Prizeapi extends Api
                 if (!isset($item['original_price'])) $item['original_price'] = '0.00';
                 if (!isset($item['activity_price'])) $item['activity_price'] = '0.00';
                 if (!isset($item['probability'])) $item['probability'] = 10.0;
+                // 默认图片占位（演示用）：当奖品缺少图片字段时，使用可访问的占位图
+                if (empty($item['image'])) {
+                    $seed = isset($item['id']) ? intval($item['id']) : ($offset + $index + 1);
+                    $item['image'] = 'https://picsum.photos/seed/' . $seed . '/300/300';
+                }
                 
                 // 使用position字段作为sort值，如果没有position则按照偏移量+索引
                 if (isset($item['position'])) {
@@ -203,20 +208,26 @@ class Prizeapi extends Api
                 return json(['code' => 0, 'msg' => '设备不存在', 'data' => null]);
             }
 
-            // 检查设备是否绑定了分润配置
-            if (empty($device['profit_config_ids'])) {
+            // 调试设备允许不绑定分润配置（开发联调用）
+            $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
+
+            // 检查设备是否绑定了分润配置（非调试设备严格校验）
+            if (empty($device['profit_config_ids']) && !$isDebugDevice) {
                 return json(['code' => 0, 'msg' => '该设备未绑定分润配置，无法获取奖品', 'data' => null]);
             }
 
-            // 解析分润配置ID数组
-            $profitConfigIds = json_decode($device['profit_config_ids'], true);
-            if (empty($profitConfigIds) || !is_array($profitConfigIds)) {
+            // 解析分润配置ID数组（调试设备无此字段也可继续）
+            $profitConfigIds = [];
+            if (!empty($device['profit_config_ids'])) {
+                $profitConfigIds = json_decode($device['profit_config_ids'], true);
+            }
+            if (empty($profitConfigIds) && !$isDebugDevice) {
                 return json(['code' => 0, 'msg' => '该设备分润配置格式异常，无法获取奖品', 'data' => null]);
             }
 
-            // 检查指定的config_id是否在设备绑定的分润配置中（统一整数比较避免类型不一致）
+            // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
             $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
-            if (!in_array(intval($config_id), $profitConfigIdsInt)) {
+            if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
                 return json(['code' => 0, 'msg' => '该设备未绑定指定的分润配置ID：' . $config_id, 'data' => null]);
             }
 
@@ -266,7 +277,39 @@ class Prizeapi extends Api
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {
-                $item['status_text'] = '启用'; // 分润配置中的奖品都认为是启用状态
+                // 尝试从数据库补齐库存与状态字段，避免配置数据缺失导致全部判定为送完
+                try {
+                    $prizeId = isset($item['id']) ? intval($item['id']) : 0;
+                    if ($prizeId > 0) {
+                        $stockInfo = \think\Db::name('prize')
+                            ->where('id', $prizeId)
+                            ->field('stock_quantity,status')
+                            ->find();
+                        if ($stockInfo) {
+                            // 补齐库存字段
+                            $item['stock_quantity'] = isset($item['stock_quantity'])
+                                ? intval($item['stock_quantity'])
+                                : intval($stockInfo['stock_quantity']);
+                            // 补齐状态字段（后续可能用于过滤）
+                            if (!isset($item['status'])) {
+                                // 后台定义：1=启用，0=禁用；若为字符串normal也兼容处理
+                                $rawStatus = $stockInfo['status'];
+                                $item['status'] = ($rawStatus === 1 || $rawStatus === 'normal') ? 1 : 0;
+                            }
+                        }
+                    }
+                } catch (\Exception $e) {
+                    // 忽略单项补齐异常，继续后续处理
+                }
+                // 检查库存状态，添加is_depleted和status_text字段
+                $stockQuantity = isset($item['stock_quantity']) ? intval($item['stock_quantity']) : 0;
+                $item['is_depleted'] = $stockQuantity <= 0 ? 1 : 0;
+                
+                if ($item['is_depleted'] == 1) {
+                    $item['status_text'] = '奖池已送完';
+                } else {
+                    $item['status_text'] = '启用';
+                }
                 
                 // 使用position字段作为sort值，如果没有position则按照偏移量+索引
                 if (isset($item['position'])) {

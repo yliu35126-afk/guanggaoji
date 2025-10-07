@@ -5,7 +5,7 @@ namespace app\api\controller;
 use app\common\controller\Api;
 
 /**
- * 小程序二维码生成控制器
+ * 小程序码生成控制器
  */
 class MiniQrcode extends Api
 {
@@ -34,7 +34,7 @@ class MiniQrcode extends Api
     }
 
     /**
-     * 生成小程序二维码
+     * 生成小程序码
      */
     public function generate()
     {
@@ -92,14 +92,14 @@ class MiniQrcode extends Api
         $savePath = $saveDir . DIRECTORY_SEPARATOR . $filename;
         $ok = file_put_contents($savePath, $raw);
         if ($ok === false) {
-            $this->error('保存二维码图片失败');
+            $this->error('保存小程序码图片失败');
         }
 
         // 5) 构造返回URL与Base64
         $qrcodeUrl = request()->domain() . '/uploads/minicode/' . $filename;
         $base64 = 'data:image/png;base64,' . base64_encode($raw);
 
-        $this->success('二维码生成成功', [
+        $this->success('小程序码生成成功', [
             'device_code' => $device_code,
             'scene' => $scene,
             'qrcode_url' => $qrcodeUrl,

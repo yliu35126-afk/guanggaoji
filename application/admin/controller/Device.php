@@ -105,12 +105,8 @@ class Device extends Backend
         $userGroups = \app\admin\model\AuthGroupAccess::where('uid', $this->auth->id)
             ->column('group_id');
 
-        // 开发环境兜底：允许管理员(17)在调试模式查看全部设备（只影响列表可见性，不改变编辑/删除权限）
-        try {
-            if (!empty($userGroups) && in_array(17, $userGroups, true) && config('app_debug')) {
-                return $model;
-            }
-        } catch (\Throwable $e) { /* ignore */ }
+        // 仅超级管理员拥有全域设备可见权限；取消任何“调试模式下管理员放行”的兜底逻辑，
+        // 防止误将普通管理员扩展为全量可见。其他角色按既有条件过滤。
 
         if (empty($userGroups)) {
             // 如果没有角色组，返回空结果
@@ -616,16 +612,34 @@ class Device extends Backend
             
             $result = array("total" => $list->total(), "rows" => $list->items());
             
+            // 后台 cURL 落库开关（默认开启；设置环境变量 ENABLE_CURL_DB_UPDATE=0 可关闭）
+            $envFlag = getenv('ENABLE_CURL_DB_UPDATE');
+            $enableCurlDbUpdate = true;
+            if ($envFlag !== false) {
+                $val = strtolower((string)$envFlag);
+                $enableCurlDbUpdate = !in_array($val, ['0', 'false', 'off', 'no']);
+            }
+            // 允许由配置表覆盖环境变量：在 fa_config.name='ENABLE_CURL_DB_UPDATE' 时以DB值为准
+            try {
+                $dbFlag = \think\Db::name('config')->where('name', 'ENABLE_CURL_DB_UPDATE')->value('value');
+                if ($dbFlag !== null) {
+                    $val = strtolower((string)$dbFlag);
+                    $enableCurlDbUpdate = !in_array($val, ['0', 'false', 'off', 'no']);
+                }
+            } catch (\Throwable $ignore) { /* noop, 保持env逻辑 */ }
+
             // 为每个设备添加在线状态信息
             foreach ($result['rows'] as &$row) {
                 $device_id = isset($row['device_id']) ? $row['device_id'] : (is_object($row) ? $row->device_id : '');
                 if ($device_id && isset($online_devices[$device_id])) {
                     // 更新数据库中的心跳信息
-                    $this->model->where('device_id', $device_id)->update([
-                        'last_heartbeat_time' => $online_devices[$device_id]['last_heartbeat'],
-                        'last_online_time' => $online_devices[$device_id]['connected_at'],
-                        'device_type_cache' => $online_devices[$device_id]['device_type']
-                    ]);
+                    if ($enableCurlDbUpdate) {
+                        $this->model->where('device_id', $device_id)->update([
+                            'last_heartbeat_time' => $online_devices[$device_id]['last_heartbeat'],
+                            'last_online_time' => $online_devices[$device_id]['connected_at'],
+                            'device_type_cache' => $online_devices[$device_id]['device_type']
+                        ]);
+                    }
                     
                     if (is_object($row)) {
                         $row->is_online = 1;
@@ -724,7 +738,7 @@ class Device extends Backend
                 }
             }
             
-            // 生成或获取设备二维码（异步处理，避免阻塞页面加载）
+            // 生成或获取设备小程序码（异步处理，避免阻塞页面加载）
             $qrcodeUrl = null;
             $existingQrcode = Db::name('device')->where('device_id', $row['device_id'])->value('qrcode_url');
             if ($existingQrcode && stripos($existingQrcode, 'http') === 0) {
@@ -939,7 +953,32 @@ class Device extends Backend
         if (isset($params['device_id'])) {
             unset($params['device_id']);
         }
-        
+
+        // —— 地区与代理联动：校验并自动绑定代理 ——
+        try {
+            $provinceCode = isset($params['province_code']) ? strval($params['province_code']) : strval($row['province_code'] ?? '');
+            $cityCode     = isset($params['city_code']) ? strval($params['city_code']) : strval($row['city_code'] ?? '');
+            $districtCode = isset($params['district_code']) ? strval($params['district_code']) : strval($row['district_code'] ?? '');
+
+            // 仅当存在任意地区代码时进行校验与绑定
+            if ($provinceCode !== '' || $cityCode !== '' || $districtCode !== '') {
+                $validation = \app\admin\service\AgentRegionService::validateRegionAgents($provinceCode, $cityCode, $districtCode);
+                if (isset($validation['valid']) && !$validation['valid']) {
+                    $missing = isset($validation['missing']) && is_array($validation['missing']) ? implode('、', $validation['missing']) : '地区代理配置不完整';
+                    $this->error('地区代理未设置或不存在：' . $missing);
+                }
+
+                // 自动绑定各级代理到设备（用于分润参与人）
+                $agentsMap = \app\admin\service\AgentRegionService::getAgentsByRegionCodes($provinceCode, $cityCode, $districtCode);
+                if (isset($agentsMap['sheng_daili'])) { $params['sheng_daili_id'] = $agentsMap['sheng_daili']; }
+                if (isset($agentsMap['shi_daili']))   { $params['shi_daili_id']   = $agentsMap['shi_daili']; }
+                if (isset($agentsMap['quxian_daili'])){ $params['quxian_daili_id']= $agentsMap['quxian_daili']; }
+            }
+        } catch (\Throwable $e) {
+            // 校验/自动绑定过程异常时，给出明确错误
+            $this->error('地区与代理联动失败：' . $e->getMessage());
+        }
+
         $result = false;
         Db::startTrans();
         try {
@@ -1039,26 +1078,30 @@ class Device extends Backend
     }
     
     /**
-     * 生成或获取设备二维码
+     * 生成或获取设备小程序码
      */
     private function generateDeviceQrcode($device_id)
     {
         try {
-            // 先查看数据库是否已有二维码
+            // 先查看数据库是否已有小程序码
             $qrcode_url = Db::name('device')->where('device_id', $device_id)->value('qrcode_url');
             if ($qrcode_url && stripos($qrcode_url, 'http') === 0) {
                 return $qrcode_url;
             }
             
-            // 调用API接口生成二维码，设置较短的超时时间
-            $url = request()->domain() . '/api/qrcode/generate';
+            // 调用API接口生成【微信小程序码】，而不是普通二维码
+            // 使用 index.php 入口以兼容本地内置路由
+            // 注意：路由文件将 MiniQrcode 映射为 minicode
+            $url = rtrim(request()->domain(), '/') . '/index.php/api/minicode/generate';
             $data = [
                 'device_code' => $device_id,
+                // 小程序页面可按需调整
                 'page' => 'pages/index/index'
             ];
             
             $result = $this->httpPost($url, $data);
             if ($result && isset($result['code']) && $result['code'] == 1) {
+                // minicode/generate 返回 qrcode_url 与 qrcode_base64（小程序码）
                 return $result['data']['qrcode_url'] ?? null;
             }
             
@@ -1342,7 +1385,7 @@ class Device extends Backend
     }
 
     /**
-     * 异步生成设备二维码
+     * 异步生成设备小程序码
      */
     public function generateQrcode()
     {
@@ -1367,12 +1410,12 @@ class Device extends Backend
         try {
             $qrcodeUrl = $this->generateDeviceQrcode($device_id);
             if ($qrcodeUrl) {
-                $this->success('二维码生成成功', ['qrcode_url' => $qrcodeUrl]);
+                $this->success('小程序码生成成功', ['qrcode_url' => $qrcodeUrl]);
             } else {
-                $this->error('二维码生成失败，请稍后重试');
+                $this->error('小程序码生成失败，请稍后重试');
             }
         } catch (Exception $e) {
-            $this->error('二维码生成失败：' . $e->getMessage());
+            $this->error('小程序码生成失败：' . $e->getMessage());
         }
     }
 
