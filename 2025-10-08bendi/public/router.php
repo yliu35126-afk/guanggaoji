@@ -86,6 +86,19 @@ if (preg_match('#^/api\.php\b#i', $path)) {
     return;
 }
 
+// 兼容 /api/ 前缀的请求：重写到 api.php?s=<path>
+if (preg_match('#^/api/(.+)$#i', $path, $m)) {
+    $rel = trim($m[1], '/');
+    // 设置查询参数 s，形如 device/shareContent
+    if (!isset($_GET['s']) || !$_GET['s']) {
+        $_GET['s'] = $rel;
+        $_SERVER['QUERY_STRING'] = 's=' . $_GET['s'];
+    }
+    $_SERVER["SCRIPT_FILENAME"] = __DIR__ . '/api.php';
+    require __DIR__ . '/api.php';
+    return;
+}
+
 // 其他请求保持默认 index.php 入口
 $_SERVER["SCRIPT_FILENAME"] = __DIR__ . '/index.php';
 require __DIR__ . "/index.php";

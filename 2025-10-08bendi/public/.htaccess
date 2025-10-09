@@ -2,11 +2,18 @@
   Options +FollowSymlinks -Multiviews
   RewriteEngine On
 
-  # API 入口：优先路由到 index.php
+  # 兼容：通过 index.php 入口访问 API（与线上小程序一致）
+  # 例如：https://域名/index.php/api/xxx 将重写为 api.php?s=xxx
+  RewriteCond %{REQUEST_URI} ^/index.php/api [NC]
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^index.php/api(?:/(.*))?$ api.php?s=$1 [QSA,L]
+
+  # API 入口：直接路由到 api.php（与线上Nginx配置保持一致）
   RewriteCond %{REQUEST_URI} ^/api [NC]
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteRule ^api(?:/(.*))?$ index.php/api/$1 [QSA,PT,L]
+  RewriteRule ^api(?:/(.*))?$ api.php?s=$1 [QSA,L]
 
   # admin 入口：路由到 gWRGDVqZTd.php
   RewriteCond %{REQUEST_URI} ^/admin [NC]

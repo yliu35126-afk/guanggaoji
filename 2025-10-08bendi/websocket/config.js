@@ -1,5 +1,11 @@
+// 加载环境变量配置
+require('dotenv').config();
+
 // 🎯 线上环境配置 - 三端统一
 const PORT = parseInt(process.env.PORT || '3001', 10);
+const API_HOST = process.env.API_HOST || '127.0.0.1';
+const API_PORT = process.env.API_PORT || '8000';
+const API_BASE_URL = process.env.API_BASE_URL || `http://${API_HOST}:${API_PORT}/api`;
 
 // 允许通过环境变量追加或覆盖 CORS Origin，用于联调/测试
 const EXTRA_ORIGIN = (process.env.EXTRA_CORS_ORIGIN || '').trim();
@@ -8,16 +14,16 @@ const CORS_ORIGINS_ENV = (process.env.CORS_ORIGINS || '').trim(); // 逗号分�
 // 线上环境统一配置
 const config = {
   port: PORT,
-  // 开发环境：API 模块走 index.php 入口（admin 入口 gWRGDVqZTd.php 仅用于后台）
-  apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api',
+  // API地址：优先使用环境变量，本地开发时回退到默认值
+  apiBaseUrl: API_BASE_URL,
   // 默认允许的来源，可通过 CORS_ORIGINS 覆盖或 EXTRA_CORS_ORIGIN 追加
   corsOrigins: (() => {
     let list = [
       'https://yiqilishi.com.cn',
-      'http://localhost:8000',
-      'http://127.0.0.1:8000',
+      `http://localhost:${API_PORT}`,
+      `http://127.0.0.1:${API_PORT}`,
       // 本地联调：允许通过局域网IP访问
-      'http://192.168.1.2:8000',
+      `http://192.168.1.2:${API_PORT}`,
       'http://192.168.1.2:3001',
       // 微信小程序调试端的默认 Origin
       'https://servicewechat.com'
@@ -33,11 +39,11 @@ const config = {
     return Array.from(new Set(list));
   })(),
   database: {
-    host: '127.0.0.1',
-    user: '202510042239',
-    password: '202510042239',
-    // 本地环境指向已有的 FastAdmin 数据库
-    database: '202510042239'
+    host: process.env.DB_HOST || '127.0.0.1',
+    user: process.env.DB_USER || '202510042239',
+    password: process.env.DB_PASSWORD || '202510042239',
+    // 数据库名：优先使用环境变量，本地开发时回退到默认值
+    database: process.env.DB_NAME || '202510042239'
   },
   // Socket.IO 稳定性参数（可用环境变量覆盖）
   socketOptions: {
@@ -91,8 +97,7 @@ module.exports = {
   socketOptions: config.socketOptions,
   enablePhpHeartbeatCallback: config.enablePhpHeartbeatCallback,
   enableNodeDirectHeartbeatWrite: config.enableNodeDirectHeartbeatWrite,
-  heartbeatEndpoint: config.heartbeatEndpoint
-  ,
+  heartbeatEndpoint: config.heartbeatEndpoint,
   heartbeatMinWriteIntervalSeconds: config.heartbeatMinWriteIntervalSeconds,
   heartbeatOfflineTimeoutSeconds: config.heartbeatOfflineTimeoutSeconds,
   heartbeatSweepIntervalSeconds: config.heartbeatSweepIntervalSeconds,

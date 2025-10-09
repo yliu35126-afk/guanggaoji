@@ -140,6 +140,8 @@ async function verifyDevice(deviceId) {
     }
 }
 
+
+
 module.exports = {
     pool,
     saveOrderToDB,
