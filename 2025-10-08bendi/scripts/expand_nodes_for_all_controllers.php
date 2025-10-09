@@ -1,101 +1,123 @@
 <?php
-// 扫描 application/admin/controller 下的各模块控制器
-// 为每个控制器补齐标准动作权限节点：index/add/edit/del/multi
-// 节点命名：group/controller/action；父级挂到对应顶级菜单(group)下
-// 运行：php scripts/expand_nodes_for_all_controllers.php
+// 扩展并修复所有控制器的权限节点（非破坏性）
+// 用法：php scripts/expand_nodes_for_all_controllers.php
 
-$env = parse_ini_file(__DIR__ . '/../.env', true);
-
-function tryConnect($host, $user, $pass, $db, $port){
-    $conn = @new mysqli($host, $user, $pass, $db, $port);
-    if ($conn && !$conn->connect_error){
-        $conn->set_charset('utf8mb4');
-        return $conn;
+chdir(dirname(__DIR__));
+require './thinkphp/base.php';
+// 显式加载数据库配置，避免默认 root 无密码
+try {
+    $cfgPath = __DIR__ . '/../application/database.php';
+    if (file_exists($cfgPath)) {
+        $dbCfg = include $cfgPath;
+        if (is_array($dbCfg)) { \think\Config::set('database', $dbCfg); }
     }
-    return null;
-}
+} catch (Throwable $e) { /* ignore */ }
 
-$cfgHost = $env['DATABASE']['hostname'] ?? '127.0.0.1';
-$cfgUser = $env['DATABASE']['username'] ?? 'root';
-$cfgPass = $env['DATABASE']['password'] ?? '';
-$cfgDb   = $env['DATABASE']['database'] ?? '202510042239';
-$cfgPort = $env['DATABASE']['hostport'] ?? 3306;
+use think\Db;
 
-$db = tryConnect($cfgHost, $cfgUser, $cfgPass, $cfgDb, $cfgPort);
-if (!$db){
-    $db = tryConnect('127.0.0.1', '202510042239', '202510042239', '202510042239', 3306);
-}
-if (!$db){
-    exit("数据库连接失败: " . mysqli_connect_error() . PHP_EOL);
-}
+function logln($msg){ echo $msg . "\n"; }
 
-$baseDir = realpath(__DIR__ . '/../application/admin/controller');
-if (!$baseDir || !is_dir($baseDir)){
-    exit("控制器目录不存在: " . ($baseDir ?: 'unknown') . PHP_EOL);
-}
-
-// 获取顶级菜单映射：name -> id, title
-$menuMap = [];
-$rsMenus = $db->query("SELECT id,name,title FROM fa_auth_rule WHERE pid=0 AND ismenu=1");
-while ($m = $rsMenus->fetch_assoc()){
-    $menuMap[strtolower($m['name'])] = ['id' => (int)$m['id'], 'title' => $m['title']];
-}
-if (!$menuMap){
-    exit("未找到任何顶级菜单，无法挂载权限节点\n");
-}
-
-$actions = [
-    'index' => '查看',
-    'add'   => '添加',
-    'edit'  => '编辑',
-    'del'   => '删除',
-    'multi' => '批量操作',
+$standard = [
+    'index' => ['title' => '查看', 'ismenu' => 1],
+    'add' => ['title' => '新增', 'ismenu' => 0],
+    'edit' => ['title' => '编辑', 'ismenu' => 0],
+    'del' => ['title' => '删除', 'ismenu' => 0],
+    'destroy' => ['title' => '真实删除', 'ismenu' => 0],
+    'recyclebin' => ['title' => '回收站', 'ismenu' => 0],
+    'restore' => ['title' => '还原', 'ismenu' => 0],
+    'multi' => ['title' => '批量更新', 'ismenu' => 0],
+    'import' => ['title' => '导入', 'ismenu' => 0],
+    'detail' => ['title' => '详情', 'ismenu' => 0],
 ];
 
-function addRuleIfMissing($db, $pid, $name, $title){
-    $check = $db->query("SELECT id FROM fa_auth_rule WHERE name='" . $db->real_escape_string($name) . "' LIMIT 1");
-    if ($check && $check->num_rows > 0){
-        return false;
-    }
-    $sql = sprintf(
-        "INSERT INTO fa_auth_rule (pid,name,title,ismenu,status,weigh) VALUES (%d,'%s','%s',0,'normal',0)",
-        $pid,
-        $db->real_escape_string($name),
-        $db->real_escape_string($title)
-    );
-    $db->query($sql);
-    echo "✅ 添加节点: {$name} ({$title})\n";
-    return true;
-}
+$controllers = glob('application/admin/controller/*.php');
+$created = 0; $updated = 0; $skipped = 0;
 
-// 遍历 group 目录
-$groups = scandir($baseDir);
-foreach ($groups as $g){
-    if ($g === '.' || $g === '..') continue;
-    $groupPath = $baseDir . DIRECTORY_SEPARATOR . $g;
-    if (!is_dir($groupPath)) continue;
-    $group = strtolower($g);
-    if (!isset($menuMap[$group])){
-        // 没有对应顶级菜单则跳过，避免产生孤儿节点
-        continue;
+foreach ($controllers as $file) {
+    $controller = basename($file, '.php');
+    $name = strtolower($controller);
+
+    // 顶级节点：存在则修正，不存在则创建
+    $top = Db::name('auth_rule')->where(['pid'=>0,'name'=>$name])->find();
+    if ($top) {
+        // 修正字段：状态与菜单标记
+        $updated += Db::name('auth_rule')->where('id',$top['id'])->update([
+            'title' => $controller,
+            'icon' => 'fa-list',
+            'ismenu' => 1,
+            'menutype' => 'addtabs',
+            'status' => 'normal',
+        ]) ? 1 : 0;
+        $topId = $top['id'];
+    } else {
+        $topId = Db::name('auth_rule')->insertGetId([
+            'pid' => 0,
+            'name' => $name,
+            'title' => $controller,
+            'icon' => 'fa-list',
+            'ismenu' => 1,
+            'menutype' => 'addtabs',
+            'status' => 'normal',
+            'weigh' => 100
+        ]);
+        $created++;
     }
-    $pid = $menuMap[$group]['id'];
-    $files = scandir($groupPath);
-    foreach ($files as $f){
-        if ($f === '.' || $f === '..') continue;
-        if (substr($f, -4) !== '.php') continue;
-        $controller = strtolower(basename($f, '.php'));
-        // 跳过基类或特殊控制器
-        if (in_array($controller, ['common', 'ajax'])) continue;
-        foreach ($actions as $act => $cn){
-            $name = $group . '/' . $controller . '/' . $act; // group/controller/action
-            $title = $menuMap[$group]['title'] . '-' . ucfirst($controller) . '-' . $cn;
-            addRuleIfMissing($db, $pid, $name, $title);
+
+    // 标准动作：不存在则创建，存在则修正 ismenu/status
+    foreach ($standard as $action => $meta) {
+        $full = $name . '/' . $action;
+        $rule = Db::name('auth_rule')->where(['pid'=>$topId,'name'=>$full])->find();
+        if ($rule) {
+            $updated += Db::name('auth_rule')->where('id',$rule['id'])->update([
+                'title' => $meta['title'],
+                'icon' => 'fa-circle-o',
+                'ismenu' => $meta['ismenu'],
+                'menutype' => 'addtabs',
+                'status' => 'normal',
+            ]) ? 1 : 0;
+        } else {
+            Db::name('auth_rule')->insert([
+                'pid' => $topId,
+                'name' => $full,
+                'title' => $meta['title'],
+                'icon' => 'fa-circle-o',
+                'ismenu' => $meta['ismenu'],
+                'menutype' => 'addtabs',
+                'status' => 'normal',
+                'weigh' => 90
+            ]);
+            $created++;
+        }
+    }
+
+    // 补齐控制器里的其他 public 方法
+    $code = @file_get_contents($file) ?: '';
+    if ($code) {
+        if (preg_match_all('/public\s+function\s+([a-zA-Z0-9_]+)\s*\(/', $code, $m)) {
+            $methods = array_unique($m[1]);
+            foreach ($methods as $method) {
+                $method = strtolower($method);
+                if (isset($standard[$method]) || $method === '__construct') { $skipped++; continue; }
+                $full = $name . '/' . $method;
+                $exists = Db::name('auth_rule')->where(['pid'=>$topId,'name'=>$full])->find();
+                if (!$exists) {
+                    Db::name('auth_rule')->insert([
+                        'pid' => $topId,
+                        'name' => $full,
+                        'title' => $method,
+                        'icon' => 'fa-circle-o',
+                        'ismenu' => 0,
+                        'menutype' => 'addtabs',
+                        'status' => 'normal',
+                        'weigh' => 80
+                    ]);
+                    $created++;
+                }
+            }
         }
     }
 }
 
-// 超级管理员授权
-$db->query("UPDATE fa_auth_group SET rules='*' WHERE id=1");
-echo "🎯 控制器扫描与权限节点扩展完成，超级管理员已恢复全权限\n";
-$db->close();
+// 不改变已有用户组授权，但提示超级管理员可一键启用全部权限
+logln("✅ 扩展完成：created={$created}, updated={$updated}, skipped={$skipped}");
+?>

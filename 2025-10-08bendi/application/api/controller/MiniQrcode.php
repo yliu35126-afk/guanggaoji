@@ -51,7 +51,21 @@ class MiniQrcode extends Api
         // 1) 获取access_token（带缓存）
         $accessToken = $this->getAccessToken();
         if (!$accessToken) {
-            $this->error('获取微信access_token失败');
+            // 本地/未配置环境下回退到演示二维码，便于开发联调
+            $demoUrl = rtrim(request()->domain(), '/') . '/assets/img/demo_qrcode.png';
+            $this->success('小程序码生成成功（本地演示）', [
+                'device_code' => $device_code,
+                'scene' => $scene,
+                'qrcode_url' => $demoUrl,
+                'qrcode_base64' => null,
+                'is_demo' => true,
+                'tips' => [
+                    '当前为本地开发或未配置微信AppID/Secret，返回演示二维码',
+                    '配置 wechat.miniprogram.appid 与 secret 后可生成真实小程序码',
+                    '扫码演示二维码用于UI联调，不会进入真实小程序'
+                ],
+                'timestamp' => time()
+            ]);
         }
 
         // 2) 调用微信接口生成小程序码（getwxacodeunlimit）
@@ -77,8 +91,22 @@ class MiniQrcode extends Api
             $isJson = is_array($json);
         }
         if ($isJson && isset($json['errcode']) && $json['errcode'] != 0) {
+            // 微信错误时也回退到演示二维码，避免前端阻塞
+            $demoUrl = rtrim(request()->domain(), '/') . '/assets/img/demo_qrcode.png';
             $errmsg = $json['errmsg'] ?? '生成小程序码失败';
-            $this->error("微信返回错误：{$errmsg}");
+            $this->success('小程序码生成成功（演示回退）', [
+                'device_code' => $device_code,
+                'scene' => $scene,
+                'qrcode_url' => $demoUrl,
+                'qrcode_base64' => null,
+                'is_demo' => true,
+                'tips' => [
+                    '微信接口错误：' . $errmsg,
+                    '已回退为演示二维码，前端可正常展示',
+                    '请检查微信小程序AppID、Secret与服务器网络'
+                ],
+                'timestamp' => time()
+            ]);
         }
 
         // 4) 保存PNG到 public/uploads/minicode

@@ -150,8 +150,8 @@ function handleSocketEvents(io, socket) {
         console.log(`用户 ${user_id} (openid: ${openid}) 自动加入设备 ${device_id}${config_id ? ', config_id=' + config_id : ''}`);
         
         try {
-            // 查找已支付的订单
-            const existingOrder = await findAvailableOrder(openid);
+            // 查找已支付的订单（优先使用显式 order_id，其次匹配 openid+device_id）
+            const existingOrder = await findAvailableOrder(openid, device_id, data && data.order_id);
             
             // 如果没有找到已支付订单，返回错误
             if (!existingOrder) {
@@ -159,7 +159,7 @@ function handleSocketEvents(io, socket) {
                     message: '未找到可用的已支付订单，请先支付再开始游戏',
                     code: 'NO_PAID_ORDER'
                 });
-                console.warn(`⚠️ 用户${user_id}未找到可用订单，openid=${openid}`);
+                console.warn(`⚠️ 用户${user_id}未找到可用订单，openid=${openid}, device_id=${device_id}, order_id=${(data && data.order_id) || '未提供'}`);
                 return;
             }
             

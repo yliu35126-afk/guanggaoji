@@ -13,8 +13,8 @@ class PrizeValidate extends Validate
         'prize_name' => 'require|max:100',
         'activity_price' => 'require|float|egt:0.01|elt:99999.99',
         'stock_quantity' => 'require|integer|egt:0|elt:10000',
-        'stock_probability' => 'float|egt:0.01|elt:999.99',
-        'random_probability' => 'float|egt:0.01|elt:999.99',
+        'stock_probability' => 'float|egt:0.01|elt:100',
+        'random_probability' => 'float|egt:0.01|elt:100',
         'supplier_id' => 'integer|gt:0',
         'merchant_id' => 'integer|gt:0',
         'status' => 'require|in:normal,hidden,soldout'
@@ -33,10 +33,10 @@ class PrizeValidate extends Validate
         'stock_quantity.elt' => '库存数量不能大于10000',
         'stock_probability.float' => '库存概率必须是数字',
         'stock_probability.egt' => '库存概率不能小于0.01',
-        'stock_probability.elt' => '库存概率不能大于999.99',
+        'stock_probability.elt' => '库存概率不能大于100',
         'random_probability.float' => '随机概率必须是数字',
         'random_probability.egt' => '随机概率不能小于0.01',
-        'random_probability.elt' => '随机概率不能大于999.99',
+        'random_probability.elt' => '随机概率不能大于100',
         'supplier_id.integer' => '供应商ID必须是整数',
         'supplier_id.gt' => '供应商ID必须大于0',
         'merchant_id.integer' => '商户ID必须是整数',
@@ -160,14 +160,14 @@ class PrizeValidate extends Validate
             $probability = floatval($config['probability']);
 
             if ($probability < 0.01 || $probability > 30.0) {
-                $errors[] = "第{$position}个配置：概率值必须在0.01%-30%之间";
+                $errors[] = "第{$position}个配置：概率值必须在0.01-30.0之间";
             }
 
             $totalProbability += $probability;
         }
 
         if ($totalProbability > 100) {
-            $errors[] = "总概率不能超过100%，当前：{$totalProbability}%";
+            $errors[] = "总概率不能超过100，当前：{$totalProbability}";
         }
 
         if (!empty($errors)) {

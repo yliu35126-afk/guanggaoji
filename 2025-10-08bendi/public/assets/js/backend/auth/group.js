@@ -124,6 +124,11 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree'], function (
                 $(document).on("click", "#expandall", function () {
                     $("#treeview").jstree($(this).prop("checked") ? "open_all" : "close_all");
                 });
+                // 全部取消按钮
+                $(document).on("click", "#cancelall", function () {
+                    $("#treeview").jstree("uncheck_all");
+                    $("#checkall").prop("checked", false);
+                });
                 $("select[name='row[pid]']").trigger("change");
             },
             rendertree: function (content) {

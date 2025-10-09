@@ -45,12 +45,12 @@ socket = IO.socket(NetworkConfig.SOCKET_BASE_URL, opts)
 
 文件位置：
 
-weixin/miniprogram/config/environment.ts
+weixin/miniprogram/config/environment.js
 
 
 配置示例：
 
-export const environment = {
+module.exports = {
   // 生产环境
   websocketUrl: "wss://yiqilishi.com.cn/im/socket.io/",
   // 本地调试
@@ -148,10 +148,10 @@ io.on('connection', socket => {
 服务端	joined_device	← 用户端	确认加入成功
 服务端广播	lottery_result / device_status_update	→ 所有房间成员	广播状态、结果
 后台管理	order_update	→ 指定设备房间	通知设备同步数据
-七、调试与联调建议
+七、调试与联调建议（更新）
 操作	方法
 查看当前连接数	curl http://127.0.0.1:3001/status
-启动本地设备模拟	node test/test_websocket_device_register.js
+启动本地设备模拟	$env:WS_URL='http://127.0.0.1:3001'; node websocket/self_test.js
 小程序模拟连接	通过 app.ts 中 environment.websocketUrl
 后台监听广播	查看浏览器控制台或 pm2 logs websocket
 本地测试地址	http://127.0.0.1:3001/socket.io/
@@ -171,6 +171,10 @@ Nginx 必须反代到 /socket.io/ 路径，不可改为 /im/socket.io/。
 广播房间命名规则：device_<device_id>，服务端统一维护。
 
 测试 400 返回属正常：curl /socket.io/ 只触发握手校验。
+
+本地 API 路径说明：
+- 内置 PHP Server 使用 `index.php/api` 作为入口；`api.php/*` 在本地会返回 404。
+- 统一推荐在本地与文档中使用 `http://127.0.0.1:8000/index.php/api` 作为 HTTP 基址。
 
 跨域 (CORS)：origin: * 已在服务端允许。
 

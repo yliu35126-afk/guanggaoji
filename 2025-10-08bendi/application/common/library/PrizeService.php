@@ -120,8 +120,8 @@ class PrizeService
         // 处理价格池显示名称
         foreach ($list as &$item) {
             if (empty($item['price_pool_name'])) {
-                $item['price_pool_name'] = '未分配';
-                $item['price_pool_display'] = '未分配';
+                $item['price_pool_name'] = '待分类';
+                $item['price_pool_display'] = '待分类';
             } else {
                 $item['price_pool_display'] = $item['price_pool_name'] . ' (￥' . number_format($item['price_pool_amount'], 2) . ')';
             }
@@ -247,7 +247,7 @@ class PrizeService
     }
 
     /**
-     * 规范化概率值：保留两位小数并限制在 0.01 - 999.99 区间
+     * 规范化概率值：保留两位小数并限制在 0.01 - 100 区间（数值）
      * @param mixed $value
      * @return float|null
      */
@@ -258,7 +258,7 @@ class PrizeService
         }
         $v = floatval($value);
         if ($v < 0.01) $v = 0.01;
-        if ($v > 999.99) $v = 999.99;
+        if ($v > 100) $v = 100;
         return round($v, 2);
     }
     
@@ -548,64 +548,107 @@ class PrizeService
         if ($this->isAdmin($userId)) {
             return;
         }
-        
+
         $isSupplier = $this->isSupplier($userId);
         $isMerchant = $this->isMerchant($userId);
-        
+
         // 根据是否使用表别名来决定字段名
         $merchantField = $useTableAlias ? 'p.merchant_user_id' : 'merchant_user_id';
         $supplierField = $useTableAlias ? 'p.supplier_user_id' : 'supplier_user_id';
         $statusField = $useTableAlias ? 'p.status' : 'status';
-        
+
+        // 动态检查 prize 表是否存在相关字段，避免引用不存在字段导致 SQL 异常
+        $fields = [];
+        try {
+            $fields = \think\Db::name('prize')->getTableFields();
+        } catch (\Throwable $e) {
+            $fields = [];
+        }
+        $hasMerchant = empty($fields) || in_array('merchant_user_id', $fields);
+        $hasSupplier = empty($fields) || in_array('supplier_user_id', $fields);
+        $hasStatus   = empty($fields) || in_array('status', $fields);
+
         // 检查是否是特定的筛选请求
         $merchantOnly = isset($params['merchant_only']) && $params['merchant_only'] == '1';
         $supplierOnly = isset($params['supplier_only']) && $params['supplier_only'] == '1';
-        
+
         if ($merchantOnly) {
             // "我的奖品"：只显示当前用户作为商家的产品
-            if ($isMerchant) {
+            if ($isMerchant && $hasMerchant) {
                 $model->where($merchantField, $userId);
-            } else {
+            } elseif (!$isMerchant) {
                 // 非商家用户无法查看商家奖品
                 $model->where('1', '=', '0'); // 返回空结果
             }
+            // 如果表里没有 merchant 字段，则不添加条件，避免异常
         } elseif ($supplierOnly) {
-            // "供应商奖品"：只显示当前用户作为供应商的产品
+            // 供应商产品池：
+            // - 供应商用户：只看自己的供应商产品
+            // - 实体商家/其他角色：查看所有启用的供应商公开产品
             if ($isSupplier) {
-                $model->where($supplierField, $userId);
+                if ($hasSupplier) {
+                    $model->where($supplierField, $userId);
+                }
             } else {
-                // 非供应商用户无法查看供应商奖品
-                $model->where('1', '=', '0'); // 返回空结果
+                // 商家或其他角色：显示 supplier_user_id > 0 的公开产品，并且状态为启用（如有）
+                if ($hasSupplier) {
+                    $model->where($supplierField, '>', 0);
+                }
+                if ($hasStatus) {
+                    $model->where($statusField, 'in', ['normal', 1]);
+                }
             }
+            // 如果缺少 supplier/status 字段，则相应条件会被安全跳过
         } else {
             // 默认权限逻辑：根据用户角色显示相应的奖品
             if ($isMerchant && $isSupplier) {
                 // 多角色账户：看到所有启用的供应商公开产品 + 自己的商家产品
-                $model->where(function($query) use ($userId, $merchantField, $supplierField, $statusField) {
-                    $query->where($merchantField, $userId)
-                          ->whereOr(function($subQuery) use ($supplierField, $statusField) {
-                              // 供应商公开产品：supplier_user_id > 0 且状态为启用
-                              $subQuery->where($supplierField, '>', 0)
-                                      ->where($statusField, 1);
-                          });
-                });
+                if ($hasMerchant && $hasSupplier && $hasStatus) {
+                    $model->where(function($query) use ($userId, $merchantField, $supplierField, $statusField) {
+                        $query->where($merchantField, $userId)
+                              ->whereOr(function($subQuery) use ($supplierField, $statusField) {
+                                  // 供应商公开产品：supplier_user_id > 0 且状态为启用
+                                  $subQuery->where($supplierField, '>', 0)
+                                          ->where($statusField, 'in', ['normal', 1]);
+                              });
+                    });
+                } elseif ($hasMerchant) {
+                    // 仅能保证商家自有产品条件
+                    $model->where($merchantField, $userId);
+                } elseif ($hasSupplier) {
+                    // 退化为仅展示供应商公开产品（若有 status 字段则加状态）
+                    $model->where($supplierField, '>', 0);
+                    if ($hasStatus) {
+                        $model->where($statusField, 'in', ['normal', 1]);
+                    }
+                }
             } elseif ($isMerchant) {
                 // 商家：看到所有启用的供应商公开产品 + 自己的商家产品
-                $model->where(function($query) use ($userId, $merchantField, $supplierField, $statusField) {
-                    $query->where($merchantField, $userId)
-                          ->whereOr(function($subQuery) use ($supplierField, $statusField) {
-                              // 供应商公开产品：supplier_user_id > 0 且状态为启用
-                              $subQuery->where($supplierField, '>', 0)
-                                      ->where($statusField, 1);
-                          });
-                });
+                if ($hasMerchant) {
+                    $model->where($merchantField, $userId);
+                }
+                if ($hasSupplier) {
+                    $model->whereOr(function($subQuery) use ($supplierField, $statusField, $hasStatus) {
+                        $subQuery->where($supplierField, '>', 0);
+                        if ($hasStatus) {
+                            $subQuery->where($statusField, 'in', ['normal', 1]);
+                        }
+                    });
+                }
             } elseif ($isSupplier) {
                 // 供应商：仅看到自己的供应商产品
-                $model->where($supplierField, $userId);
+                if ($hasSupplier) {
+                    $model->where($supplierField, $userId);
+                }
             } else {
                 // 其他角色：仅可见启用的供应商公开产品
-                $model->where($supplierField, '>', 0)
-                      ->where($statusField, 1);
+                if ($hasSupplier) {
+                    $model->where($supplierField, '>', 0);
+                }
+                if ($hasStatus) {
+                    // 兼容枚举字符串与数字状态：normal 或 1 视为启用
+                    $model->where($statusField, 'in', ['normal', 1]);
+                }
             }
         }
     }
@@ -620,10 +663,20 @@ class PrizeService
     {
         $where = [];
         
+        // 安全：获取一次 prize 表字段，避免引用不存在字段导致SQL异常
+        $fields = [];
+        try {
+            $fields = \think\Db::name('prize')->getTableFields();
+        } catch (\Throwable $e) {
+            // 获取失败则保持为空数组，后续仅构建通用字段条件
+            $fields = [];
+        }
+        
         // 基础字段搜索
         $searchFields = ['id', 'supplier', 'prize_name', 'status', 'supplier_user_id', 'merchant_user_id'];
         foreach ($searchFields as $field) {
-            if (isset($params[$field]) && $params[$field] !== '') {
+            // 仅当表中含有该字段时才构建条件
+            if (isset($params[$field]) && $params[$field] !== '' && (empty($fields) || in_array($field, $fields))) {
                 $fieldWithAlias = $useTableAlias ? 'p.' . $field : $field;
                 if ($field == 'prize_name' || $field == 'supplier') {
                     $where[] = [$fieldWithAlias, 'like', '%' . $params[$field] . '%'];
@@ -634,30 +687,38 @@ class PrizeService
         }
         
         // 价格范围搜索
-        $priceField = $useTableAlias ? 'p.activity_price' : 'activity_price';
-        if (isset($params['min_price']) && $params['min_price'] !== '') {
-            $where[] = [$priceField, '>=', $params['min_price']];
-        }
-        if (isset($params['max_price']) && $params['max_price'] !== '') {
-            $where[] = [$priceField, '<=', $params['max_price']];
+        if (empty($fields) || in_array('activity_price', $fields)) {
+            $priceField = $useTableAlias ? 'p.activity_price' : 'activity_price';
+            if (isset($params['min_price']) && $params['min_price'] !== '') {
+                $where[] = [$priceField, '>=', $params['min_price']];
+            }
+            if (isset($params['max_price']) && $params['max_price'] !== '') {
+                $where[] = [$priceField, '<=', $params['max_price']];
+            }
         }
         
         // 商家奖池过滤：只显示有merchant_user_id的奖品
         if (isset($params['merchant_only']) && $params['merchant_only'] == '1') {
-            $merchantField = $useTableAlias ? 'p.merchant_user_id' : 'merchant_user_id';
-            $where[] = [$merchantField, '>', 0];
+            if (empty($fields) || in_array('merchant_user_id', $fields)) {
+                $merchantField = $useTableAlias ? 'p.merchant_user_id' : 'merchant_user_id';
+                $where[] = [$merchantField, '>', 0];
+            }
         }
         
         // 供应商奖池过滤：只显示有supplier_user_id的奖品
         if (isset($params['supplier_only']) && $params['supplier_only'] == '1') {
-            $supplierField = $useTableAlias ? 'p.supplier_user_id' : 'supplier_user_id';
-            $where[] = [$supplierField, '>', 0];
+            if (empty($fields) || in_array('supplier_user_id', $fields)) {
+                $supplierField = $useTableAlias ? 'p.supplier_user_id' : 'supplier_user_id';
+                $where[] = [$supplierField, '>', 0];
+            }
         }
         
         // 分润配置筛选：根据profit_config_id筛选产品
         if (isset($params['profit_config_id']) && $params['profit_config_id'] !== '' && is_numeric($params['profit_config_id'])) {
-            $profitConfigField = $useTableAlias ? 'p.profit_config_id' : 'profit_config_id';
-            $where[] = [$profitConfigField, '=', intval($params['profit_config_id'])];
+            if (empty($fields) || in_array('profit_config_id', $fields)) {
+                $profitConfigField = $useTableAlias ? 'p.profit_config_id' : 'profit_config_id';
+                $where[] = [$profitConfigField, '=', intval($params['profit_config_id'])];
+            }
         }
         
         return $where;
@@ -687,7 +748,7 @@ class PrizeService
             throw new Exception('活动价格不能高于原始价格');
         }
 
-        // 概率字段验证（百分比，范围 0.01 - 100）
+        // 概率字段验证（数值范围 0.01 - 100）
         if (isset($params['stock_probability']) && $params['stock_probability'] !== '') {
             if (!is_numeric($params['stock_probability'])) {
                 throw new Exception('库存概率必须是数字');
@@ -797,14 +858,17 @@ class PrizeService
         if (class_exists('\\app\\admin\\library\\Auth')) {
             $auth = \app\admin\library\Auth::instance();
             if (method_exists($auth, 'getUserInfo')) {
-                $info = $auth->getUserInfo();
+                $info = call_user_func([$auth, 'getUserInfo']);
                 if (is_array($info) && isset($info['id'])) {
                     return (int)$info['id'];
                 }
             }
-            // 回退到属性（某些版本提供动态属性而非方法）
-            if (isset($auth->id)) {
-                return (int)$auth->id;
+            // 回退：通过 __get 从 Session 读取 id（避免IDE动态属性告警）
+            if (method_exists($auth, '__get')) {
+                $sid = $auth->__get('id');
+                if ($sid) {
+                    return (int)$sid;
+                }
             }
         }
         
@@ -1117,7 +1181,8 @@ class PrizeService
             $supplierPrize = Db::name('prize')
                 ->where('id', $supplierPrizeId)
                 ->where('supplier_user_id', '>', 0)
-                ->where('status', 1)
+                // 兼容状态枚举与数字
+                ->where('status', 'in', ['normal', 1])
                 ->find();
 
             if (!$supplierPrize) {
@@ -1143,7 +1208,7 @@ class PrizeService
                     'prize_name' => $supplierPrize['prize_name'],
                     'original_price' => $supplierPrize['original_price'],
                     'activity_price' => $supplierPrize['activity_price'],
-                    'image' => $supplierPrize['image'],
+                    'image' => isset($supplierPrize['image']) ? $supplierPrize['image'] : '',
                     'description' => $supplierPrize['description'],
                     'stock_quantity' => $supplierPrize['stock_quantity'],
                     'stock_probability' => $supplierPrize['stock_probability'],

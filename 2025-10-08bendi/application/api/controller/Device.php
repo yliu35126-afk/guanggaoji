@@ -20,7 +20,7 @@ use think\Request;
  */
 class Device extends Api
 {
-    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery', 'heartbeat'];
+    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitconfigdetail', 'currentConfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery', 'heartbeat'];
     protected $noNeedRight = ['*'];
 
     /**
@@ -418,6 +418,18 @@ class Device extends Api
                     break;
             }
 
+            // 写入心跳日志（便于排查设备在线/离线问题）
+            try {
+                \think\Log::info('[device_heartbeat] ' . json_encode([
+                    'device_id' => $deviceId,
+                    'event' => $event,
+                    'timestamp' => $nowStr,
+                    'updated_fields' => $update,
+                    'ip' => $this->request->ip(),
+                    'ua' => $this->request->header('User-Agent')
+                ], JSON_UNESCAPED_UNICODE));
+            } catch (\Throwable $ignore) {}
+
             \think\Db::name('device')->where('device_id', $deviceId)->update($update);
 
             return json([
@@ -488,7 +500,6 @@ class Device extends Api
     public function info()
     {
         // 兼容设备ID或设备码，但优先按 device_id 查询；
-        // 如果数据库不存在 device_code 列，避免 500 错误。
         $identifier = $this->request->request('device_id');
         if (empty($identifier)) {
             $identifier = $this->request->request('device_code');
@@ -498,29 +509,38 @@ class Device extends Api
             return UnifiedResponse::error('设备ID不能为空');
         }
 
-        // 优先按 device_id 查询
-        $device = DeviceModel::where('device_id', $identifier)->find();
+        try {
+            // 优先按 device_id 查询
+            $device = DeviceModel::where('device_id', $identifier)->find();
 
-        // 若未找到，再尝试 device_code（捕获列不存在的异常）
-        if (!$device) {
-            try {
-                $device = DeviceModel::where('device_code', $identifier)->find();
-            } catch (\Exception $e) {
-                // 忽略：在没有 device_code 列的库上兼容返回未找到
+            // 若未找到，再尝试 device_code（捕获列不存在的异常）
+            if (!$device) {
+                try {
+                    $device = DeviceModel::where('device_code', $identifier)->find();
+                } catch (\Exception $e) {
+                    // 忽略：在没有 device_code 列的库上兼容返回未找到
+                }
             }
+        } catch (\Throwable $e) {
+            // 统一处理数据库连接/查询异常与致命错误，避免 500
+            return UnifiedResponse::error('查询失败：' . $e->getMessage());
         }
 
         if (!$device) {
             return UnifiedResponse::error('设备不存在');
         }
 
+        // 统一时间字段安全转换：支持时间戳或可解析字符串
+        $createTs = is_numeric($device->createtime) ? intval($device->createtime) : (strtotime($device->createtime) ?: null);
+        $updateTs = is_numeric($device->updatetime) ? intval($device->updatetime) : (strtotime($device->updatetime) ?: null);
+
         return UnifiedResponse::success('获取设备信息成功', [
             'device_id' => $device->device_id,
             'install_location' => $device->install_location,
             'merchant' => $device->merchant,
             'is_debug' => $device->is_debug,
-            'createtime' => date('Y-m-d H:i:s', $device->createtime),
-            'updatetime' => date('Y-m-d H:i:s', $device->updatetime)
+            'createtime' => $createTs ? date('Y-m-d H:i:s', $createTs) : null,
+            'updatetime' => $updateTs ? date('Y-m-d H:i:s', $updateTs) : null
         ]);
     }
     
@@ -537,13 +557,15 @@ class Device extends Api
         
         $list = [];
         foreach ($devices as $device) {
+            $createTs = is_numeric($device->createtime) ? intval($device->createtime) : (strtotime($device->createtime) ?: null);
+            $updateTs = is_numeric($device->updatetime) ? intval($device->updatetime) : (strtotime($device->updatetime) ?: null);
             $list[] = [
                 'device_id' => $device->device_id,
                 'install_location' => $device->install_location,
                 'merchant' => $device->merchant,
                 'is_debug' => $device->is_debug,
-                'createtime' => date('Y-m-d H:i:s', $device->createtime),
-                'updatetime' => date('Y-m-d H:i:s', $device->updatetime)
+                'createtime' => $createTs ? date('Y-m-d H:i:s', $createTs) : null,
+                'updatetime' => $updateTs ? date('Y-m-d H:i:s', $updateTs) : null
             ];
         }
         
@@ -996,7 +1018,7 @@ class Device extends Api
                 // 验证该配置是否属于该设备
                 $device = \think\Db::name('device')
                     ->where('device_id', $deviceId)
-                    ->field('device_id, profit_config_ids')
+                    ->field('device_id, profit_config_ids, is_debug')
                     ->find();
                     
                 if (!$device) {
@@ -1010,10 +1032,11 @@ class Device extends Api
                 
                 $profitConfigIds = json_decode($device['profit_config_ids'], true);
                 $profitConfigIdsInt = is_array($profitConfigIds) ? array_map('intval', $profitConfigIds) : [];
-                if (!in_array(intval($configId), $profitConfigIdsInt)) {
+                $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
+                if (!in_array(intval($configId), $profitConfigIdsInt) && !$isDebugDevice) {
                     return json([
                         'code' => 0,
-                        'msg' => '该分润配置不属于此设备',
+                        'msg' => '该分润配置不属于此设备，请先在设备管理绑定；测试设备可使用默认配置ID=5',
                         'time' => time(),
                         'data' => null
                     ]);
@@ -1048,7 +1071,7 @@ class Device extends Api
                 // 查询设备信息，获取绑定的分润配置IDs
                 $device = \think\Db::name('device')
                     ->where('device_id', $deviceId)
-                    ->field('device_id, profit_config_ids')
+                    ->field('device_id, profit_config_ids, is_debug')
                     ->find();
                 
                 if (!$device) {
@@ -1077,13 +1100,28 @@ class Device extends Api
                 }
                 
                 if (!$targetConfig) {
-                    // 严格模式：设备未绑定该抽奖金额的分润配置时不回退默认配置
-                    return json([
-                        'code' => 0,
-                        'msg' => "设备未绑定抽奖金额为 {$lotteryAmount} 元的分润配置",
-                        'time' => time(),
-                        'data' => null
-                    ]);
+                    // 调试设备允许回退默认配置ID=5
+                    $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
+                    if ($isDebugDevice) {
+                        $fallback = \think\Db::name('profit_config')
+                            ->where('id', 5)
+                            ->where('status', 1)
+                            ->field('id, config_name, lottery_amount, config_data')
+                            ->find();
+                        if ($fallback) {
+                            $targetConfig = $fallback;
+                        }
+                    }
+                    if (!$targetConfig) {
+                        return json([
+                            'code' => 0,
+                            'msg' => "设备未绑定抽奖金额为 {$lotteryAmount} 元的分润配置",
+                            'time' => time(),
+                            'data' => [
+                                'guide' => '请前往设备管理绑定对应分润配置；如为测试设备可指定 config_id=5'
+                            ]
+                        ]);
+                    }
                 }
             }
             
@@ -1202,7 +1240,7 @@ class Device extends Api
             // 查询设备与绑定的分润配置IDs
             $device = \think\Db::name('device')
                 ->where('device_id', $deviceId)
-                ->field('device_id, profit_config_ids')
+                ->field('device_id, profit_config_ids, is_debug')
                 ->find();
             if (!$device) {
                 return json(['code' => 0, 'msg' => '设备不存在', 'time' => time(), 'data' => null]);
@@ -1215,8 +1253,11 @@ class Device extends Api
 
             $targetConfig = null;
             if (!empty($configId)) {
+                $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
                 if (!is_array($profitConfigIds) || !in_array(intval($configId), array_map('intval', $profitConfigIds))) {
-                    return json(['code' => 0, 'msg' => '该分润配置不属于此设备', 'time' => time(), 'data' => null]);
+                    if (!$isDebugDevice) {
+                        return json(['code' => 0, 'msg' => '该分润配置不属于此设备', 'time' => time(), 'data' => null]);
+                    }
                 }
                 $targetConfig = \think\Db::name('profit_config')
                     ->where('id', intval($configId))
@@ -1225,7 +1266,17 @@ class Device extends Api
                     ->find();
             } else {
                 if (empty($lotteryAmount)) {
-                    return json(['code' => 0, 'msg' => '抽奖金额或配置ID至少提供一个', 'time' => time(), 'data' => null]);
+                    // 调试设备可默认使用ID=5
+                    $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
+                    if ($isDebugDevice) {
+                        $targetConfig = \think\Db::name('profit_config')
+                            ->where('id', 5)
+                            ->where('status', 1)
+                            ->field('id, config_name, lottery_amount, config_data')
+                            ->find();
+                    } else {
+                        return json(['code' => 0, 'msg' => '抽奖金额或配置ID至少提供一个', 'time' => time(), 'data' => null]);
+                    }
                 }
                 if (is_array($profitConfigIds) && !empty($profitConfigIds)) {
                     $targetConfig = \think\Db::name('profit_config')
@@ -1238,7 +1289,7 @@ class Device extends Api
             }
 
             if (!$targetConfig) {
-                return json(['code' => 0, 'msg' => '分润配置不存在或未绑定该金额', 'time' => time(), 'data' => null]);
+                return json(['code' => 0, 'msg' => '分润配置不存在或未绑定该金额', 'time' => time(), 'data' => ['guide' => '请绑定对应金额的配置或在测试设备下使用 config_id=5']]);
             }
 
             $roles = [];
@@ -1483,20 +1534,13 @@ class Device extends Api
             ]);
         }
         
-        if (empty($configId)) {
-            return json([
-                'code' => 0,
-                'msg' => '分润配置ID不能为空',
-                'time' => time(),
-                'data' => null
-            ]);
-        }
+        // 允许测试设备在未提供config_id时使用默认配置ID=5
         
         try {
             // 1. 验证设备和分润配置的关联性，同时获取设备的概率类型
             $device = \think\Db::name('device')
                 ->where('device_id', $deviceId)
-                ->field('device_id, profit_config_ids, probability_type')
+                ->field('device_id, profit_config_ids, probability_type, is_debug')
                 ->find();
                 
             if (!$device) {
@@ -1508,13 +1552,25 @@ class Device extends Api
                 ]);
             }
             
+            $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
+            if (empty($configId) && $isDebugDevice) {
+                $configId = 5;
+            } elseif (empty($configId)) {
+                return json([
+                    'code' => 0,
+                    'msg' => '分润配置ID不能为空，请在设备管理绑定或在调试设备模式下使用默认ID=5',
+                    'time' => time(),
+                    'data' => null
+                ]);
+            }
+
             $profitConfigIds = json_decode($device['profit_config_ids'], true);
             // 还原校验：必须为设备绑定的分润配置（统一整数比较避免类型不一致）
             $profitConfigIdsInt = is_array($profitConfigIds) ? array_map('intval', $profitConfigIds) : [];
-            if (!in_array(intval($configId), $profitConfigIdsInt)) {
+            if (!in_array(intval($configId), $profitConfigIdsInt) && !$isDebugDevice) {
                 return json([
                     'code' => 0,
-                    'msg' => '该分润配置不属于此设备',
+                    'msg' => '该分润配置不属于此设备，请先绑定；测试设备可使用默认配置ID=5',
                     'time' => time(),
                     'data' => null
                 ]);
@@ -1867,7 +1923,7 @@ class Device extends Api
                 'prize_name' => $selectedPrize['prize']['name'],
                 'prize_type' => $selectedPrize['prize']['type'],
                 'prize_price' => $selectedPrize['prize']['price'],
-                'prize_image' => $selectedPrize['prize']['image'],
+                'prize_image' => isset($selectedPrize['prize']['image']) ? $selectedPrize['prize']['image'] : '',
                 'stock_deducted' => $stockDeducted, // 标识库存是否已扣减
                 'win_mode' => $stockDeducted ? 'real_stock' : 'virtual_win' // 标识中奖模式
             ];

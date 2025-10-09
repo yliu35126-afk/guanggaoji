@@ -56,6 +56,10 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         {field: 'district_name', title: '区县', operate: 'LIKE', formatter: function(value, row, index) {
                             return value || '-';
                         }},
+                        // 新增：备注列，支持搜索，便于批量设备管理与快速定位
+                        {field: 'remark', title: '备注', operate: 'LIKE', formatter: function(value, row, index) {
+                            return value || '-';
+                        }},
                         {field: 'is_online', title: '在线状态', operate: false, formatter: function(value, row, index) {
                             if (row.is_online == 1) {
                                 var statusClass = row.heartbeat_status == 'healthy' ? 'success' : 'warning';
@@ -66,9 +70,17 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                             }
                         }},
                         {field: 'last_heartbeat', title: '最后心跳', operate: false, formatter: function(value, row, index) {
-                            if (row.last_heartbeat) {
-                                var date = new Date(row.last_heartbeat);
-                                return date.toLocaleString('zh-CN');
+                            var v = value || row.last_heartbeat;
+                            if (v) {
+                                try {
+                                    // 兼容 'YYYY-MM-DD HH:mm:ss' 在部分浏览器的解析问题
+                                    var parsed = new Date(String(v).replace(/-/g, '/'));
+                                    if (!isNaN(parsed.getTime())) {
+                                        return parsed.toLocaleString('zh-CN');
+                                    }
+                                } catch (e) {}
+                                // 解析失败则直接回显原始字符串
+                                return v;
                             }
                             return '-';
                         }},
@@ -97,6 +109,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
             $(".btn-add").data("area", ["2000px", "1000px"]);
             table.on('post-body.bs.table', function (e, settings, json, xhr) {
                 $(".btn-editone").data("area", ["2000px", "1000px"]);
+                // 设备详情弹窗尺寸（确保能正常显示）
+                $(".btn-dialog").each(function(){
+                    var $btn = $(this);
+                    var url = $btn.attr('href') || $btn.data('url') || '';
+                    if (url && url.indexOf('device/detail') !== -1) {
+                        $btn.data('area', ["2000px", "1000px"]);
+                    }
+                });
             });
             
             // 初始化WebSocket连接
@@ -292,12 +312,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
             if (typeof supplierIds === 'string' && supplierIds) {
                 supplierIds = [supplierIds];
             }
+            // 作用域限定：奖品配置列表容器
+            var $list = $('#lottery-amounts-list');
             
             console.log('bindSelectPage 被调用');
             console.log('绑定的供应商ID列表:', supplierIds, '实体商家ID:', merchantId);
             
-            // 绑定选择按钮事件
-            $('.input-group-btn button').off('click.prize-select').on('click.prize-select', function(e) {
+            // 仅在奖品配置列表中绑定选择按钮事件，避免影响其他输入组（如分享上传）
+            $list.off('click.prize-select', '.input-group-btn button').on('click.prize-select', '.input-group-btn button', function(e) {
                 e.preventDefault();
                 
                 var $btn = $(this);
@@ -399,6 +421,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
         // WebSocket连接管理
         websocket: null,
         websocketConnected: false,
+        // 始终保持的30秒刷新（与断线轮询互斥），确保页面统计与状态稳定更新
+        alwaysRefreshInterval: null,
         
         // 初始化WebSocket连接
         initWebSocket: function() {
@@ -423,9 +447,12 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 } else {
                     Controller.connectWebSocket();
                 }
+                // 无论是否使用WebSocket，都保持每30秒一次的稳定刷新
+                Controller.startAlwaysRefresh();
             } catch (error) {
                 console.warn('WebSocket初始化失败，使用定时刷新:', error);
                 Controller.startPolling();
+                Controller.startAlwaysRefresh();
             }
         },
         
@@ -467,6 +494,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                     Controller.websocketConnected = false;
                     // 启用30s轮询作为断线容错
                     Controller.startPolling();
+                    // 保持稳定刷新
+                    Controller.startAlwaysRefresh();
                 });
                 
                 Controller.websocket.on('connect_error', function(error) {
@@ -474,6 +503,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                     Controller.websocketConnected = false;
                     // 如果WebSocket连接失败，启用定时刷新
                     Controller.startPolling();
+                    // 保持稳定刷新
+                    Controller.startAlwaysRefresh();
                 });
                 
                 // 后台管理端注册响应
@@ -590,6 +621,24 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
             if (Controller.pollingInterval) {
                 clearInterval(Controller.pollingInterval);
                 Controller.pollingInterval = null;
+            }
+        },
+        
+        // 稳定的每30秒刷新（在断线轮询开启时避免重复刷新）
+        startAlwaysRefresh: function() {
+            if (Controller.alwaysRefreshInterval) {
+                clearInterval(Controller.alwaysRefreshInterval);
+            }
+            Controller.alwaysRefreshInterval = setInterval(function() {
+                // 若断线轮询已启用，则避免重复刷新
+                if (Controller.pollingInterval) return;
+                Controller.refreshTable();
+            }, 30000);
+        },
+        stopAlwaysRefresh: function() {
+            if (Controller.alwaysRefreshInterval) {
+                clearInterval(Controller.alwaysRefreshInterval);
+                Controller.alwaysRefreshInterval = null;
             }
         },
 api: {

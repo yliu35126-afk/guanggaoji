@@ -14,10 +14,10 @@
         <div class="col-xs-12 col-sm-8">
             {if condition="$qrcodeUrl"}
             <div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">
-<img src="{$qrcodeUrl}" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />
+<img src="{:cdnurl($qrcodeUrl, true)}" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />
                 <div style="margin-top: 10px;">
                     <small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>
-                    <a href="{$qrcodeUrl}" target="_blank" class="btn btn-xs btn-info">
+                    <a href="{:cdnurl($qrcodeUrl, true)}" target="_blank" class="btn btn-xs btn-info">
                         <i class="fa fa-external-link"></i> 查看大图
                     </a>
                     <button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">
@@ -716,9 +716,24 @@ function refreshQrcode() {
         },
         type: 'POST'
     }, function(data, ret) {
-        // 成功后刷新页面显示新小程序码
+        // 成功后直接更新图片与链接，无需整页刷新
         if (ret.code === 1 && data.qrcode_url) {
-            location.reload();
+            try {
+                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var $img = $('.qrcode-container img');
+                var $link = $('.qrcode-container a.btn-info');
+                if ($img.length) { $img.attr('src', full); }
+                if ($link.length) { $link.attr('href', full); }
+                // 展示提示信息（本地演示或接口错误回退）
+                var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
+                if (tips && tips.length) {
+                    Toastr.info(tips.join('；'));
+                } else {
+                    Toastr.success('小程序码生成成功');
+                }
+            } catch (e) {
+                Toastr.success('小程序码生成成功');
+            }
         } else {
             Toastr.error(ret.msg || '小程序码生成失败');
         }
@@ -900,44 +915,52 @@ function quickFilterPrizes(type) {
     filterPrizes();
 }
 
-// 显示奖品选择模态框
+// 显示奖品选择模态框（改用统一的 DevicePrizeSelector）
 function showPrizeModal(configId) {
-    // 保存当前选择的配置ID
+    // 记录当前正在管理的分润配置ID
     window.currentConfigId = configId;
-    
-    // 加载当前配置已选择的奖品状态
+
+    // 当前配置已选的奖品（用于预览与去重）
     selectedPrizes = configPrizes[configId] || [];
     console.log('showPrizeModal: 加载配置', configId, '的奖品状态:', selectedPrizes);
     updateSelectedCount();
-    
-    // 获取当前设备绑定的供应商和实体商家ID
-    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || []; // 多选供应商
-    var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
-    
+
+    // 获取绑定的供应商（多选）与实体商家ID
+    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+    var merchantIdEl = document.querySelector('select[name="row[shiti_shangjia_id]"]');
+    var merchantId = merchantIdEl ? merchantIdEl.value : '';
+
     console.log('Selected supplier IDs:', supplierIds);
     console.log('Selected merchant ID:', merchantId);
-    
+
     if (supplierIds.length === 0 && !merchantId) {
         alert('请先绑定奖品供应商或实体商家');
         return;
     }
-    
-    // 显示模态框
-    document.getElementById('prizeModal').style.display = 'block';
-    document.getElementById('prizeModal').classList.add('in');
-    document.body.classList.add('modal-open');
-    
-    // 创建背景遮罩
-    var backdrop = document.createElement('div');
-    backdrop.className = 'modal-backdrop';
-    backdrop.id = 'modal-backdrop';
-    document.body.appendChild(backdrop);
-    
-    // 先加载已保存的奖品配置
-    loadSavedPrizes(configId, function() {
-        // 配置加载完成后，初始化标签页和加载奖品列表
-        initializePrizeTabs(supplierIds, merchantId);
-    });
+
+    // 使用统一的奖品选择器弹窗，避免页面上不存在的#prizeModal导致报错
+    if (typeof DevicePrizeSelector !== 'undefined') {
+        DevicePrizeSelector.showPrizeSelector(supplierIds, function(selected) {
+            if (!selected || selected.length === 0) return;
+
+            // 写入当前配置的奖品缓存
+            window.configPrizes = window.configPrizes || {};
+            window.configPrizes[configId] = selected;
+
+            // 更新右侧格子预览
+            if (typeof fillConfigPrizes === 'function') {
+                fillConfigPrizes(selected, getPositionToSortMapping());
+            }
+
+            // 同步数量展示
+            updateSelectedCount();
+        }, {
+            profitConfigId: configId,
+            merchantId: merchantId
+        });
+    } else {
+        Toastr.error('奖品选择器未加载，请检查资源引入');
+    }
 }
 
 // 刷新小程序码
@@ -963,9 +986,24 @@ function refreshQrcode() {
         },
         type: 'POST'
     }, function(data, ret) {
-        // 成功后刷新页面显示新小程序码
+        // 成功后直接更新图片与链接，无需整页刷新
         if (ret.code === 1 && data.qrcode_url) {
-            location.reload();
+            try {
+                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var $img = $('.qrcode-container img');
+                var $link = $('.qrcode-container a.btn-info');
+                if ($img.length) { $img.attr('src', full); }
+                if ($link.length) { $link.attr('href', full); }
+                // 展示提示信息（本地演示或接口错误回退）
+                var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
+                if (tips && tips.length) {
+                    Toastr.info(tips.join('；'));
+                } else {
+                    Toastr.success('小程序码生成成功');
+                }
+            } catch (e) {
+                Toastr.success('小程序码生成成功');
+            }
         } else {
             Toastr.error(ret.msg || '小程序码生成失败');
         }
@@ -1204,10 +1242,32 @@ function fetchAndHighlightCurrentConfig() {
     $.get('/index.php/api/device/currentConfig', { device_id: deviceId })
         .done(function(res){
             if (res && res.code === 1 && res.data && res.data.config_id) {
-                highlightCurrentConfig(String(res.data.config_id), res.data);
+                // 记录全局当前配置ID，并进行高亮
+                var cid = String(res.data.config_id);
+                window.currentConfigId = cid;
+                window.currentProfitConfigId = cid;
+                highlightCurrentConfig(cid, res.data);
+            } else {
+                // 接口返回异常时的容错提示与降级
+                window.currentConfigId = null;
+                window.currentProfitConfigId = null;
+                try {
+                    Toastr.info('未获取到设备当前价池，高亮与选择器已降级为通用列表');
+                } catch (e) {
+                    console.log('未获取到当前价池，已降级为通用列表');
+                }
             }
         })
-        .fail(function(){ /* 忽略网络错误 */ });
+        .fail(function(xhr){
+            // 网络或权限异常的容错提示
+            window.currentConfigId = null;
+            window.currentProfitConfigId = null;
+            try {
+                Toastr.warning('当前价池接口不可用（' + xhr.status + '），已降级为通用奖品列表');
+            } catch (e) {
+                console.log('当前价池接口不可用，已降级为通用奖品列表');
+            }
+        });
 }
 
 // 高亮指定configId的卡片，并加标识

@@ -212,6 +212,17 @@ class Dashboard extends Backend
         }
     }
 
+    // 数据库 JSON 函数兼容检测（MySQL 5.7+/MariaDB 10.2+ 才支持）
+    private function supportsJsonFunctions(): bool
+    {
+        try {
+            \think\Db::query("SELECT JSON_EXTRACT('[1,2,3]', '$[0]') AS x");
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     /**
      * 获取用户个人相关的汇总数据
      * @param int $uid 用户ID
@@ -249,11 +260,15 @@ class Dashboard extends Backend
         // 供应商数据
         if (\app\common\library\PermissionService::isSupplier($uid)) {
             $summary['enabled_prizes'] += (int)Db::name('prize')->where('supplier_user_id', $uid)->where('status', 1)->count();
-            // 供应商绑定的设备数量
-            $supplierDeviceCount = (int)Db::name('device')
-                ->whereRaw("JSON_SEARCH(jiangpin_gongyingshang_ids, 'one', ?, NULL) IS NOT NULL", [$uid])
-                ->count();
-            $summary['total_devices'] += $supplierDeviceCount;
+            // 供应商绑定的设备数量（兼容无JSON函数环境）
+            $supportsJson = $this->supportsJsonFunctions();
+            $supplierDeviceQuery = Db::name('device');
+            if ($supportsJson) {
+                $supplierDeviceQuery = $supplierDeviceQuery->whereRaw("JSON_SEARCH(COALESCE(jiangpin_gongyingshang_ids, '[]'), 'one', ?, NULL) IS NOT NULL", [$uid]);
+            } else {
+                $supplierDeviceQuery = $supplierDeviceQuery->where('jiangpin_gongyingshang_ids', 'LIKE', '%\\"'.$uid.'\\"%');
+            }
+            $summary['total_devices'] += (int)$supplierDeviceQuery->count();
         }
 
         // 代理数据

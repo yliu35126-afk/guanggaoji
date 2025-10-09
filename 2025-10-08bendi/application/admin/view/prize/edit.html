@@ -93,13 +93,13 @@
         <label class="control-label col-xs-12 col-sm-2">库存概率值:</label>
         <div class="col-xs-12 col-sm-8">
             <div class="input-group">
-                <input id="c-stock_probability" class="form-control" name="row[stock_probability]" type="number" step="0.01" min="0.01" max="999.99" data-rule="required;number;range(0.01~999.99)" value="{$row.stock_probability|default='50.00'}" placeholder="请输入库存概率值（0.01-999.99）">
+                <input id="c-stock_probability" class="form-control" name="row[stock_probability]" type="number" step="0.01" min="0.01" max="100" data-rule="required;number;range(0.01~100)" value="{$row.stock_probability|default='50.00'}" placeholder="请输入库存概率值（0.01-100）">
                 <div class="input-group-addon">数值</div>
                 <span class="msg-box n-bottom" for="c-stock_probability"></span>
             </div>
             <a href="javascript:void(0)" class="help-toggle" data-toggle="collapse" data-target="#stockProbabilityHelp"><i class="fa fa-info-circle"></i> 说明</a>
             <div id="stockProbabilityHelp" class="collapse">
-                <span class="help-block">库存概率值用于有库存时的中奖概率，取值范围为 0.01 - 999.99，数值越大中奖几率越高</span>
+                <span class="help-block">库存概率为数值，范围 0.01 - 100，数值越大中奖几率越高</span>
             </div>
         </div>
     </div>
@@ -107,13 +107,13 @@
         <label class="control-label col-xs-12 col-sm-2">随机概率:</label>
         <div class="col-xs-12 col-sm-8">
             <div class="input-group">
-                <input id="c-random_probability" class="form-control" name="row[random_probability]" type="number" step="0.01" min="0.01" max="999.99" data-rule="number;range(0.01~999.99)" value="{$row.random_probability|default='50.00'}" placeholder="请输入随机概率（0.01-999.99）">
+                <input id="c-random_probability" class="form-control" name="row[random_probability]" type="number" step="0.01" min="0.01" max="100" data-rule="number;range(0.01~100)" value="{$row.random_probability|default='50.00'}" placeholder="请输入随机概率（0.01-100）">
                 <div class="input-group-addon">数值</div>
                 <span class="msg-box n-bottom" for="c-random_probability"></span>
             </div>
             <a href="javascript:void(0)" class="help-toggle" data-toggle="collapse" data-target="#randomProbabilityHelp"><i class="fa fa-info-circle"></i> 说明</a>
             <div id="randomProbabilityHelp" class="collapse">
-                <span class="help-block">随机概率用于库存不足或按随机模式时的中奖概率，取值范围为 0.01 - 999.99，数值越大中奖几率越高</span>
+                <span class="help-block">随机概率为数值，范围 0.01 - 100，数值越大中奖几率越高</span>
             </div>
         </div>
     </div>
@@ -124,7 +124,7 @@
                 <input id="c-prize_image" data-rule="required" class="form-control" size="50" name="row[prize_image]" type="text" value="{$row.prize_image|htmlentities}">
                 <div class="input-group-addon no-border no-padding">
                     <span><button type="button" id="faupload-prize_image" class="btn btn-danger faupload" data-input-id="c-prize_image" data-mimetype="image/gif,image/jpeg,image/png,image/jpg,image/bmp,image/webp" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-upload"></i> {:__('Upload')}</button></span>
-                    <span><button type="button" id="fachoose-prize_image" class="btn btn-primary fachoose" data-input-id="c-prize_image" data-mimetype="image/*" data-multiple="false"><i class="fa fa-list"></i> {:__('Choose')}</button></span>
+            <span><button type="button" id="fachoose-prize_image" class="btn btn-primary fachoose" data-input-id="c-prize_image" data-mimetype="image/*" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-list"></i> {:__('Choose')}</button></span>
                 </div>
                 <span class="msg-box n-right" for="c-prize_image"></span>
             </div>

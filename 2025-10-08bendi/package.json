@@ -3,7 +3,13 @@
   "version": "1.6.1",
   "description": "FastAdmin是一款基于ThinkPHP+Bootstrap的极速后台开发框架。",
   "scripts": {
-    "build": "grunt"
+    "build": "grunt",
+    "api:test": "powershell -NoProfile -File scripts/api_batch_test.ps1",
+    "api:test:prod": "set API_BASE=https://yiqilishi.com.cn/index.php/api&& powershell -NoProfile -File scripts/api_batch_test.ps1",
+    "api:debug:controller": "powershell -NoProfile -Command \"$env:DEVICE_ID=$env:DEVICE_ID; php scripts/api_debug_controller_info.php\"",
+    "api:debug:controller:dev001": "set DEVICE_ID=DEV_TEST_001&& php scripts/api_debug_controller_info.php",
+    "ws:test": "node websocket/test_suite.js",
+    "db:fields": "php scripts/db_table_fields.php"
   },
   "repository": {
     "type": "git",

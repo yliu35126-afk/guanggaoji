@@ -9,7 +9,7 @@ const CORS_ORIGINS_ENV = (process.env.CORS_ORIGINS || '').trim(); // 逗号分�
 const config = {
   port: PORT,
   // 开发环境：API 模块走 index.php 入口（admin 入口 gWRGDVqZTd.php 仅用于后台）
-  apiBaseUrl: 'http://127.0.0.1:8000/index.php/api',
+  apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api',
   // 默认允许的来源，可通过 CORS_ORIGINS 覆盖或 EXTRA_CORS_ORIGIN 追加
   corsOrigins: (() => {
     let list = [

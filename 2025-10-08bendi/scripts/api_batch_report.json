@@ -1,0 +1,110 @@
+﻿[
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/info"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/init"
+    },
+    {
+        "ms":  null,
+        "method":  "GET",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "远程服务器返回错误: (404) 未找到。",
+        "path":  "/device/currentConfig?device_id=DEV_TEST_001"
+    },
+    {
+        "ms":  null,
+        "method":  "GET",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "远程服务器返回错误: (404) 未找到。",
+        "path":  "/device/devicelist?page=1\u0026limit=5"
+    },
+    {
+        "ms":  null,
+        "method":  "GET",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "远程服务器返回错误: (404) 未找到。",
+        "path":  "/device/profitprizes?amount=20\u0026device_id=DEV_TEST_001"
+    },
+    {
+        "ms":  null,
+        "method":  "GET",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "远程服务器返回错误: (404) 未找到。",
+        "path":  "/device/shareContent?device_id=DEV_TEST_001"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/updateLocation"
+    },
+    {
+        "ms":  null,
+        "method":  "GET",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "远程服务器返回错误: (404) 未找到。",
+        "path":  "/prizeapi/list?config_id=5\u0026device_id=DEV_TEST_001"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/smartLottery"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/roundLottery"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/randomLottery"
+    },
+    {
+        "ms":  null,
+        "method":  "POST",
+        "parsed":  null,
+        "body":  null,
+        "status":  null,
+        "error":  "The remote server returned an error: (404) Not Found.",
+        "path":  "/device/startgame"
+    }
+]

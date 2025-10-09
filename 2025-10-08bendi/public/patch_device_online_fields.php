@@ -1,6 +1,7 @@
 <?php
 // 补齐 fa_device 在线与心跳相关字段，并添加必要索引
 // 运行方式：访问 http://your-domain/patch_device_online_fields.php 或在 CLI 执行 php backend/public/patch_device_online_fields.php
+// 优先读取后端项目 application/database.php 的数据库配置；若失败再回退到环境变量或默认值。
 header('Content-Type: text/plain; charset=utf-8');
 
 function addColumnIfMissing(PDO $pdo, string $table, string $column, string $definition, string $comment = ''): void {
@@ -37,9 +38,46 @@ function addIndexIfMissing(PDO $pdo, string $table, string $indexName, string $i
 }
 
 try {
-    // 根据当前环境修改为你的数据库连接信息
-    $pdo = new PDO('mysql:host=localhost;port=3306;dbname=tv923;charset=utf8mb4', 'tv923', 'tv923');
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    // 1) 尝试从项目配置读取数据库连接
+    $root = dirname(__DIR__); // backend/2025-10-08bendi
+    $cfgFile = $root . DIRECTORY_SEPARATOR . 'application' . DIRECTORY_SEPARATOR . 'database.php';
+
+    // 为 application/database.php 里的 think\Env 提供兜底实现（优先读取系统环境变量）
+    if (!class_exists('think\\Env')) {
+        class EnvShim { public static function get($name, $default = null) { $val = getenv($name); return $val !== false ? $val : $default; } }
+        class_alias('EnvShim', 'think\\Env');
+    }
+
+    $pdo = null;
+    if (is_file($cfgFile)) {
+        $dbConfig = include $cfgFile;
+        if (is_array($dbConfig) && isset($dbConfig['hostname'])) {
+            $host = $dbConfig['hostname'] ?? '127.0.0.1';
+            $port = $dbConfig['hostport'] ?? 3306;
+            $dbname = $dbConfig['database'] ?? '';
+            $charset = $dbConfig['charset'] ?? 'utf8mb4';
+            $user = $dbConfig['username'] ?? '';
+            $pass = $dbConfig['password'] ?? '';
+            $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $dbname, $charset);
+            $pdo = new PDO($dsn, $user, $pass);
+            $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            echo "✅ 已读取 application/database.php 配置\n";
+        }
+    }
+
+    // 2) 若读取失败则回退到环境变量或默认值
+    if (!$pdo) {
+        $host = getenv('DB_HOST') ?: '127.0.0.1';
+        $port = intval(getenv('DB_PORT') ?: '3306');
+        $dbname = getenv('DB_NAME') ?: 'tv923';
+        $user = getenv('DB_USER') ?: 'tv923';
+        $pass = getenv('DB_PASS') ?: 'tv923';
+        $charset = getenv('DB_CHARSET') ?: 'utf8mb4';
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $dbname, $charset);
+        $pdo = new PDO($dsn, $user, $pass);
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        echo "ℹ️ 使用环境变量/默认数据库配置: {$host}:{$port}/{$dbname}\n";
+    }
 
     $table = 'fa_device';
     echo "🔧 开始修复表结构：$table\n";

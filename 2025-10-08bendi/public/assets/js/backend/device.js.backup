@@ -160,7 +160,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         item.prizes.forEach(function(prize) {
                             totalProbability += parseFloat(prize.probability);
                         });
-                        html += '<small class="text-muted">已配置 ' + item.prizes.length + ' 个奖品，总概率：' + totalProbability.toFixed(2) + '%</small>';
+                        html += '<small class="text-muted">已配置 ' + item.prizes.length + ' 个奖品，总概率数值：' + totalProbability.toFixed(2) + '</small>';
                     } else if (item.prize_type) {
                         html += '<small class="text-muted">类型：' + (item.prize_type === 'supplier' ? '供应商奖品' : '实体商家奖品') + '</small>';
                     }
@@ -564,7 +564,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     
                     // 概率总和提示
                     if (totalProbability > 100) {
-                        if (!confirm('概率总和为 ' + totalProbability.toFixed(2) + '%，超过了100%，确定要继续吗？')) {
+                        if (!confirm('概率总和数值为 ' + totalProbability.toFixed(2) + '，超过了100，确定要继续吗？')) {
                             return;
                         }
                     }

@@ -22,8 +22,8 @@ class Device extends Backend
      */
     protected $model = null;
     
-    // 开启全局搜索字段：支持按设备ID与常用地区/商户字段快速搜索
-    protected $searchFields = 'device_id,province_name,city_name,district_name,install_location,merchant';
+    // 开启全局搜索字段：支持按设备ID、地区、商户与备注等字段快速搜索
+    protected $searchFields = 'device_id,province_name,city_name,district_name,install_location,merchant,remark';
 
     public function _initialize()
     {
@@ -116,6 +116,9 @@ class Device extends Backend
         // 使用DevicePermissionService进行权限检查
         $devicePermissionService = new \app\admin\service\DevicePermissionService();
         
+        // 统一检测数据库是否支持 JSON 函数
+        $supportsJsonSearch = $this->supportsJsonFunctions();
+
         $conditions = [];
         
         foreach ($userGroups as $groupId) {
@@ -134,29 +137,35 @@ class Device extends Backend
                     }
                     break;
                 case 10: // 设备购买者
-                    $conditions[] = function($query) {
-                        $query->where('shebei_goumaizhe_id', '=', $this->auth->id);
+                    $buyerUid = intval($this->auth->id);
+                    $conditions[] = function($query) use ($buyerUid) {
+                        $query->where('shebei_goumaizhe_id', '=', $buyerUid);
                     };
                     break;
                 case 11: // 设备铺设者
-                    $conditions[] = function($query) {
-                        $query->where('shebei_pushezhe_id', '=', $this->auth->id);
+                    $deployerUid = intval($this->auth->id);
+                    $conditions[] = function($query) use ($deployerUid) {
+                        $query->where('shebei_pushezhe_id', '=', $deployerUid);
                     };
                     break;
                 case 12: // 实体商家
-                    $conditions[] = function($query) {
-                        $query->where('shiti_shangjia_id', '=', $this->auth->id);
+                    $merchantUid = intval($this->auth->id);
+                    $conditions[] = function($query) use ($merchantUid) {
+                        $query->where('shiti_shangjia_id', '=', $merchantUid);
                     };
                     break;
                 case 13: // 奖品供应商
                     // 兼容多选字段 jiangpin_gongyingshang_ids(JSON)；旧字段仅在存在时使用
                     $uid = intval($this->auth->id);
                     $fields = \think\Db::name('device')->getTableFields();
-                    $conditions[] = function($query) use ($uid, $fields) {
-                        $query->where(function($q) use ($uid, $fields) {
-                            // JSON_SEARCH（MySQL 5.7+），以及字符串包含回退
-                            $q->whereRaw("JSON_SEARCH(COALESCE(jiangpin_gongyingshang_ids, '[]'), 'one', '".$uid."') IS NOT NULL")
-                              ->whereOr('jiangpin_gongyingshang_ids', 'LIKE', '%\"'.$uid.'\"%');
+                    $supportsJsonSearch = $this->supportsJsonFunctions();
+                    $conditions[] = function($query) use ($uid, $fields, $supportsJsonSearch) {
+                        $query->where(function($q) use ($uid, $fields, $supportsJsonSearch) {
+                            // 在支持 JSON_SEARCH 的环境使用其加速匹配；否则仅使用 LIKE 回退，避免SQL错误
+                            if ($supportsJsonSearch) {
+                                $q->whereRaw("JSON_SEARCH(COALESCE(jiangpin_gongyingshang_ids, '[]'), 'one', '".$uid."') IS NOT NULL");
+                            }
+                            $q->whereOr('jiangpin_gongyingshang_ids', 'LIKE', '%\"'.$uid.'\"%');
                             // 如果旧单选字段存在，再添加 OR 条件
                             if (in_array('jiangpin_gongyingshang_id', $fields)) {
                                 $q->whereOr('jiangpin_gongyingshang_id', '=', $uid);
@@ -179,6 +188,43 @@ class Device extends Backend
                 $query->whereOr($condition);
             }
         });
+    }
+
+    /**
+     * 检测数据库是否支持常用 JSON 函数（如 JSON_SEARCH）
+     */
+    private function supportsJsonFunctions(): bool
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached;
+        }
+        try {
+            $verRow = \think\Db::query('SELECT VERSION() AS v');
+            $ver = isset($verRow[0]['v']) ? strtolower($verRow[0]['v']) : '';
+            // MySQL 5.7+ 或 MariaDB 10.2+ 视为支持 JSON 函数
+            $cached = preg_match('/mysql\s*5\.7|mysql\s*8\.|mariadb\s*10\.(2|3|4|5|6|7|8|9)/', $ver) ? true : false;
+        } catch (\Throwable $e) {
+            $cached = false;
+        }
+        return $cached;
+    }
+
+    /**
+     * 在查询构造器上添加“JSON 包含”条件，自动兼容不支持 JSON 函数的环境
+     * @param \think\db\Query $q
+     * @param string $column JSON 数组字段名
+     * @param string|int $needle 需要匹配的值
+     */
+    private function whereJsonContainsFallback($q, string $column, $needle): void
+    {
+        $needleStr = addslashes(strval($needle));
+        if ($this->supportsJsonFunctions()) {
+            // 使用 JSON_SEARCH，优先匹配一次
+            $q->whereRaw("JSON_SEARCH(COALESCE(".$column.", '[]'), 'one', '".$needleStr."') IS NOT NULL");
+        }
+        // LIKE 回退：匹配字符串化的 JSON 数组元素
+        $q->whereOr($column, 'LIKE', '%\"'.$needleStr.'\"%');
     }
 
     /**
@@ -213,6 +259,21 @@ class Device extends Backend
         // 获取设备收入统计数据（必须使用设备的device_id，而非主键id）
         try {
             $revenueStats = \app\common\library\ReportService::getDeviceRevenueStats($row['device_id']);
+            // 数值字段兼容：确保金额为纯数字，避免模板 number_format 报错
+            if (is_array($revenueStats)) {
+                foreach (['total_amount','paid_amount','prize_amount'] as $mk) {
+                    if (isset($revenueStats[$mk])) {
+                        $revenueStats[$mk] = floatval(preg_replace('/[^\d\.\-]/', '', strval($revenueStats[$mk])));
+                    }
+                }
+                if (!empty($revenueStats['recent_orders']) && is_array($revenueStats['recent_orders'])) {
+                    foreach ($revenueStats['recent_orders'] as $idx => $order) {
+                        if (isset($order['order_amount'])) {
+                            $revenueStats['recent_orders'][$idx]['order_amount'] = floatval(preg_replace('/[^\d\.\-]/', '', strval($order['order_amount'])));
+                        }
+                    }
+                }
+            }
             $this->view->assign("revenueStats", $revenueStats);
         } catch (\Exception $e) {
             // 如果获取统计数据失败，设置默认值
@@ -227,6 +288,71 @@ class Device extends Backend
                 'recent_orders' => []
             ]);
         }
+
+        // 安装位置显示兜底：优先省市区，其次经纬度反解，再次IP定位，最后原始字段
+        try {
+            $installDisplay = '';
+            $province = isset($row['province_name']) ? trim($row['province_name']) : '';
+            $city     = isset($row['city_name']) ? trim($row['city_name']) : '';
+            $district = isset($row['district_name']) ? trim($row['district_name']) : '';
+            if ($province !== '' || $city !== '' || $district !== '') {
+                $installDisplay = trim(implode(' ', array_filter([$province, $city, $district])));
+            }
+
+            if ($installDisplay === '') {
+                $lat = isset($row['latitude']) ? $row['latitude'] : null;
+                $lng = isset($row['longitude']) ? $row['longitude'] : null;
+                if ($lat && $lng && class_exists('\\app\\common\\service\\ReverseGeocoder')) {
+                    try {
+                        $geo = \app\common\service\ReverseGeocoder::reverse($lat, $lng);
+                        if (is_array($geo)) {
+                            $installDisplay = trim(implode(' ', array_filter([
+                                isset($geo['province']) ? $geo['province'] : '',
+                                isset($geo['city']) ? $geo['city'] : '',
+                                isset($geo['district']) ? $geo['district'] : ''
+                            ])));
+                        }
+                    } catch (\Throwable $ignore) { /* 反解失败继续兜底 */ }
+                }
+            }
+
+            if ($installDisplay === '') {
+                $ip = isset($row['install_ip']) ? $row['install_ip'] : (isset($row['last_ip']) ? $row['last_ip'] : '');
+                if ($ip && class_exists('\\app\\common\\service\\IpLocationService')) {
+                    try {
+                        $geo = \app\common\service\IpLocationService::resolve($ip);
+                        if (is_array($geo)) {
+                            $installDisplay = trim(implode(' ', array_filter([
+                                isset($geo['province']) ? $geo['province'] : '',
+                                isset($geo['city']) ? $geo['city'] : ''
+                            ])));
+                        }
+                    } catch (\Throwable $ignore) { /* IP定位失败继续兜底 */ }
+                }
+            }
+
+            if ($installDisplay === '') {
+                $installDisplay = isset($row['install_location']) ? trim($row['install_location']) : '';
+            }
+
+            if ($installDisplay === '') { $installDisplay = '-'; }
+            $this->view->assign('install_location_display', $installDisplay);
+        } catch (\Throwable $ignore) { $this->view->assign('install_location_display', isset($row['install_location']) ? $row['install_location'] : '-'); }
+        
+        // 兼容时间字段：模板使用 date 过滤器需要时间戳，数据库可能为日期字符串
+        try {
+            foreach (['createtime', 'updatetime'] as $tf) {
+                if (isset($row[$tf]) && !is_null($row[$tf])) {
+                    // 如果是非纯数字的字符串，尝试转换为时间戳
+                    if (!is_numeric($row[$tf]) && is_string($row[$tf])) {
+                        $ts = strtotime($row[$tf]);
+                        if ($ts !== false && $ts > 0) {
+                            $row[$tf] = $ts;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $ignore) { /* 忽略时间格式兼容异常 */ }
         
         $this->view->assign("row", $row);
         return $this->view->fetch();
@@ -245,7 +371,15 @@ class Device extends Backend
                 ->order('id desc')
                 ->select();
             
+            // 地区选择所需的省市区列表（仅根据权限提供可选项）
+            $provinceList = $this->getProvinceList();
+            $cityList = [];
+            $districtList = [];
+            
             $this->view->assign('profitConfigList', $profitConfigList);
+            $this->view->assign('provinceList', $provinceList);
+            $this->view->assign('cityList', $cityList);
+            $this->view->assign('districtList', $districtList);
             
             return $this->view->fetch();
         }
@@ -605,10 +739,31 @@ class Device extends Backend
                 }
             } catch (\Throwable $e) { /* ignore */ }
             
-            $list = $model
-                ->where($where)
-                ->order($sort, $order)
-                ->paginate($limit);
+            // SQL层优先排序：在线设备置顶（兼容库无 is_online 字段的场景）
+            try {
+                $hasIsOnline = false;
+                // 项目库前缀为 fa_，此处直接检查字段是否存在
+                $cols = \think\Db::query("SHOW COLUMNS FROM fa_device LIKE 'is_online'");
+                $hasIsOnline = !empty($cols);
+                if ($hasIsOnline) {
+                    $model = $model->order('is_online', 'desc');
+                }
+            } catch (\Throwable $e) { /* ignore: 字段检查失败时不启用该排序 */ }
+
+            // 执行查询；若出现“未知列 is_online”等异常，回退为不带该排序的查询
+            try {
+                $list = $model
+                    ->where($where)
+                    ->order($sort, $order)
+                    ->paginate($limit);
+            } catch (\Throwable $e) {
+                // 回退查询，避免 500
+                $fallbackModel = $this->addRoleFilter($this->model);
+                $list = $fallbackModel
+                    ->where($where)
+                    ->order($sort, $order)
+                    ->paginate($limit);
+            }
             
             $result = array("total" => $list->total(), "rows" => $list->items());
             
@@ -665,21 +820,33 @@ class Device extends Backend
                         $row['heartbeat_status'] = $heartbeat_diff < 300 ? 'healthy' : 'warning';
                     }
                 } else {
-                    // 设备离线时，从数据库读取最后的心跳信息
-                    $cached_data = $this->model->where('device_id', $device_id)->field('last_heartbeat_time, last_online_time, device_type_cache')->find();
-                    
+                    // WebSocket汇总未命中时，使用数据库心跳时间进行兜底判断
+                    $cached_data = $this->model
+                        ->where('device_id', $device_id)
+                        ->field('last_heartbeat_time, last_online_time, device_type_cache')
+                        ->find();
+
+                    $lastHeartbeatStr = $cached_data ? ($cached_data['last_heartbeat_time'] ?? '') : '';
+                    $lastHeartbeatTs = $lastHeartbeatStr ? strtotime($lastHeartbeatStr) : 0;
+                    $now = time();
+                    $diff = $lastHeartbeatTs ? ($now - $lastHeartbeatTs) : PHP_INT_MAX;
+
+                    // 小于5分钟视为在线；5-30分钟视为不稳定；超过30分钟视为离线
+                    $isOnline = ($diff < 300) ? 1 : 0;
+                    $hbStatus = ($diff < 300) ? 'healthy' : (($diff < 1800) ? 'warning' : 'offline');
+
                     if (is_object($row)) {
-                        $row->is_online = 0;
+                        $row->is_online = $isOnline;
                         $row->connected_at = $cached_data ? $cached_data['last_online_time'] : '';
-                        $row->last_heartbeat = $cached_data ? $cached_data['last_heartbeat_time'] : '';
+                        $row->last_heartbeat = $lastHeartbeatStr;
                         $row->device_type = $cached_data ? $cached_data['device_type_cache'] : '';
-                        $row->heartbeat_status = 'offline';
+                        $row->heartbeat_status = $hbStatus;
                     } else {
-                        $row['is_online'] = 0;
+                        $row['is_online'] = $isOnline;
                         $row['connected_at'] = $cached_data ? $cached_data['last_online_time'] : '';
-                        $row['last_heartbeat'] = $cached_data ? $cached_data['last_heartbeat_time'] : '';
+                        $row['last_heartbeat'] = $lastHeartbeatStr;
                         $row['device_type'] = $cached_data ? $cached_data['device_type_cache'] : '';
-                        $row['heartbeat_status'] = 'offline';
+                        $row['heartbeat_status'] = $hbStatus;
                     }
                 }
             }

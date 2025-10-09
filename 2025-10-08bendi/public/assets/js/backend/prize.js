@@ -26,6 +26,19 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             
             // 初始化表格
             var table = $("#table");
+
+            // 根据角色设置“只看我的”的默认勾选（保证首次加载即按计划筛选）
+            try {
+                var roleForDefault = window.CURRENT_ROLE || '';
+                if (roleForDefault === 'merchant' || roleForDefault === 'supplier') {
+                    var onlyMineEl = $('#only-mine-filter');
+                    if (onlyMineEl && onlyMineEl.length) {
+                        onlyMineEl.prop('checked', true);
+                    }
+                }
+            } catch (e) {
+                console.warn('设置只看我的默认行为失败:', e);
+            }
             
             // 添加AJAX请求前的调试
             table.on('pre-body.bs.table', function (e, data) {
@@ -209,6 +222,13 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             // 绑定筛选控件变更刷新
             $(document).on('change', '#profit-config-filter', function() {
                 table.bootstrapTable('refresh');
+                // 若商家/供应商表格已初始化，同步刷新
+                try {
+                    var mt = $('#merchant-table');
+                    if (mt && mt.data('bootstrap.table')) { mt.bootstrapTable('refresh'); }
+                    var st = $('#supplier-table');
+                    if (st && st.data('bootstrap.table')) { st.bootstrapTable('refresh'); }
+                } catch (e) { console.warn('refresh other tables failed:', e); }
             });
             $(document).on('change', '#only-mine-filter', function() {
                 table.bootstrapTable('refresh');
@@ -265,8 +285,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 Controller.api.showBatchProfitManageModal(ids);
             });
             
-            // 加载产品分类统计
-            Controller.api.loadPriceRangeStats();
+            // 加载产品分类统计（已停用低/中/高视图）
+            // Controller.api.loadPriceRangeStats();
             
             // 绑定Tab切换事件
             $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
@@ -442,6 +462,11 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     if (profitConfigId) {
                         params.profit_config_id = profitConfigId;
                     }
+                    // 仅看启用筛选
+                    var onlyEnabled = $('#supplier-enabled-only').is(':checked');
+                    if (onlyEnabled) {
+                        params.status = '1';
+                    }
                     return params;
                 },
                 responseHandler: function(res) {
@@ -499,6 +524,18 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                                 Controller.api.useSupplierProduct(row);
                             }
                         }, formatter: function(value, row, index) {
+                            // 角色与归属判断：供应商/管理员管理自己的产品，其他角色提供“使用”按钮
+                            try {
+                                var role = window.CURRENT_ROLE || '';
+                                var isSupplier = (role === 'supplier');
+                                var isAdmin = (role === 'admin' || role === 'superadmin');
+                                var currentUid = window.CURRENT_UID || 0;
+                                var ownerSupplierId = row.supplier_user_id || 0;
+                                var isOwner = (isSupplier && currentUid && currentUid == ownerSupplierId);
+                                if (isOwner || isAdmin) {
+                                    return Table.api.formatter.operate.call(this, value, row, index);
+                                }
+                            } catch (e) { console.warn('operate role check failed:', e); }
                             var html = [];
                             html.push('<a href="javascript:;" class="btn btn-info btn-xs btn-use-supplier-product" title="使用此产品"><i class="fa fa-plus-circle"></i> 使用</a>');
                             return html.join(' ');
@@ -516,6 +553,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             
             // 绑定事件
             Table.api.bindevent(supplierTable);
+
+            // 供应商筛选控件刷新
+            $(document).off('change.supplierEnabledOnly').on('change.supplierEnabledOnly', '#supplier-enabled-only', function(){
+                supplierTable.bootstrapTable('refresh');
+            });
+            $(document).off('click.supplierRefresh').on('click.supplierRefresh', '#supplier-refresh', function(){
+                supplierTable.bootstrapTable('refresh');
+            });
         },
         
         add: function () {
@@ -677,66 +722,15 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 });
             },
             
-            // 加载价格区间统计
+            // 加载价格区间统计（禁用）：不再渲染低/中/高视图
              loadPriceRangeStats: function() {
-                 Fast.api.ajax({
-                     url: 'prize/getPriceRangeStats',
-                     type: 'GET'
-                 }, function(data, ret) {
-                     // 更新统计信息显示
-                     if (data) {
-                         var statsHtml = '<div class="row" style="margin-bottom: 15px;">';
-                         
-                         // 低价池统计
-                         var lowCount = (data.low && data.low.count) ? data.low.count : 0;
-                         statsHtml += '<div class="col-md-4">' +
-                             '<div class="small-box bg-green">' +
-                             '<div class="inner">' +
-                             '<h3>' + lowCount + '</h3>' +
-                             '<p>低价池 (¥0.01-¥5.00)</p>' +
-                             '</div>' +
-                             '<div class="icon"><i class="fa fa-arrow-down"></i></div>' +
-                             '</div></div>';
-                         
-                         // 中价池统计
-                         var mediumCount = (data.medium && data.medium.count) ? data.medium.count : 0;
-                         statsHtml += '<div class="col-md-4">' +
-                             '<div class="small-box bg-yellow">' +
-                             '<div class="inner">' +
-                             '<h3>' + mediumCount + '</h3>' +
-                             '<p>中价池 (¥5.01-¥50.00)</p>' +
-                             '</div>' +
-                             '<div class="icon"><i class="fa fa-minus"></i></div>' +
-                             '</div></div>';
-                         
-                         // 高价池统计
-                         var highCount = (data.high && data.high.count) ? data.high.count : 0;
-                         statsHtml += '<div class="col-md-4">' +
-                             '<div class="small-box bg-red">' +
-                             '<div class="inner">' +
-                             '<h3>' + highCount + '</h3>' +
-                             '<p>高价池 (¥50.01以上)</p>' +
-                             '</div>' +
-                             '<div class="icon"><i class="fa fa-arrow-up"></i></div>' +
-                             '</div></div>';
-                         
-                         statsHtml += '</div>';
-                         
-                         // 移除旧的统计信息
-                         $('.price-range-stats').remove();
-                         
-                         // 在表格前添加统计信息
-                         $('#table').before('<div class="price-range-stats">' + statsHtml + '</div>');
-                         
-                         // 更新工具栏中的简化统计
-                         $('#low-price-stat .badge').text(lowCount);
-                         $('#medium-price-stat .badge').text(mediumCount);
-                         $('#high-price-stat .badge').text(highCount);
-                         $('#price-range-stats').show();
-                     }
-                 }, function(data, ret) {
-                     console.error('Failed to load price range stats:', ret.msg);
-                 });
+                 try {
+                     // 清理任何遗留的统计渲染并隐藏工具栏统计区
+                     $('.price-range-stats').remove();
+                     $('#price-range-stats').hide();
+                 } catch (e) {
+                     console.warn('price-range-stats cleanup warning:', e);
+                 }
              },
              
              // 显示分润配置关联模态框
@@ -941,7 +935,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 if (ret.code === 1) {
                     // 有权限，显示筛选器
                     filterContainer.show();
-                    select.empty().append('<option value="">全部分润配置</option>');
+            select.empty().append('<option value="">全部抽奖价格分类</option>');
                     
                     if (data && data.length > 0) {
                         console.log('开始添加选项，数据长度:', data.length);

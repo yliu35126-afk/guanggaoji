@@ -856,17 +856,32 @@ io.on('connection', (socket) => {
 
             let rows = [];
             if (order_id) {
-                // 优先按订单ID匹配（支持内部id或订单号），并兼容 prize_id 为空的情况
+                // 优先按订单ID匹配（支持内部id或订单号），不再以 prize_id 作为过滤条件
                 const [byOrderId] = await connection.execute(
-                    `SELECT id, order_amount, order_id FROM fa_order 
+                    `SELECT id, order_amount, order_id, device_id, openid, pay_status, order_status, prize_id 
+                     FROM fa_order 
                      WHERE (order_id = ? OR id = ?) 
-                       AND pay_status = 'paid' 
-                       AND (prize_id = 0 OR prize_id IS NULL) 
                      LIMIT 1`,
                     [order_id, order_id]
                 );
-                rows = byOrderId;
-                if (rows.length === 0) {
+                if (byOrderId && byOrderId.length > 0) {
+                    const ord = byOrderId[0];
+                    // 仅接受已支付订单，其余情况回退到openid+device查询
+                    if (String(ord.pay_status) === 'paid') {
+                        // 校验设备归属（如订单已绑定设备），否则仅记录告警但允许使用
+                        if (ord.device_id && effectiveDeviceId && String(ord.device_id) !== String(effectiveDeviceId)) {
+                            console.warn(`⚠️ 订单与设备不一致: order.device_id=${ord.device_id}, effectiveDeviceId=${effectiveDeviceId}，仍按显式order_id使用`);
+                        }
+                        // 校验openid（如存在），不一致则回退
+                        if (ord.openid && openid && String(ord.openid) !== String(openid)) {
+                            console.warn(`⚠️ 订单openid不匹配: order.openid=${ord.openid}, current.openid=${openid}，改为按openid+device回退查询`);
+                        } else {
+                            rows = [ord];
+                        }
+                    } else {
+                        console.warn(`⚠️ 指定订单未支付或状态异常: order_id=${order_id}, pay_status=${ord.pay_status}, order_status=${ord.order_status}，回退查询`);
+                    }
+                } else {
                     console.warn(`⚠️ 指定订单未匹配到: order_id=${order_id}，尝试按openid+device_id回退查询`);
                 }
             }
@@ -874,6 +889,7 @@ io.on('connection', (socket) => {
                 const [byOpenid] = await connection.execute(
                     `SELECT id, order_amount, order_id FROM fa_order 
                      WHERE openid = ? AND device_id = ? AND pay_status = 'paid' 
+                       AND order_status IN (0,1) 
                        AND (prize_id = 0 OR prize_id IS NULL) 
                      ORDER BY createtime DESC LIMIT 1`,
                     [openid || '', effectiveDeviceId]

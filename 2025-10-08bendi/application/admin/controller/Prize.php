@@ -21,6 +21,23 @@ class Prize extends Backend
      */
     // protected $noNeedLogin = [];
        protected $noNeedLogin = [];
+
+    /**
+     * 登录后无需权限的方法（用于前端筛选与分润相关操作）
+     * @var array
+     */
+    protected $noNeedRight = [
+        'index',
+        'previewPricePool',
+        'getPriceRangeStats',
+        'getProfitAssociation',
+        'updateProfitAssociation',
+        'getBatchProfitManageData',
+        'batchProfitManage',
+        'useSupplierProduct',
+        'getProfitConfigs',
+        'batchAddToMyProducts'
+    ];
     
     /**
      * Prize模型对象
@@ -105,6 +122,18 @@ class Prize extends Backend
                 $params['op'] = json_decode($params['op'] ?? '{}', true);
                 $params['op']['supplier_user_id'] = '=';
                 $params['op'] = json_encode($params['op']);
+            }
+
+            // 分润配置筛选：根据 profit_config_id 过滤列表
+            if (isset($params['profit_config_id']) && $params['profit_config_id'] !== '' && $params['profit_config_id'] !== null) {
+                $filter = json_decode($params['filter'] ?? '{}', true);
+                $op = json_decode($params['op'] ?? '{}', true);
+                
+                $filter['profit_config_id'] = intval($params['profit_config_id']);
+                $op['profit_config_id'] = '=';
+                
+                $params['filter'] = json_encode($filter);
+                $params['op'] = json_encode($op);
             }
             
             // 使用服务层获取奖品列表

@@ -57,6 +57,7 @@ var DevicePrizeSelector = {
                     } else {
                         // 当使用分润接口但设备未绑定该配置时，自动降级到通用奖品列表
                         if (useProfitApi) {
+                            try { Toastr.info('当前设备未绑定价池或价池不可用，已降级为通用奖品列表'); } catch (e) { console.log('已降级为通用奖品列表'); }
                             var fallbackUrl = '/api/jiangpin/getJiangpinList';
                             var fallbackParams = [];
                             if (supplierUserIds && supplierUserIds.length > 0) {
@@ -85,19 +86,23 @@ var DevicePrizeSelector = {
                                         if (fresp.code === 1 && fresp.data) {
                                             self.renderPrizeModal(fresp.data, callback, options, supplierUserIds);
                                         } else {
+                                            try { Toastr.error('通用奖品列表加载失败，请稍后重试'); } catch (e) { console.error('通用列表加载失败'); }
                                             alert('获取奖品列表失败: ' + (fresp.msg || response.msg || '未知错误'));
                                         }
                                     } else {
+                                        try { Toastr.error('网络错误，通用奖品列表加载失败（' + fxhr.status + '）'); } catch (e) { console.error('网络错误，通用列表加载失败'); }
                                         alert('网络请求失败');
                                     }
                                 }
                             };
                             fxhr.send();
                         } else {
+                            try { Toastr.error('奖品列表加载失败，请稍后重试'); } catch (e) { console.error('奖品列表加载失败'); }
                             alert('获取奖品列表失败: ' + (response.msg || '未知错误'));
                         }
                     }
                 } else {
+                    try { Toastr.error('网络错误（' + xhr.status + '），无法加载奖品列表'); } catch (e) { console.error('网络错误，无法加载奖品列表'); }
                     alert('网络请求失败');
                 }
             }

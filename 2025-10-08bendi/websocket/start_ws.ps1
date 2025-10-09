@@ -4,6 +4,13 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 
+# 统一控制台输出为 UTF-8，避免中文日志乱码
+try {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  $OutputEncoding = [System.Text.Encoding]::UTF8
+  $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
+} catch {}
+
 $workdir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $workdir
 

@@ -22,23 +22,21 @@
                             </tr>
                             <tr>
                                 <td><strong>安装位置</strong></td>
-                                <td>{$row.install_location}</td>
+                                <td>{$install_location_display|default=$row.install_location}</td>
                             </tr>
                             <tr>
                                 <td><strong>商家</strong></td>
                                 <td>{$row.merchant}</td>
                             </tr>
                             <tr>
-                                <td><strong>省份</strong></td>
-                                <td>{$row.province_name|default='-'}</td>
-                            </tr>
-                            <tr>
-                                <td><strong>城市</strong></td>
-                                <td>{$row.city_name|default='-'}</td>
-                            </tr>
-                            <tr>
-                                <td><strong>区县</strong></td>
-                                <td>{$row.district_name|default='-'}</td>
+                                <td><strong>地区（关联代理地区）</strong></td>
+                                <td>
+                                    {if condition="$row.province_name || $row.city_name || $row.district_name"}
+                                        {$row.province_name|default=''}{notempty name="row.city_name"} {$row.city_name}{/notempty}{notempty name="row.district_name"} {$row.district_name}{/notempty}
+                                    {else /}
+                                        -
+                                    {/if}
+                                </td>
                             </tr>
                             
                             <!-- 角色信息：代理角色通过地区自动匹配 -->
@@ -97,11 +95,11 @@
                             </tr>
                             <tr>
                                 <td><strong>创建时间</strong></td>
-                                <td>{$row.createtime|date='Y-m-d H:i:s',###}</td>
+                                <td>{$row.createtime|default=0|intval|date='Y-m-d H:i:s',###}</td>
                             </tr>
                             <tr>
                                 <td><strong>更新时间</strong></td>
-                                <td>{$row.updatetime|date='Y-m-d H:i:s',###}</td>
+                                <td>{$row.updatetime|default=0|intval|date='Y-m-d H:i:s',###}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -125,7 +123,7 @@
                                     </div>
                                     <div class="col-md-2 text-center">
                                         <div class="stat-item">
-                                            <div class="stat-number text-success">¥{$revenueStats.total_amount|default=0|number_format=2}</div>
+                                            <div class="stat-number text-success">¥{$revenueStats.total_amount|default=0|floatval|number_format=2}</div>
                                             <div class="stat-label">总收入</div>
                                         </div>
                                     </div>
@@ -137,7 +135,7 @@
                                     </div>
                                     <div class="col-md-2 text-center">
                                         <div class="stat-item">
-                                            <div class="stat-number text-success">¥{$revenueStats.paid_amount|default=0|number_format=2}</div>
+                                            <div class="stat-number text-success">¥{$revenueStats.paid_amount|default=0|floatval|number_format=2}</div>
                                             <div class="stat-label">已支付金额</div>
                                         </div>
                                     </div>
@@ -149,7 +147,7 @@
                                     </div>
                                     <div class="col-md-2 text-center">
                                         <div class="stat-item">
-                                            <div class="stat-number text-warning">¥{$revenueStats.prize_amount|default=0|number_format=2}</div>
+                                            <div class="stat-number text-warning">¥{$revenueStats.prize_amount|default=0|floatval|number_format=2}</div>
                                             <div class="stat-label">中奖金额</div>
                                         </div>
                                     </div>
@@ -185,7 +183,7 @@
                                             <tr>
                                                 <td>{$order.id}</td>
                                                 <td>{$order.order_no}</td>
-                                                <td class="text-success">¥{$order.order_amount|number_format=2}</td>
+                                                <td class="text-success">¥{$order.order_amount|default=0|floatval|number_format=2}</td>
                                                 <td>
                                                     {if condition="$order.pay_status == 'paid'"}
                                                         <span class="label label-success">已支付</span>

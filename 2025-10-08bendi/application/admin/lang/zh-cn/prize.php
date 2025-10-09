@@ -16,7 +16,7 @@ return [
     'Status 1'              => '启用',
     'Set status to 1'       => '设为启用',
     'Sort'                  => '排序',
-    'Winning_probability'   => '中奖概率(%)',
+    'Winning_probability'   => '中奖概率（数值）',
     'Createtime'            => '创建时间',
     'Updatetime'            => '更新时间',
     'Operate'               => '操作',

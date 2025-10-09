@@ -11,8 +11,8 @@ class Prize extends Validate
         'original_price'     => 'float|egt:0',
         'activity_price'     => 'float|egt:0',
         'stock_quantity'     => 'integer|egt:0',
-        'stock_probability'  => 'float|between:0.01,999.99',
-        'random_probability' => 'float|between:0.01,999.99',
+        'stock_probability'  => 'float|between:0.01,100',
+        'random_probability' => 'float|between:0.01,100',
     ];
 
     protected $message = [
@@ -24,8 +24,8 @@ class Prize extends Validate
         'stock_quantity.integer'      => '库存量必须是整数',
         'stock_quantity.egt'          => '库存量不能为负数',
         'stock_probability.float'     => '库存概率值必须是数字',
-        'stock_probability.between'   => '库存概率值必须在0.01-999.99之间',
+        'stock_probability.between'   => '库存概率值必须在0.01-100之间',
         'random_probability.float'    => '随机概率必须是数字',
-        'random_probability.between'  => '随机概率必须在0.01-999.99之间',
+        'random_probability.between'  => '随机概率必须在0.01-100之间',
     ];
 }

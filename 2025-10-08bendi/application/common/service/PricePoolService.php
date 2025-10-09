@@ -29,8 +29,8 @@ class PricePoolService
 
             // 读取启用的分润配置，按抽奖金额升序排列
             $rows = Db::name('profit_config')
-                ->where('status', 1)
-                ->field('id, config_name, lottery_amount')
+                ->where('status', 'in', ['normal', 1])
+                ->field('id, config_name, lottery_amount, config_data')
                 ->order('lottery_amount asc, id asc')
                 ->select();
 
@@ -40,18 +40,54 @@ class PricePoolService
                 return null;
             }
 
-            // 严格按价格区间分类：找到第一个抽奖金额 >= 活动价的配置
+            // 1) 优先精确等值匹配（含浮点容差）
+            $epsilon = 0.0001;
             foreach ($rows as $row) {
-                $lotteryAmount = isset($row['lottery_amount']) ? (float)$row['lottery_amount'] : 0.0;
-                if ($lotteryAmount >= $price) {
-                    $configId = (int)$row['id'];
-                    \think\Log::info("PricePoolService::assignPricePool 活动价 {$price} 分配到价格池 {$configId} ({$row['config_name']}, 抽奖金额: {$lotteryAmount})");
-                    return $configId;
+                $amount = isset($row['lottery_amount']) ? (float)$row['lottery_amount'] : 0.0;
+                if (abs($price - $amount) < $epsilon) {
+                    $matchedId = (int)$row['id'];
+                    \think\Log::info('PricePoolService::assignPricePool 等值匹配到配置ID: ' . $matchedId . ' 金额: ' . $amount);
+                    return $matchedId;
                 }
             }
 
-            // 如果活动价超过所有配置的抽奖金额，归入待归类（返回null）
-            \think\Log::info("PricePoolService::assignPricePool 活动价 {$price} 超过所有配置范围，归入待归类");
+            // 2) 区间匹配（如果配置中声明了 price_range）
+            foreach ($rows as $row) {
+                if (!empty($row['config_data'])) {
+                    $configData = json_decode($row['config_data'], true);
+                    if (is_array($configData) && isset($configData['price_range']) && is_array($configData['price_range'])) {
+                        $min = isset($configData['price_range']['min']) ? (float)$configData['price_range']['min'] : null;
+                        $max = isset($configData['price_range']['max']) ? (float)$configData['price_range']['max'] : null;
+                        if ($min !== null && $max !== null && $price >= $min && $price <= $max) {
+                            $matchedId = (int)$row['id'];
+                            \think\Log::info('PricePoolService::assignPricePool 区间匹配到配置ID: ' . $matchedId . " 区间: [" . $min . ", " . $max . "]");
+                            return $matchedId;
+                        }
+                    }
+                }
+            }
+
+            // 3) 找最接近的抽奖金额（最近值），差值最小优先；如差值相同，优先 ID 较小的配置
+            $closestDiff = INF;
+            $closestId = null;
+            $closestAmount = null;
+            foreach ($rows as $row) {
+                $amount = isset($row['lottery_amount']) ? (float)$row['lottery_amount'] : 0.0;
+                $diff = abs($price - $amount);
+                if ($diff < $closestDiff || ($diff === $closestDiff && (int)$row['id'] < (int)$closestId)) {
+                    $closestDiff = $diff;
+                    $closestId = (int)$row['id'];
+                    $closestAmount = $amount;
+                }
+            }
+
+            if ($closestId !== null) {
+                \think\Log::info('PricePoolService::assignPricePool 最近匹配到配置ID: ' . $closestId . ' 金额: ' . $closestAmount . ' 与活动价差值: ' . $closestDiff);
+                return $closestId;
+            }
+
+            // 4) 如果仍然没有命中，归类为待分类
+            \think\Log::warning('PricePoolService::assignPricePool 未命中任何配置，归类为待分类');
             return null;
 
         } catch (\Throwable $e) {
@@ -69,8 +105,8 @@ class PricePoolService
     {
         try {
             return Db::name('profit_config')
-                ->where('status', 1)
-                ->field('id, config_name, lottery_amount')
+                ->where('status', 'in', ['normal', 1])
+                ->field('id, config_name, lottery_amount, config_data')
                 ->order('lottery_amount asc')
                 ->select();
         } catch (\Throwable $e) {
@@ -185,7 +221,8 @@ class PricePoolService
 
             // 查询所有启用的奖品
             $prizes = Db::name('prize')
-                ->where('status', 1)
+                // 兼容枚举字符串与数字：normal 或 1 视为启用
+                ->where('status', 'in', ['normal', 1])
                 ->field('activity_price')
                 ->select();
 
