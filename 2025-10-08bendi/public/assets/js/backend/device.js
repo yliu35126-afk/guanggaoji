@@ -56,8 +56,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         {field: 'district_name', title: '区县', operate: 'LIKE', formatter: function(value, row, index) {
                             return value || '-';
                         }},
-                        // 新增：备注列，支持搜索，便于批量设备管理与快速定位
-                        {field: 'remark', title: '备注', operate: 'LIKE', formatter: function(value, row, index) {
+                        // 备注列：关闭搜索，避免在无该字段时触发SQL错误
+                        {field: 'remark', title: '备注', operate: false, formatter: function(value, row, index) {
                             return value || '-';
                         }},
                         {field: 'is_online', title: '在线状态', operate: false, formatter: function(value, row, index) {
@@ -382,6 +382,58 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         $item.find('small.text-muted').remove();
                         var summaryText = '已选择 ' + selectedPrizes.length + ' 个奖品，总权重：' + totalWeight.toFixed(2);
                         $prizeNameInput.parent().append('<small class="text-muted">' + summaryText + '</small>');
+                        
+                        // 持久化：按类型将选择保存到分润配置（后端 Device::savePrizes）
+                        try {
+                            var cfgId = (window.currentConfigId || window.currentProfitConfigId || null);
+                            if (!cfgId) {
+                                try { Toastr.warning('未选中分润配置，已仅填充表单未保存'); } catch(e) { alert('未选中分润配置，已仅填充表单未保存'); }
+                            } else {
+                                var supplierArr = prizesData.filter(function(p){ return p.type === 'supplier'; });
+                                var merchantArr = prizesData.filter(function(p){ return p.type === 'merchant'; });
+
+                                // 定义保存函数
+                                var saveByType = function(type, arr) {
+                                    return new Promise(function(resolve, reject){
+                                        if (!arr || arr.length === 0) { return resolve({skip:true}); }
+                                        Fast.api.ajax({
+                                            url: Fast.api.fixurl('device/savePrizes'),
+                                            type: 'POST',
+                                            data: {
+                                                profit_config_id: cfgId,
+                                                prize_type: type,
+                                                prizes: JSON.stringify(arr)
+                                            }
+                                        }, function(data){
+                                            resolve(data);
+                                        }, function(err){
+                                            console && console.warn && console.warn('保存奖品失败(Fast.api.ajax):', err);
+                                            reject(err);
+                                        });
+                                    });
+                                };
+
+                                // 依次保存两类，保证顺序与提示清晰
+                                saveByType('supplier', supplierArr)
+                                    .then(function(){ return saveByType('merchant', merchantArr); })
+                                    .then(function(){
+                                        try { Toastr.success('奖品已保存到分润配置'); } catch(e) { console.log('奖品已保存到分润配置'); }
+                                        // 刷新右侧预览缓存并界面
+                                        if (typeof window.configPrizes === 'object') {
+                                            window.configPrizes[cfgId] = prizesData.slice();
+                                        }
+                                        if (typeof updatePrizePreviewForConfig === 'function') {
+                                            updatePrizePreviewForConfig();
+                                        }
+                                    })
+                                    .catch(function(err){
+                                        var msg = (err && err.msg) ? err.msg : '保存奖品失败';
+                                        try { Toastr.error(msg); } catch(e) { alert(msg); }
+                                    });
+                            }
+                        } catch (e) {
+                            console.warn('保存奖品到分润配置时发生异常:', e);
+                        }
                         
                         console.log('奖品配置完成:', prizesData);
                     }

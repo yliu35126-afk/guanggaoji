@@ -22,13 +22,20 @@ class Device extends Backend
      */
     protected $model = null;
     
-    // 开启全局搜索字段：支持按设备ID、地区、商户与备注等字段快速搜索
-    protected $searchFields = 'device_id,province_name,city_name,district_name,install_location,merchant,remark';
+    // 开启全局搜索字段：支持按设备ID、地区、商户等字段快速搜索（remark按字段存在性动态追加）
+    protected $searchFields = 'device_id,province_name,city_name,district_name,install_location,merchant';
 
     public function _initialize()
     {
         parent::_initialize();
         $this->model = new \app\admin\model\Device;
+        // 动态追加 remark 字段（仅当 fa_device 表存在该列时）
+        try {
+            $fields = \think\Db::name('device')->getTableFields();
+            if (is_array($fields) && in_array('remark', $fields)) {
+                $this->searchFields .= ',remark';
+            }
+        } catch (\Throwable $e) { /* ignore */ }
         
         // 动态获取所有角色组的用户列表
         $roleGroups = \app\admin\model\AuthGroup::where('status', 'normal')->select();
@@ -1181,6 +1188,15 @@ class Device extends Backend
         }
         $pk = $this->model->getPk();
         $list = $this->model->where($pk, 'in', $ids)->select();
+
+        // 系统保护：禁止删除兜底设备（DEV_TEST_DEFAULT）或被标记为系统保护的设备
+        foreach ($list as $item) {
+            $deviceId = isset($item['device_id']) ? (string)$item['device_id'] : '';
+            $isProtected = isset($item['is_system_protected']) ? intval($item['is_system_protected']) === 1 : false;
+            if ($deviceId === 'DEV_TEST_DEFAULT' || $isProtected) {
+                $this->error('系统设备不可删除');
+            }
+        }
         
         // 权限检查：非超级管理员只能删除自己相关的设备
         if (!$this->auth->isSuperAdmin()) {
@@ -1326,7 +1342,30 @@ class Device extends Backend
         // （已删除）调试日志：请求参数
         
         if (!$supplierId) {
-            // （已删除）调试日志：供应商ID为空
+            // 兼容：当超级管理员未指定 supplier_id 时，返回可选的所有正常奖品（便于快速选择）
+            if ($this->auth->isSuperAdmin()) {
+                try {
+                    $query = Db::name('prize')
+                        ->where('status', 'in', [1, 'normal']);
+                    if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
+                        $query->where('profit_config_id', intval($profitConfigId));
+                    }
+                    $prizes = $query
+                        ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                        ->order('sort asc, id asc')
+                        ->limit(100)
+                        ->select();
+
+                    foreach ($prizes as &$prize) {
+                        $prize['type'] = intval($prize['supplier']) === 1 ? 'supplier' : 'merchant';
+                        $prize['price'] = floatval($prize['price']);
+                    }
+                    return json(['code' => 1, 'msg' => '获取成功(超级管理员默认列表)', 'data' => $prizes]);
+                } catch (Exception $e) {
+                    return json(['code' => 0, 'msg' => '获取奖品数据失败: ' . $e->getMessage(), 'data' => []]);
+                }
+            }
+            // 非超级管理员仍需提供 supplier_id
             return json(['code' => 0, 'msg' => '供应商ID不能为空', 'data' => []]);
         }
         
@@ -1334,7 +1373,8 @@ class Device extends Backend
             // 查询奖品供应商的奖品数据（可选按分润配置过滤）
             $query = Db::name('prize')
                 ->where('supplier_user_id', $supplierId)
-                ->where('status', 1); // 只查询正常状态的奖品
+                // 兼容数值状态(1)与字符串状态('normal')两种存储
+                ->where('status', 'in', [1, 'normal']);
 
             if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
                 $query->where('profit_config_id', intval($profitConfigId));
@@ -1376,6 +1416,30 @@ class Device extends Backend
         $profitConfigId = $this->request->param('profit_config_id');
         
         if (!$merchantId) {
+            // 兼容：当超级管理员未指定 merchant_id 时，返回可选的所有正常奖品（便于快速选择）
+            if ($this->auth->isSuperAdmin()) {
+                try {
+                    $query = Db::name('prize')
+                        ->where('status', 'in', [1, 'normal']);
+                    if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
+                        $query->where('profit_config_id', intval($profitConfigId));
+                    }
+                    $prizes = $query
+                        ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                        ->order('sort asc, id asc')
+                        ->limit(100)
+                        ->select();
+
+                    foreach ($prizes as &$prize) {
+                        $prize['type'] = intval($prize['supplier']) === 1 ? 'supplier' : 'merchant';
+                        $prize['price'] = floatval($prize['price']);
+                    }
+                    return json(['code' => 1, 'msg' => '获取成功(超级管理员默认列表)', 'data' => $prizes]);
+                } catch (Exception $e) {
+                    return json(['code' => 0, 'msg' => '获取奖品数据失败: ' . $e->getMessage(), 'data' => []]);
+                }
+            }
+            // 非超级管理员仍需提供 merchant_id
             return json(['code' => 0, 'msg' => '商家ID不能为空', 'data' => []]);
         }
         
@@ -1383,7 +1447,8 @@ class Device extends Backend
             // 查询实体商家的奖品数据（可选按分润配置过滤）
             $query = Db::name('prize')
                 ->where('merchant_user_id', $merchantId)
-                ->where('status', 1); // 只查询正常状态的奖品
+                // 兼容数值状态(1)与字符串状态('normal')两种存储
+                ->where('status', 'in', [1, 'normal']);
 
             if (!empty($profitConfigId) && is_numeric($profitConfigId)) {
                 $query->where('profit_config_id', intval($profitConfigId));
@@ -1411,6 +1476,13 @@ class Device extends Backend
      */
     public function savePrizes()
     {
+        \think\Log::info('Device::savePrizes 路由信息', [
+            'method' => $this->request->method(),
+            'url' => $this->request->url(),
+            'domain' => $this->request->domain(),
+            'path' => $this->request->path(),
+            'ip' => $this->request->ip(),
+        ]);
         // 权限检查：允许超级管理员、奖品供应商、实体商家访问
         if (!$this->auth->isSuperAdmin()) {
             if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
@@ -1422,6 +1494,11 @@ class Device extends Backend
         $profitConfigId = $this->request->param('profit_config_id');
         $prizesJson = $this->request->param('prizes'); // 奖品JSON字符串
         $prizeType = $this->request->param('prize_type'); // supplier 或 merchant
+        \think\Log::info('Device::savePrizes 入参', [
+            'profit_config_id' => $profitConfigId,
+            'prize_type' => $prizeType,
+            'prizes_json_len' => is_string($prizesJson) ? strlen($prizesJson) : 0
+        ]);
         
         if (!$profitConfigId) {
             return json(['code' => 0, 'msg' => '分润配置ID不能为空', 'data' => []]);
@@ -1434,6 +1511,7 @@ class Device extends Backend
         // 解码JSON字符串为数组
         $prizes = json_decode($prizesJson, true);
         if (!is_array($prizes)) {
+            \think\Log::warning('savePrizes 奖品JSON解析失败', ['raw' => $prizesJson]);
             return json(['code' => 0, 'msg' => '奖品数据格式错误', 'data' => []]);
         }
         
@@ -1441,14 +1519,30 @@ class Device extends Backend
             return json(['code' => 0, 'msg' => '奖品类型错误', 'data' => []]);
         }
         
+        \think\Log::info('Device::savePrizes 解析后参数', [
+            'profit_config_id' => $profitConfigId,
+            'prize_type' => $prizeType,
+            'prize_count' => is_array($prizes) ? count($prizes) : 0
+        ]);
         // 使用分润服务处理奖品保存
-        $profitService = new \app\admin\service\ProfitService();
-        $result = $profitService->saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $this->auth->id);
-        
-        if ($result['success']) {
-            return json(['code' => 1, 'msg' => null, 'data' => $result['data']]);
-        } else {
-            return json(['code' => 0, 'msg' => $result['message'], 'data' => []]);
+        try {
+            $profitService = new \app\admin\service\ProfitService();
+            $result = $profitService->saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $this->auth->id);
+            \think\Log::info('savePrizes 调用保存结果', $result);
+
+            if (!is_array($result)) {
+                \think\Log::warning('savePrizes 返回格式异常', ['result_type' => gettype($result)]);
+                return json(['code' => 0, 'msg' => '保存失败：返回格式异常', 'data' => []]);
+            }
+
+            if (!empty($result['success'])) {
+                return json(['code' => 1, 'msg' => null, 'data' => $result['data'] ?? []]);
+            }
+
+            return json(['code' => 0, 'msg' => $result['message'] ?? '保存失败', 'data' => []]);
+        } catch (\Throwable $e) {
+            \think\Log::error('Device::savePrizes 未捕获异常: ' . $e->getMessage());
+            return json(['code' => 0, 'msg' => '保存失败：' . $e->getMessage(), 'data' => []]);
         }
     }
 

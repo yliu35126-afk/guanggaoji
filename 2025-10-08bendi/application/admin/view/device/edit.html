@@ -1203,6 +1203,8 @@ function initializeDeviceEdit() {
         $('#c-profit_config_id').on('change', function(){
             renderSelectedConfigs();
             updateCurrentProfitConfig();
+            // 选择分润配置后，自动刷新右侧奖品预览
+            updatePrizePreviewForConfig();
         });
         
         // 绑定快速操作按钮
@@ -1214,6 +1216,11 @@ function initializeDeviceEdit() {
 
 // 启动初始化
 initializeDeviceEdit();
+
+// 初始化后立即获取“当前APP展示”的配置并刷新预览
+fetchAndHighlightCurrentConfig();
+// 同时尝试根据当前选中配置加载奖品预览（若无选中会显示提示）
+updatePrizePreviewForConfig();
 
 // 更新当前选中的分润配置ID（适配下拉选择）
 function updateCurrentProfitConfig() {
@@ -1247,14 +1254,16 @@ function fetchAndHighlightCurrentConfig() {
                 window.currentConfigId = cid;
                 window.currentProfitConfigId = cid;
                 highlightCurrentConfig(cid, res.data);
+                // 成功获取到当前配置后，自动刷新奖品预览
+                updatePrizePreviewForConfig();
             } else {
                 // 接口返回异常时的容错提示与降级
                 window.currentConfigId = null;
                 window.currentProfitConfigId = null;
                 try {
-                    Toastr.info('未获取到设备当前价池，高亮与选择器已降级为通用列表');
+                    Toastr.info('未获取到设备当前价池：已降级为通用奖品列表，但仍可选择并保存；请先绑定分润配置以恢复高亮');
                 } catch (e) {
-                    console.log('未获取到当前价池，已降级为通用列表');
+                    console.log('未获取到当前价池，已降级为通用列表（仍可选择并保存）');
                 }
             }
         })
@@ -1263,9 +1272,9 @@ function fetchAndHighlightCurrentConfig() {
             window.currentConfigId = null;
             window.currentProfitConfigId = null;
             try {
-                Toastr.warning('当前价池接口不可用（' + xhr.status + '），已降级为通用奖品列表');
+                Toastr.warning('当前价池接口不可用（' + xhr.status + '）：已显示通用奖品列表，保存功能不受影响');
             } catch (e) {
-                console.log('当前价池接口不可用，已降级为通用奖品列表');
+                console.log('当前价池接口不可用，已降级为通用奖品列表（保存不受影响）');
             }
         });
 }
@@ -1910,7 +1919,12 @@ function fillSelectedPrizes(prizes, positionToSort) {
                 var cellContent = '<div style="text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: center;">';
                 
                 if (prizeImage) {
-                    cellContent += '<img src="' + prizeImage + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+                    try {
+                        var fullImg = (typeof Fast !== 'undefined' && Fast.api && typeof Fast.api.cdnurl === 'function') ? Fast.api.cdnurl(prizeImage, true) : prizeImage;
+                        cellContent += '<img src="' + fullImg + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+                    } catch(e) {
+                        cellContent += '<img src="' + prizeImage + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+                    }
                 }
                 
                 cellContent += '<div style="font-weight: bold; color: #007bff; font-size: 10px;">' + sortValue + '</div>' +
@@ -1931,12 +1945,8 @@ function loadSavedPrizesFromAPI(deviceId, positionToSort) {
     console.log('=== loadSavedPrizesFromAPI 开始 ===');
     console.log('loadSavedPrizesFromAPI 被调用，deviceId:', deviceId, 'currentProfitConfigId:', currentProfitConfigId);
     console.log('positionToSort:', positionToSort);
-    
-    // 如果device_id看起来像数字而不是真实的设备ID，跳过API调用
-    if (deviceId && /^\d+$/.test(deviceId)) {
-        console.warn('检测到device_id是数字格式，可能不是真实设备ID，跳过API调用:', deviceId);
-        return;
-    }
+    // 不再根据device_id是否为纯数字来跳过接口调用，
+    // 许多设备ID实际就是数字，拦截会导致“编辑再进来都是空”。
     
     // 如果没有选中分润配置，清空预览
     if (!currentProfitConfigId) {

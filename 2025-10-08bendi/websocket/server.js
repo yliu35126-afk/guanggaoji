@@ -573,6 +573,11 @@ async function testDBConnection() {
 
 // 验证设备是否存在的函数
 async function verifyDevice(deviceId) {
+    // 全局兜底设备：允许 DEV_TEST_DEFAULT 始终通过
+    if (deviceId === 'DEV_TEST_DEFAULT') {
+        console.log('⚙️ 使用系统兜底设备 DEV_TEST_DEFAULT（跳过严格验证）');
+        return true;
+    }
     // 优先使用 Node 直连数据库验证（即装即见，不依赖PHP）
     if (config.enableNodeDirectHeartbeatWrite) {
         try {

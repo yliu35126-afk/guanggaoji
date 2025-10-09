@@ -145,6 +145,21 @@ var DevicePrizeSelector = {
         // 左侧奖品列表区域
         modalHtml += '<div class="col-md-8">';
         
+        // 统一图片URL处理函数（兼容相对路径与绝对URL）
+        function resolveImg(prize) {
+            var raw = prize.prize_image || prize.image || prize.pic_url || prize.prizeImage || '';
+            if (!raw) return '';
+            try {
+                // 已是绝对地址直接返回
+                if (/^https?:\/\//i.test(raw)) return raw;
+                // 使用后端提供的cdnurl前缀
+                if (Backend && Backend.api && typeof Backend.api.cdnurl === 'function') {
+                    return Backend.api.cdnurl(raw, true);
+                }
+            } catch (e) {}
+            return raw;
+        }
+
         // 若为分润配置接口，直接渲染统一列表（含原价/活动价）
         if (data.list && Array.isArray(data.list) && data.list.length > 0) {
             modalHtml += '<div class="panel panel-info">';
@@ -160,7 +175,7 @@ var DevicePrizeSelector = {
                 var name = prize.prize_name || prize.name || '';
                 var orig = (prize.original_price != null ? prize.original_price : 0);
                 var act = (prize.activity_price != null ? prize.activity_price : 0);
-                var img = prize.image || prize.pic_url || '';
+                var img = resolveImg(prize);
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
                 modalHtml += '<tr>';
                 modalHtml += '<td><input type="checkbox" class="prize-checkbox" data-prize=\'' + JSON.stringify(prize) + '\'></td>';
@@ -168,7 +183,7 @@ var DevicePrizeSelector = {
                 modalHtml += '<td>¥' + orig + '</td>';
                 modalHtml += '<td><strong style="color:#d9534f;">¥' + act + '</strong></td>';
                 modalHtml += '<td>' + stock + '</td>';
-                modalHtml += '<td>' + (img ? ('<img src="' + img + '" style="width:40px;height:40px;object-fit:cover;" alt="奖品图片">') : '<span class="text-muted">无图片</span>') + '</td>';
+                modalHtml += '<td>' + (img ? ('<img src="' + img + '" style="width:40px;height:40px;object-fit:cover;" alt="奖品图片" onerror="this.style.display=\'none\'">') : '<span class="text-muted">无图片</span>') + '</td>';
                 modalHtml += '</tr>';
             });
             modalHtml += '</tbody></table></div></div></div>';
@@ -222,8 +237,9 @@ var DevicePrizeSelector = {
                     var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
                     modalHtml += '<td>' + stock + '</td>';
                     modalHtml += '<td>';
-                    if (prize.image) {
-                        modalHtml += '<img src="' + prize.image + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片">';
+                    var img2 = resolveImg(prize);
+                    if (img2) {
+                        modalHtml += '<img src="' + img2 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
                     } else {
                         modalHtml += '<span class="text-muted">无图片</span>';
                     }
@@ -272,8 +288,9 @@ var DevicePrizeSelector = {
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
                 modalHtml += '<td>' + stock + '</td>';
                 modalHtml += '<td>';
-                if (prize.image) {
-                    modalHtml += '<img src="' + prize.image + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片">';
+                var img3 = resolveImg(prize);
+                if (img3) {
+                    modalHtml += '<img src="' + img3 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
                 } else {
                     modalHtml += '<span class="text-muted">无图片</span>';
                 }
@@ -473,6 +490,42 @@ var DevicePrizeSelector = {
         
         // 移除权重输入逻辑，沿用系统内置概率字段
         
+        // 根据缓存预选中已保存的奖品（高亮行 + 勾选）
+        function preselectFromCache() {
+            try {
+                var cfgId = null;
+                if (options && options.profitConfigId) {
+                    cfgId = options.profitConfigId;
+                } else if (typeof window !== 'undefined' && window.currentConfigId) {
+                    cfgId = window.currentConfigId;
+                } else if (typeof window !== 'undefined' && window.currentProfitConfigId) {
+                    cfgId = window.currentProfitConfigId;
+                }
+
+                var cached = (typeof window !== 'undefined' && window.configPrizes && cfgId && Array.isArray(window.configPrizes[cfgId]))
+                    ? window.configPrizes[cfgId]
+                    : null;
+
+                if (!cached || cached.length === 0) { return; }
+
+                var cachedIds = cached.map(function(p){ return parseInt(p.id, 10); }).filter(function(x){ return !isNaN(x); });
+                var checkboxes = document.querySelectorAll('.prize-checkbox');
+                checkboxes.forEach(function(cb){
+                    try {
+                        var pdata = JSON.parse(cb.getAttribute('data-prize')) || {};
+                        var pid = parseInt(pdata.id, 10);
+                        if (!isNaN(pid) && cachedIds.indexOf(pid) !== -1) {
+                            cb.checked = true;
+                            var row = cb.closest('tr');
+                            if (row) { row.classList.add('active'); }
+                        }
+                    } catch(e) {}
+                });
+            } catch (e) {
+                console.warn('预选中已保存奖品失败:', e);
+            }
+        }
+
         // 更新水果机格子显示
         function updateSlotMachine() {
             var selectedCheckboxes = document.querySelectorAll('.prize-checkbox:checked');
@@ -641,6 +694,64 @@ var DevicePrizeSelector = {
                 } catch(e) {}
             });
             
+            // 若具备分润配置ID，则在确认时直接持久化保存，避免“只缓存不落库”造成回显失败
+            try {
+                var cfgId = (options && options.profitConfigId) ? options.profitConfigId
+                    : (typeof window !== 'undefined' && (window.currentConfigId || window.currentProfitConfigId) ? (window.currentConfigId || window.currentProfitConfigId) : null);
+                if (cfgId) {
+                    // 将奖品按类型拆分（优先使用显式type，其次根据merchant相关字段推断）
+                    var getType = function(p){
+                        if (p && (p.type === 'supplier' || p.type === 'merchant')) return p.type;
+                        // 推断：存在 merchant 字段归类为商家，否则归类为供应商
+                        if (p && (p.merchant_user_id != null || p.merchant_id != null || p.owner_type === 'merchant')) return 'merchant';
+                        return 'supplier';
+                    };
+                    var supplierArr = selectedPrizes.filter(function(p){ return getType(p) === 'supplier'; });
+                    var merchantArr = selectedPrizes.filter(function(p){ return getType(p) === 'merchant'; });
+
+                    var ajaxSave = function(type, arr){
+                        return new Promise(function(resolve, reject){
+                            if (!arr || arr.length === 0) return resolve({skip:true});
+                            if (typeof Fast !== 'undefined' && Fast.api && Fast.api.ajax) {
+                                Fast.api.ajax({
+                                    url: Fast.api.fixurl('device/savePrizes'),
+                                    type: 'POST',
+                                    data: { profit_config_id: cfgId, prize_type: type, prizes: JSON.stringify(arr) }
+                                }, function(data){ resolve(data); }, function(err){ console && console.warn && console.warn('保存奖品失败(Fast.api.ajax selector):', err); reject(err); });
+                            } else if (typeof $ !== 'undefined' && $.ajax) {
+                                $.ajax({
+                                    url: (typeof Fast !== 'undefined' && Fast.api && Fast.api.fixurl) ? Fast.api.fixurl('device/savePrizes') : 'device/savePrizes',
+                                    method: 'POST',
+                                    data: { profit_config_id: cfgId, prize_type: type, prizes: JSON.stringify(arr) },
+                                    success: function(resp){ resolve(resp); },
+                                    error: function(xhr){ console && console.warn && console.warn('保存奖品失败($.ajax selector):', xhr && xhr.responseText); reject({msg: '保存失败', detail: xhr && xhr.responseText}); }
+                                });
+                            } else {
+                                // 环境不支持Ajax时直接跳过（仍写入缓存）
+                                resolve({skip:true});
+                            }
+                        });
+                    };
+
+                    ajaxSave('supplier', supplierArr)
+                        .then(function(){ return ajaxSave('merchant', merchantArr); })
+                        .then(function(){
+                            try { if (typeof Toastr !== 'undefined') { Toastr.success('奖品已保存到分润配置'); } } catch(e) {}
+                            // 更新本地缓存用于回显
+                            if (typeof window !== 'undefined') {
+                                window.configPrizes = window.configPrizes || {};
+                                window.configPrizes[cfgId] = selectedPrizes.slice();
+                            }
+                        })
+                        .catch(function(err){
+                            var msg = (err && err.msg) ? err.msg : '保存奖品失败，请稍后重试';
+                            try { if (typeof Toastr !== 'undefined') { Toastr.error(msg); } else { alert(msg); } } catch(e) { alert(msg); }
+                        });
+                }
+            } catch (e) {
+                console.warn('确认选择时保存分润配置奖品异常:', e);
+            }
+
             // 关闭弹窗
             self.closeModal();
             
@@ -658,7 +769,9 @@ var DevicePrizeSelector = {
             tip.textContent = '已选 ' + count + '/16';
             tip.style.color = count >= 16 ? '#d9534f' : '#888';
         }
-        // 初始刷新一次
+        // 预选中 + 刷新一次（高亮与右侧预览即时回显）
+        preselectFromCache();
+        updateSlotMachine();
         updateSelectedCountTip();
     },
     

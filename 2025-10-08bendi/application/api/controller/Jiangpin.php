@@ -75,7 +75,7 @@ class Jiangpin extends Api
             // 获取奖品数据
             $prizeModel = new \app\admin\model\Prize();
             $list = $prizeModel->where($where)
-                ->field('id,prize_name,original_price,activity_price,prize_image,supplier_user_id,status')
+                ->field('id,prize_name,original_price,activity_price,stock_quantity,prize_image,supplier_user_id,status')
                 ->order('id desc')
                 ->select();
             
@@ -89,6 +89,8 @@ class Jiangpin extends Api
                     'name' => $prize['prize_name'],
                     'prize_name' => $prize['prize_name'],
                     'original_price' => $prize['original_price'],
+                    'activity_price' => $prize['activity_price'],
+                    'stock_quantity' => isset($prize['stock_quantity']) ? (int)$prize['stock_quantity'] : 0,
                     'price' => $prize['original_price'], // 前端统一显示原价
                     'image' => $prize['prize_image'],
                     'supplier_user_id' => $prize['supplier_user_id'],
@@ -112,7 +114,7 @@ class Jiangpin extends Api
                 }
                 
                 $merchantList = \think\Db::name('prize')->where($merchantWhere)
-                    ->field('id,prize_name,original_price,activity_price,prize_image,merchant_user_id,status')
+                    ->field('id,prize_name,original_price,activity_price,stock_quantity,prize_image,merchant_user_id,status')
                     ->order('id desc')
                     ->select();
                 
@@ -122,6 +124,8 @@ class Jiangpin extends Api
                         'name' => $prize['prize_name'],
                         'prize_name' => $prize['prize_name'],
                         'original_price' => $prize['original_price'],
+                        'activity_price' => $prize['activity_price'],
+                        'stock_quantity' => isset($prize['stock_quantity']) ? (int)$prize['stock_quantity'] : 0,
                         'price' => $prize['original_price'], // 前端统一显示原价
                         'image' => $prize['prize_image'],
                         'merchant_user_id' => $prize['merchant_user_id'],

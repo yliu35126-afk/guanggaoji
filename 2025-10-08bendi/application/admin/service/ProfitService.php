@@ -1045,6 +1045,13 @@ class ProfitService
      */
     public function saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $userId = null)
     {
+        \think\Log::error('ProfitService::saveProfitConfigPrizes 参数快照', [
+            'profit_config_id' => $profitConfigId,
+            'prize_type_raw_type' => gettype($prizeType),
+            'prize_type_raw_dump' => is_scalar($prizeType) ? (string)$prizeType : var_export($prizeType, true),
+            'prizes_is_array' => is_array($prizes),
+            'prizes_count' => is_array($prizes) ? count($prizes) : 0,
+        ]);
         if (!$profitConfigId) {
             return ['success' => false, 'message' => '分润配置ID不能为空'];
         }
@@ -1053,9 +1060,17 @@ class ProfitService
             return ['success' => false, 'message' => '奖品数据格式错误'];
         }
 
-        if (!in_array($prizeType, ['supplier', 'merchant'])) {
+        // 规范化奖品类型为字符串键，避免非法偏移类型导致错误
+        $prizeTypeKey = is_string($prizeType) ? $prizeType : (is_array($prizeType) ? (string)reset($prizeType) : strval($prizeType));
+        \think\Log::error('ProfitService::saveProfitConfigPrizes 规范化类型', [
+            'prize_type_key' => $prizeTypeKey,
+        ]);
+        if (!in_array($prizeTypeKey, ['supplier', 'merchant'])) {
             return ['success' => false, 'message' => '奖品类型错误'];
         }
+
+        // 规范化输入奖品数据，补齐必要字段并统一排序
+        $prizes = $this->normalizePrizes($prizes, $prizeTypeKey);
 
         Db::startTrans();
         try {
@@ -1075,28 +1090,50 @@ class ProfitService
             }
 
             // 初始化奖品配置结构
-            if (!isset($configData['prizes'])) {
+            if (!isset($configData['prizes']) || !is_array($configData['prizes'])) {
                 $configData['prizes'] = [];
+            }
+            // 保护：清理非标键，避免非法偏移类型
+            foreach ($configData['prizes'] as $k => $v) {
+                if (!is_string($k) && !is_int($k)) {
+                    unset($configData['prizes'][$k]);
+                }
             }
 
             // 保存或删除奖品数据
             if (empty($prizes)) {
                 // 如果奖品数组为空，删除该类型的奖品配置
-                unset($configData['prizes'][$prizeType]);
+                unset($configData['prizes'][$prizeTypeKey]);
+                \think\Log::info('ProfitService::saveProfitConfigPrizes 清空奖品类型', [
+                    'config_id' => $profitConfigId,
+                    'prize_type' => $prizeTypeKey
+                ]);
             } else {
                 // 保存奖品数据，按类型区分
-                $configData['prizes'][$prizeType] = [
-                    'type' => $prizeType,
-                    'data' => $prizes,
+                // 再次确保键类型安全
+                $safeKey = is_string($prizeTypeKey) ? $prizeTypeKey : strval($prizeTypeKey);
+                $configData['prizes'][$safeKey] = [
+                    'type' => $prizeTypeKey,
+                    // 使用统一排序后的奖品集合
+                    'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
                     'updated_time' => time(),
                     'updated_by' => $userId
                 ];
+                \think\Log::info('ProfitService::saveProfitConfigPrizes 写入奖品数据', [
+                    'config_id' => $profitConfigId,
+                    'prize_type' => $safeKey,
+                    'prize_count' => count($prizes)
+                ]);
             }
 
             // 更新分润配置
-            Db::name('profit_config')->where('id', $profitConfigId)->update([
+            $affected = Db::name('profit_config')->where('id', $profitConfigId)->update([
                 'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
                 'updatetime' => time()
+            ]);
+            \think\Log::info('ProfitService::saveProfitConfigPrizes 更新结果', [
+                'config_id' => $profitConfigId,
+                'affected_rows' => $affected
             ]);
 
             Db::commit();
@@ -1106,16 +1143,66 @@ class ProfitService
                 'message' => '保存成功',
                 'data' => [
                     'config_id' => $profitConfigId,
-                    'prize_type' => $prizeType,
+                    'prize_type' => $prizeTypeKey,
                     'prize_count' => count($prizes)
                 ]
             ];
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Db::rollback();
             \think\Log::error('保存分润配置奖品失败: ' . $e->getMessage());
             return ['success' => false, 'message' => '保存失败: ' . $e->getMessage()];
         }
+    }
+
+    /**
+     * 规范化奖品数组：确保必要字段存在，类型一致，并为缺失的 position 填充顺序索引。
+     * @param array $prizes
+     * @param string $prizeType
+     * @return array
+     */
+    private function normalizePrizes($prizes, $prizeType)
+    {
+        if (!is_array($prizes)) { return []; }
+
+        $normalized = [];
+        $i = 0;
+        foreach ($prizes as $p) {
+            if (!is_array($p)) { continue; }
+
+            // 基础字段清洗与类型规范
+            $id = isset($p['id']) ? intval($p['id']) : 0;
+            $name = isset($p['name']) ? (string)$p['name'] : (isset($p['prize_name']) ? (string)$p['prize_name'] : '');
+            $image = isset($p['image']) ? (string)$p['image'] : (isset($p['prize_image']) ? (string)$p['prize_image'] : '');
+            $price = isset($p['price']) ? floatval($p['price']) : (isset($p['activity_price']) ? floatval($p['activity_price']) : (isset($p['original_price']) ? floatval($p['original_price']) : 0.0));
+            $position = isset($p['position']) ? intval($p['position']) : $i; // 缺失则使用顺序索引
+            $probability = isset($p['probability']) ? floatval($p['probability']) : (isset($p['winning_probability']) ? floatval($p['winning_probability']) : 10.0);
+            $stockQuantity = isset($p['stock_quantity']) ? intval($p['stock_quantity']) : 0;
+
+            // 允许的字段集合（避免写入脏字段）
+            $item = [
+                'id' => $id,
+                'name' => $name,
+                'image' => $image,
+                'price' => $price,
+                'position' => $position,
+                'probability' => $probability,
+                'stock_quantity' => $stockQuantity,
+                'type' => $prizeType,
+            ];
+
+            // 额外兼容字段（可选）
+            if (isset($p['original_price'])) { $item['original_price'] = (string)$p['original_price']; }
+            if (isset($p['activity_price'])) { $item['activity_price'] = (string)$p['activity_price']; }
+            if (isset($p['selected_price_type'])) { $item['selected_price_type'] = (string)$p['selected_price_type']; }
+            if (isset($p['selected_price_value'])) { $item['selected_price_value'] = $p['selected_price_value']; }
+
+            $normalized[] = $item;
+            $i++;
+        }
+
+        // 统一按 position 排序
+        return \app\common\library\PrizeSortHelper::sortPrizesByPosition($normalized);
     }
 
     /**

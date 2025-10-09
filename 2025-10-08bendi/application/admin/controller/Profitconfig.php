@@ -3,6 +3,8 @@
 namespace app\admin\controller;
 
 use app\common\controller\Backend;
+use think\Db;
+use Exception;
 
 /**
  * 分润配置管理
@@ -53,8 +55,10 @@ class Profitconfig extends Backend
                 $this->error('请输入配置名称');
             }
             
+            // 放宽校验：角色分润金额可选，允许仅保存基础信息与奖品配置
+            // 若未提供角色分润金额，则按空角色集构建配置
             if (!isset($params['role_amounts']) || !is_array($params['role_amounts'])) {
-                $this->error('请设置角色分润金额');
+                $params['role_amounts'] = [];
             }
             
             // 构建优化的分润配置数据结构
@@ -169,8 +173,9 @@ class Profitconfig extends Backend
                 $this->error('请输入配置名称');
             }
             
+            // 放宽校验：角色分润金额可选
             if (!isset($params['role_amounts']) || !is_array($params['role_amounts'])) {
-                $this->error('请设置角色分润金额');
+                $params['role_amounts'] = [];
             }
             
             // 构建优化的分润配置数据结构
@@ -259,6 +264,71 @@ class Profitconfig extends Backend
             'config_data' => $config->config_data,
             'status' => $config->status
         ]);
+    }
+
+    /**
+     * 删除（加兜底保护）
+     * 后台关于系统兜底的分润模板不可删除：
+     * - 名称包含“兜底/系统兜底/fallback”的模板
+     * - 被系统兜底设备 DEV_TEST_DEFAULT 引用的模板
+     */
+    public function del($ids = null)
+    {
+        if (!$this->request->isPost()) {
+            $this->error(__("Invalid parameters"));
+        }
+        $ids = $ids ?: $this->request->post("ids");
+        if (empty($ids)) {
+            $this->error(__('Parameter %s can not be empty', 'ids'));
+        }
+
+        $pk = $this->model->getPk();
+        $list = $this->model->where($pk, 'in', $ids)->select();
+
+        // 读取兜底设备绑定的模板IDs
+        $fallbackIds = [];
+        try {
+            $fallback = Db::name('device')
+                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->field('profit_config_ids')
+                ->find();
+            if ($fallback && !empty($fallback['profit_config_ids'])) {
+                $arr = json_decode($fallback['profit_config_ids'], true);
+                if (is_array($arr)) {
+                    // 统一为整型，便于比较
+                    $fallbackIds = array_map('intval', $arr);
+                }
+            }
+        } catch (\Throwable $e) {
+            // 忽略读取失败，fallbackIds 为空则仅基于名称保护
+            $fallbackIds = [];
+        }
+
+        // 兜底保护：名称/引用命中即禁止删除
+        foreach ($list as $config) {
+            $id = isset($config[$pk]) ? intval($config[$pk]) : 0;
+            $name = isset($config['config_name']) ? (string)$config['config_name'] : '';
+            $isFallbackName = (stripos($name, '兜底') !== false) || (stripos($name, '系统兜底') !== false) || (stripos($name, 'fallback') !== false);
+            $isReferencedByFallback = $id > 0 && in_array($id, $fallbackIds, true);
+            if ($isFallbackName || $isReferencedByFallback) {
+                $this->error('系统兜底模板不可删除');
+            }
+        }
+
+        // 执行删除
+        $count = 0;
+        Db::startTrans();
+        try {
+            foreach ($list as $item) {
+                $count += $item->delete();
+            }
+            Db::commit();
+        } catch (Exception $e) {
+            Db::rollback();
+            $this->error($e->getMessage());
+        }
+
+        $this->success("删除成功" . $count . "条");
     }
 
 

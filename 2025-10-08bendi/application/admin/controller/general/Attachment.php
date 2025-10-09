@@ -65,14 +65,13 @@ class Attachment extends Backend
                 ->order($sort, $order)
                 ->paginate($limit);
 
-            $cdnurl = preg_replace("/\/(\w+)\.php$/i", '', $this->request->root());
             foreach ($list as $k => &$v) {
-                // 计算完整访问URL
-                $v['fullurl'] = ($v['storage'] == 'local' ? $cdnurl : $this->view->config['upload']['cdnurl']) . $v['url'];
+                // 统一生成完整访问URL，自动补全域名，兼容本地与第三方存储
+                $v['fullurl'] = cdnurl($v['url'], true);
 
                 // 计算缩略图样式（用于云存储缩略图），本地为空字符串
                 $thumbStyle = '';
-                if (isset($v['storage']) && $v['storage'] !== 'local') {
+                if (!empty($v['storage']) && $v['storage'] !== 'local') {
                     $config = get_addon_config($v['storage']);
                     if ($config && isset($config['thumbstyle'])) {
                         $thumbStyle = $config['thumbstyle'];

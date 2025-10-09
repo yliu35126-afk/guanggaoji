@@ -69,12 +69,14 @@ class Prizeapi extends Api
             // 检查设备是否绑定了指定的分润配置
             $profitConfigIdsInt = array_map('intval', $profitConfigIds);
             $hasBoundConfig = in_array(intval($config_id), $profitConfigIdsInt);
-            
+
             // 测试设备允许使用默认奖池（无需绑定），register 时写入 is_debug=1
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
-            
+
+            // 放宽校验：若设备未绑定该配置但配置存在且启用，则允许返回奖品（便于快速联调与演示）
+            // 仅在完全找不到设备绑定且非调试设备时，继续但记录警告，不阻断业务
             if (!$hasBoundConfig && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备未绑定默认分润配置（config_id=' . $config_id . '）', 'data' => null]);
+                \think\Log::warning('设备 ' . $device_id . ' 未绑定分润配置ID ' . $config_id . '，已放宽校验按配置ID返回奖品');
             }
 
             // 获取指定分润配置中的奖品数据
@@ -142,11 +144,41 @@ class Prizeapi extends Api
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {
+                // 尝试从数据库补齐价格与库存等字段
+                try {
+                    $prizeId = isset($item['id']) ? intval($item['id']) : 0;
+                    if ($prizeId > 0) {
+                        $detail = \think\Db::name('prize')
+                            ->where('id', $prizeId)
+                            ->field('original_price,activity_price,stock_quantity,status')
+                            ->find();
+                        if ($detail) {
+                            if (!isset($item['original_price']) || $item['original_price'] === '0.00') {
+                                $item['original_price'] = isset($detail['original_price']) ? (string)$detail['original_price'] : '0.00';
+                            }
+                            if (!isset($item['activity_price']) || $item['activity_price'] === '0.00') {
+                                $item['activity_price'] = isset($detail['activity_price']) ? (string)$detail['activity_price'] : '0.00';
+                            }
+                            if (!isset($item['stock_quantity'])) {
+                                $item['stock_quantity'] = isset($detail['stock_quantity']) ? intval($detail['stock_quantity']) : 0;
+                            }
+                            if (!isset($item['status'])) {
+                                $item['status'] = $detail['status'];
+                            }
+                        }
+                    }
+                } catch (\Exception $e) {
+                    // 忽略补齐异常，使用默认值
+                }
                 $item['status_text'] = '启用'; // 分润配置中的奖品都认为是启用状态
                 // 确保必要字段存在
                 if (!isset($item['original_price'])) $item['original_price'] = '0.00';
                 if (!isset($item['activity_price'])) $item['activity_price'] = '0.00';
                 if (!isset($item['probability'])) $item['probability'] = 10.0;
+                // 提供统一的 price 字段，便于前端兼容显示
+                if (!isset($item['price'])) {
+                    $item['price'] = isset($item['activity_price']) ? floatval($item['activity_price']) : floatval($item['original_price']);
+                }
                 // 默认图片占位（演示用）：当奖品缺少图片字段时，使用可访问的占位图
                 if (empty($item['image'])) {
                     $seed = isset($item['id']) ? intval($item['id']) : ($offset + $index + 1);
@@ -158,6 +190,18 @@ class Prizeapi extends Api
                     $item['sort'] = $item['position'];
                 } else {
                     $item['sort'] = $offset + $index;
+                }
+
+                // 统一图片URL：对相对路径补齐CDN前缀，兼容 image/pic_url/prize_image
+                try {
+                    $imgFields = ['image', 'pic_url', 'prize_image'];
+                    foreach ($imgFields as $f) {
+                        if (isset($item[$f]) && !empty($item[$f]) && !preg_match('/^https?:\/\//i', (string)$item[$f])) {
+                            $item[$f] = cdnurl((string)$item[$f], true);
+                        }
+                    }
+                } catch (\Exception $e) {
+                    // 忽略图片前缀补齐异常
                 }
             }
             
@@ -212,8 +256,9 @@ class Prizeapi extends Api
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
 
             // 检查设备是否绑定了分润配置（非调试设备严格校验）
+            // 放宽校验：允许设备未绑定时按指定配置ID返回奖品（非调试设备亦可），仅记录警告日志
             if (empty($device['profit_config_ids']) && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备未绑定分润配置，无法获取奖品', 'data' => null]);
+                \think\Log::warning('设备 ' . $device_id . ' 未绑定任何分润配置，已按指定 config_id=' . $config_id . ' 返回奖品');
             }
 
             // 解析分润配置ID数组（调试设备无此字段也可继续）
@@ -228,7 +273,7 @@ class Prizeapi extends Api
             // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
             $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
             if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备未绑定指定的分润配置ID：' . $config_id, 'data' => null]);
+                \think\Log::warning('设备 ' . $device_id . ' 未绑定指定分润配置ID ' . $config_id . '，允许放宽返回以保障前端可用');
             }
 
             // 获取指定分润配置中的奖品数据
@@ -277,23 +322,30 @@ class Prizeapi extends Api
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {
-                // 尝试从数据库补齐库存与状态字段，避免配置数据缺失导致全部判定为送完
+                // 尝试从数据库补齐价格、库存与状态字段，避免配置数据缺失导致显示为0
                 try {
                     $prizeId = isset($item['id']) ? intval($item['id']) : 0;
                     if ($prizeId > 0) {
-                        $stockInfo = \think\Db::name('prize')
+                        $detail = \think\Db::name('prize')
                             ->where('id', $prizeId)
-                            ->field('stock_quantity,status')
+                            ->field('original_price,activity_price,stock_quantity,status')
                             ->find();
-                        if ($stockInfo) {
-                            // 补齐库存字段
+                        if ($detail) {
+                            // 价格补齐
+                            if (!isset($item['original_price']) || $item['original_price'] === '0.00') {
+                                $item['original_price'] = isset($detail['original_price']) ? (string)$detail['original_price'] : '0.00';
+                            }
+                            if (!isset($item['activity_price']) || $item['activity_price'] === '0.00') {
+                                $item['activity_price'] = isset($detail['activity_price']) ? (string)$detail['activity_price'] : '0.00';
+                            }
+                            // 库存补齐
                             $item['stock_quantity'] = isset($item['stock_quantity'])
                                 ? intval($item['stock_quantity'])
-                                : intval($stockInfo['stock_quantity']);
-                            // 补齐状态字段（后续可能用于过滤）
+                                : intval($detail['stock_quantity']);
+                            // 状态补齐（后续可能用于过滤）
                             if (!isset($item['status'])) {
                                 // 后台定义：1=启用，0=禁用；若为字符串normal也兼容处理
-                                $rawStatus = $stockInfo['status'];
+                                $rawStatus = $detail['status'];
                                 $item['status'] = ($rawStatus === 1 || $rawStatus === 'normal') ? 1 : 0;
                             }
                         }
@@ -310,6 +362,10 @@ class Prizeapi extends Api
                 } else {
                     $item['status_text'] = '启用';
                 }
+                // 提供统一的 price 字段，便于前端兼容显示
+                if (!isset($item['price'])) {
+                    $item['price'] = isset($item['activity_price']) ? floatval($item['activity_price']) : floatval($item['original_price']);
+                }
                 
                 // 使用position字段作为sort值，如果没有position则按照偏移量+索引
                 if (isset($item['position'])) {
@@ -318,10 +374,55 @@ class Prizeapi extends Api
                     $item['sort'] = $offset + $index;
                 }
             }
-            
+
+            // 去重：以ID为主键，若无ID则以名称+图片做哈希
+            try {
+                $map = [];
+                $unique = [];
+                foreach ($list as $row) {
+                    $key = '';
+                    if (isset($row['id'])) {
+                        $key = 'id_' . intval($row['id']);
+                    } else {
+                        $name = isset($row['prize_name']) ? (string)$row['prize_name'] : (isset($row['name']) ? (string)$row['name'] : '');
+                        $img = isset($row['image']) ? (string)$row['image'] : (isset($row['prize_image']) ? (string)$row['prize_image'] : '');
+                        $key = 'mix_' . md5($name . '|' . $img);
+                    }
+                    if (!isset($map[$key])) {
+                        $map[$key] = true;
+                        $unique[] = $row;
+                    }
+                }
+                $list = $unique;
+            } catch (\Exception $e) {
+                // 忽略去重异常
+            }
+
+            // 统一图片URL与占位图（相对路径补齐，缺失则提供默认）
+            try {
+                foreach ($list as &$row) {
+                    $fields = ['image', 'pic_url', 'prize_image'];
+                    $hasImg = false;
+                    foreach ($fields as $f) {
+                        if (isset($row[$f]) && !empty($row[$f])) {
+                            $hasImg = true;
+                            if (!preg_match('/^https?:\/\//i', (string)$row[$f])) {
+                                $row[$f] = cdnurl((string)$row[$f], true);
+                            }
+                        }
+                    }
+                    if (!$hasImg) {
+                        $row['image'] = cdnurl('/assets/img/default_prize.png', true);
+                    }
+                }
+                unset($row);
+            } catch (\Exception $e) {
+                // 忽略图片处理异常
+            }
+
             return json([
                 'code' => 1,
-                'msg' => '获取成功（分润配置专用）',
+                'msg' => '获取成功',
                 'data' => [
                     'total' => $count,
                     'list' => $list,

@@ -157,9 +157,15 @@ class Backend extends Controller
                 $url = Session::get('referer');
                 $url = $url ? $url : $this->request->url();
                 if (in_array($this->request->pathinfo(), ['/', 'index/index'])) {
+                    try { \think\Log::error(sprintf('redirect_not_login to index/login referer=%s path=%s ip=%s', $url, $path, $this->request->ip())); } catch (\Throwable $e) { /* ignore */ }
+                    // 立即落盘日志，避免重定向提前退出导致丢失
+                    try { \think\Log::save(); } catch (\Throwable $e) { /* ignore */ }
                     $this->redirect('index/login', [], 302, ['referer' => $url]);
                     exit;
                 }
+                try { \think\Log::error(sprintf('error_not_login message=%s current_url=%s path=%s ip=%s', __('Please login first'), $this->request->url(), $path, $this->request->ip())); } catch (\Throwable $e) { /* ignore */ }
+                // 立即落盘日志
+                try { \think\Log::save(); } catch (\Throwable $e) { /* ignore */ }
                 $this->error(__('Please login first'), url('index/login', ['url' => $url]));
             }
             // 判断是否需要验证权限
@@ -170,6 +176,9 @@ class Backend extends Controller
                     \think\Log::record(sprintf('perm_check path=%s result=%s uid=%s', $path, $ok ? 'allow' : 'deny', $this->auth->id), 'debug');
                 } catch (\Throwable $e) { /* ignore */ }
                 if (!$ok) {
+                    try { \think\Log::error(sprintf('error_no_permission path=%s uid=%s url=%s ip=%s', $path, $this->auth->id, $this->request->url(), $this->request->ip())); } catch (\Throwable $e) { /* ignore */ }
+                    // 立即落盘日志
+                    try { \think\Log::save(); } catch (\Throwable $e) { /* ignore */ }
                     Hook::listen('admin_nopermission', $this);
                     $this->error(__('You have no permission'), '');
                 }
@@ -187,6 +196,9 @@ class Backend extends Controller
                 }
                 $url = url($url, '', false);
             }
+            try { \think\Log::error(sprintf('redirect_addtabs to index/index referer=%s path=%s isAjax=%s ip=%s', $url, $path, IS_AJAX ? '1' : '0', $this->request->ip())); } catch (\Throwable $e) { /* ignore */ }
+            // 立即落盘日志
+            try { \think\Log::save(); } catch (\Throwable $e) { /* ignore */ }
             $this->redirect('index/index', [], 302, ['referer' => $url]);
             exit;
         }

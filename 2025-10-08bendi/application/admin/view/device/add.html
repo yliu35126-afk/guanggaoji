@@ -761,6 +761,8 @@ function showPrizeModal(configId) {
 
     // 直接调用统一的奖品选择器，减少在新增页的冗余UI代码
     if (typeof DevicePrizeSelector !== 'undefined') {
+        // 新增页可能没有设备ID，若存在则一并传入以支持分润专用接口
+        var deviceIdVal = (document.getElementById('c-device_id') && document.getElementById('c-device_id').value) || '';
         DevicePrizeSelector.showPrizeSelector(supplierIds, function(selected) {
             if (!selected || selected.length === 0) return;
             // 将选择结果写入当前配置缓存
@@ -770,7 +772,7 @@ function showPrizeModal(configId) {
             if (typeof fillConfigPrizes === 'function') {
                 fillConfigPrizes(selected, getPositionToSortMapping());
             }
-        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId) });
+        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId), deviceId: deviceIdVal });
     } else {
         // 回退方案：沿用原先的模态框
         document.getElementById('prizeModal').style.display = 'block';

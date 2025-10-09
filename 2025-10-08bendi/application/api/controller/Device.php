@@ -912,14 +912,47 @@ class Device extends Api
                 ->find();
             
             if (!$device) {
-                // 设备不存在时，返回默认配置或空配置，而不是报错
+                // 设备不存在：尝试回退到系统兜底设备 DEV_TEST_DEFAULT
+                $fallback = \think\Db::name('device')
+                    ->where('device_id', 'DEV_TEST_DEFAULT')
+                    ->field('device_id, profit_config_ids')
+                    ->find();
+
+                if ($fallback) {
+                    $lotteryAmounts = [];
+                    if (!empty($fallback['profit_config_ids'])) {
+                        $profitConfigIds = json_decode($fallback['profit_config_ids'], true);
+                        if (is_array($profitConfigIds) && !empty($profitConfigIds)) {
+                            $profitConfigs = \think\Db::name('profit_config')
+                                ->where('id', 'in', $profitConfigIds)
+                                ->where('status', 1)
+                                ->field('lottery_amount')
+                                ->order('lottery_amount asc')
+                                ->select();
+                            foreach ($profitConfigs as $config) {
+                                $lotteryAmounts[] = floatval($config['lottery_amount']);
+                            }
+                        }
+                    }
+                    return json([
+                        'code' => 1,
+                        'msg' => '设备未配置，已使用系统兜底设备DEV_TEST_DEFAULT的分润配置',
+                        'time' => time(),
+                        'data' => [
+                            'device_id' => $fallback['device_id'],
+                            'lottery_amounts' => $lotteryAmounts
+                        ]
+                    ]);
+                }
+
+                // 未找到兜底设备时，返回空配置
                 return json([
                     'code' => 1,
-                    'msg' => '设备未配置，返回默认配置',
+                    'msg' => '设备未配置，且兜底设备不存在，返回空配置',
                     'time' => time(),
                     'data' => [
                         'device_id' => $deviceId,
-                        'lottery_amounts' => [] // 返回空配置，让前端处理
+                        'lottery_amounts' => []
                     ]
                 ]);
             }
@@ -1373,13 +1406,39 @@ class Device extends Api
                 }
             }
 
-            // 如果没有记录，尝试返回设备绑定的第一个分润配置（兜底）
-            if (!$data) {
+            // 如果没有记录，或记录中没有有效的 config_id，则回退到设备绑定的分润配置（兜底）
+            if (!$data || empty($data['config_id'])) {
                 $device = \think\Db::name('device')->where('device_id', $deviceId)->field('device_id, profit_config_ids')->find();
                 if ($device && !empty($device['profit_config_ids'])) {
-                    $ids = @json_decode($device['profit_config_ids'], true);
+                    $raw = $device['profit_config_ids'];
+                    $ids = @json_decode($raw, true);
+                    if (!is_array($ids) || empty($ids)) {
+                        // 兼容非JSON存储（逗号分隔或单值）
+                        $raw = trim((string)$raw);
+                        if ($raw !== '') {
+                            $parts = preg_split('/[\s,，]+/', $raw);
+                            $ids = array_filter(array_map(function($v){
+                                $n = intval($v);
+                                return $n > 0 ? $n : null;
+                            }, $parts));
+                            $ids = array_values(array_unique($ids));
+                        } else {
+                            $ids = [];
+                        }
+                    }
+
                     if (is_array($ids) && count($ids) > 0) {
-                        $config = \think\Db::name('profit_config')->where('id', intval($ids[0]))->field('id, config_name, lottery_amount')->find();
+                        // 选择第一个有效且启用的分润配置，若首个无效则向后查找
+                        $config = null;
+                        foreach ($ids as $cid) {
+                            $cfg = \think\Db::name('profit_config')
+                                ->where('id', intval($cid))
+                                ->where('status', 'in', [1, 'normal'])
+                                ->field('id, config_name, lottery_amount')
+                                ->find();
+                            if ($cfg) { $config = $cfg; break; }
+                        }
+
                         if ($config) {
                             $data = [
                                 'device_id' => (string)$deviceId,
@@ -1388,6 +1447,10 @@ class Device extends Api
                                 'lottery_amount' => isset($config['lottery_amount']) ? floatval($config['lottery_amount']) : 0,
                                 'updated_at' => time()
                             ];
+
+                            // 将兜底结果写入运行时记录，提升后续体验
+                            if (!is_dir($storeDir)) { @mkdir($storeDir, 0777, true); }
+                            @file_put_contents($filePath, json_encode($data, JSON_UNESCAPED_UNICODE));
                         }
                     }
                 }

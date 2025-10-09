@@ -108,31 +108,43 @@ class AgentRegionService
     private static function findAgentByRegion($regionCode, $agentType)
     {
         try {
-            // 根据代理类型确定查询条件
-            $where = ['status' => 'normal', 'agent_type' => $agentType];
-            
+            // 允许传入的是 fa_area.id（推荐）或历史上的自定义 code
+            // 1) 优先按 area_id 匹配，确保与地区表一致
+            $baseWhere = ['status' => 'normal', 'agent_type' => $agentType];
+            $agent = Db::name('agent')
+                ->where($baseWhere)
+                ->where('area_id', (string)$regionCode)
+                ->where('admin_id', '>', 0)
+                ->field('id, agent_name, admin_id')
+                ->find();
+
+            if ($agent) {
+                return $agent;
+            }
+
+            // 2) 回退：按 province_code/city_code/district_code 旧字段匹配
+            $where = $baseWhere;
             switch ($agentType) {
                 case 'province':
-                    $where['province_code'] = $regionCode;
+                    $where['province_code'] = (string)$regionCode;
                     break;
                 case 'city':
-                    $where['city_code'] = $regionCode;
+                    $where['city_code'] = (string)$regionCode;
                     break;
                 case 'district':
-                    $where['district_code'] = $regionCode;
+                    $where['district_code'] = (string)$regionCode;
                     break;
                 default:
                     return null;
             }
-            
+
             $agent = Db::name('agent')
                 ->where($where)
-                ->where('admin_id', '>', 0) // 确保已绑定管理员
+                ->where('admin_id', '>', 0)
                 ->field('id, agent_name, admin_id')
                 ->find();
-                
-            return $agent;
-            
+
+            return $agent ?: null;
         } catch (\Exception $e) {
             Log::error("查找地区代理失败: " . $e->getMessage());
             return null;
