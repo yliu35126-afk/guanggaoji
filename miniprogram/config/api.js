@@ -1,25 +1,26 @@
 // 小程序API配置文件
-// 严格按照API接口文档规范配置
-// 动态环境切换：读取 environment.js 的开关，自动使用本地或线上地址
+// 动态环境切换：统一从 environment.js 获取并支持一键切换
 const env = require('./environment.js');
-const IS_ONLINE = !!(env && env.IS_ONLINE);
+const cur = env.getCurrentConfig();
 
-const dynamic = IS_ONLINE ? {
-  baseUrl: 'https://yiqilishi.com.cn/',
-  apiUrl: 'https://yiqilishi.com.cn/api/',
-  adminUrl: 'https://yiqilishi.com.cn/index.php/api',
-  resourceDomain: 'https://yiqilishi.com.cn',
-  // 线上域名走 Nginx 反向代理到 3001 端口的 /socket.io/
-  // 注意：app.ts 会在此基础上自动拼接 /socket.io
-  wsUrl: 'wss://yiqilishi.com.cn/socket.io'
-} : {
-  // 本地开发地址
-  baseUrl: 'http://127.0.0.1:8000/',
-  apiUrl: 'http://127.0.0.1:8000/api/',
-  adminUrl: 'http://127.0.0.1:8000/index.php/api',
-  resourceDomain: 'http://127.0.0.1:8000',
-  // 直连本地 Socket.IO 服务（无需带 /socket.io 前缀）
-  wsUrl: 'ws://127.0.0.1:3001'
+// 从 apiBaseUrl 推导基础域名（去掉 /api 或 /api.php）
+function deriveBaseUrl(apiBaseUrl) {
+  try {
+    let url = apiBaseUrl.replace(/\/?api(\.php)?\/?$/i, '/');
+    url = url.replace(/\/?index\.php\/?$/i, '/');
+    return url.endsWith('/') ? url : (url + '/');
+  } catch (_) {
+    return apiBaseUrl;
+  }
+}
+
+const dynamic = {
+  baseUrl: deriveBaseUrl(cur.apiBaseUrl),
+  apiUrl: cur.apiBaseUrl,
+  // 后台入口使用 index.php/api，保持与后端一致
+  adminUrl: deriveBaseUrl(cur.apiBaseUrl) + 'index.php/api',
+  resourceDomain: deriveBaseUrl(cur.apiBaseUrl).replace(/\/$/, ''),
+  wsUrl: cur.websocketUrl
 };
 
 const config = {
@@ -29,9 +30,45 @@ const config = {
   adminUrl: dynamic.adminUrl,
   // 资源域名配置（用于图片、媒体等静态资源）
   resourceDomain: dynamic.resourceDomain,
+  // 可定制占位图（如设置为 '/assets/img/placeholder/prize.png' 或 CDN 完整地址）
+  placeholders: {
+    // 统一站内占位图：保持与后端当前占位图一致
+    // 后端控制器使用 cdnurl('/assets/img/default_prize.png', true)
+    // 若后续迁移到 /assets/fallback_prizes/，只需改此处
+    prizeImage: '/assets/img/default_prize.png'
+  },
+  // 统一资源URL规范化（修复 10.0.2.2/localhost/局域网 域名在微信环境不可达的问题）
+  normalizeUrl: function(u) {
+    if (!u) return '';
+    try {
+      // 直通微信本地文件
+      if (/^wxfile:\/\//i.test(u)) return u;
+
+      const domain = String(dynamic.resourceDomain || '').replace(/\/$/, '');
+      const ensureJoin = (p) => domain + (String(p).startsWith('/') ? p : ('/' + p));
+
+      // 相对路径 -> 拼接到资源域名
+      if (!/^https?:\/\//i.test(u)) {
+        return ensureJoin(u);
+      }
+
+      // 带 uploads 的绝对地址，统一切到当前资源域名
+      const uploadsIdx = u.indexOf('/uploads/');
+      if (uploadsIdx !== -1) {
+        return ensureJoin(u.slice(uploadsIdx));
+      }
+
+      // 将本地/局域网域名替换为资源域名
+      return u.replace(
+        /^https?:\/\/((10\.0\.2\.2)|(127\.0\.0\.1)|(localhost)|(192\.168\.[0-9]{1,3}\.[0-9]{1,3}))(\:[0-9]+)?/i,
+        domain
+      );
+    } catch (_) {
+      return u;
+    }
+  },
   
-  // 统一提供 wsUrl，供 App/小程序直接引用
-  // 注意：app.ts 会自动拼接 /socket.io，因此此处不应包含该段
+  // 统一提供 wsUrl（已包含 /socket.io/ 路径），供 App/小程序直接引用
   wsUrl: dynamic.wsUrl,
   
   // API接口路径配置（严格按照接口文档）
@@ -62,6 +99,7 @@ const config = {
     smartLottery: 'device/smartLottery',            // POST - 智能抽奖
     getLotteryRecords: 'orders/getLotteryRecords',  // GET - 获取抽奖记录
     getDevicePrizes: 'device/profitprizes',         // GET - 获取指定金额奖品（API接口）
+    getDeviceConfig: 'device/profitconfig',         // GET - 获取设备绑定的分润金额列表
     
     // 二维码相关接口 - 使用API模块
     generateQrcode: 'qrcode/generate',              // POST - 生成二维码

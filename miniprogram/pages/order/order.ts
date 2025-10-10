@@ -2,6 +2,7 @@
 // 订单记录页面逻辑
 
 const apiConfig = require('../../config/api.js');
+import { resolveImageUrl } from '../../utils/image';
 
 interface OrderItem {
   orderId: string;
@@ -252,29 +253,9 @@ Page({
           if (responseData && responseData.list && Array.isArray(responseData.list)) {
             // 转换数据格式以匹配前端
             const processedOrderList = responseData.list.map((item: any) => {
-              // 处理奖品图片URL
-              let prizeImageUrl = item.prize_image;
-              console.log(`订单 ${item.order_id} 原始图片路径:`, item.prize_image);
-              
-              // 检查是否是默认的占位符图片路径
-              const isDefaultImage = prizeImageUrl && (
-                prizeImageUrl.includes('/assets/img/default_prize.png') ||
-                prizeImageUrl.includes('/assets/img/no_prize.png')
-              );
-              
-              if (isDefaultImage) {
-                // 如果是默认占位符，不显示图片
-                prizeImageUrl = undefined;
-                console.log(`订单 ${item.order_id} 是默认占位符图片，不显示`);
-              } else if (prizeImageUrl && !prizeImageUrl.startsWith('http')) {
-                // 只有真实的图片路径才拼接域名
-                prizeImageUrl = `${apiConfig.resourceDomain}${prizeImageUrl}`;
-                console.log(`订单 ${item.order_id} 处理后图片路径:`, prizeImageUrl);
-              } else if (!prizeImageUrl) {
-                // 如果没有奖品图片，设置为undefined
-                prizeImageUrl = undefined;
-                console.log(`订单 ${item.order_id} 没有奖品图片，设置为undefined`);
-              }
+              // 统一解析奖品图片URL（含占位图与域名标准化）
+              const prizeImageUrl = resolveImageUrl(item.prize_image, item.order_id);
+              console.log(`订单 ${item.order_id} 图片解析结果:`, prizeImageUrl);
               
               // 根据准确的order_status定义来判断前端显示状态
               let frontendStatus: 'pending' | 'paid' | 'lottery' | 'completed' | 'refunded' | 'cancelled' = 'pending';
@@ -428,18 +409,9 @@ Page({
         if (res.data.code === 1) {
           const item = res.data.data;
           
-          // 处理奖品图片URL
-          let prizeImageUrl = item.prize_image;
-          console.log(`获取订单详情 ${item.order_id} 原始图片路径:`, item.prize_image);
-          
-          if (prizeImageUrl && !prizeImageUrl.startsWith('http')) {
-            prizeImageUrl = `${apiConfig.resourceDomain}${prizeImageUrl}`;
-            console.log(`获取订单详情 ${item.order_id} 处理后图片路径:`, prizeImageUrl);
-          } else if (!prizeImageUrl) {
-            // 如果没有奖品图片，设置为undefined，避免显示错误路径
-            prizeImageUrl = undefined;
-            console.log(`获取订单详情 ${item.order_id} 没有奖品图片，设置为undefined`);
-          }
+          // 统一解析奖品图片URL（含占位图与域名标准化）
+          const prizeImageUrl = resolveImageUrl(item.prize_image, item.order_id);
+          console.log(`获取订单详情 ${item.order_id} 图片解析结果:`, prizeImageUrl);
           
           // 根据order_status映射前端状态
           let frontendStatus: 'pending' | 'paid' | 'lottery' | 'completed' | 'refunded' = 'pending';
@@ -643,14 +615,27 @@ Page({
     // 显示抽奖loading
     wx.showLoading({ title: '抽奖中...', mask: true });
     
-    // 模拟抽奖过程
+    // 模拟抽奖过程 - 生产环境禁用
+    /*
     setTimeout(() => {
-      this.performLottery(order, index);
+      this.performLottery(order);
     }, 2000);
+    */
+    
+    // 生产环境：直接调用真实抽奖API
+    this.performLottery(order);
   },
 
-  // 执行抽奖逻辑
-  performLottery(order: OrderItem, index: number) {
+  // 执行抽奖逻辑 - 生产环境使用真实API
+  performLottery(order: OrderItem) {
+    // 读取参数以避免未使用告警，并便于真实API实现
+    const orderId = order.orderId;
+    console.log('准备发起抽奖，订单ID:', orderId);
+    // 生产环境：调用真实抽奖API
+    // TODO: 实现真实抽奖API调用
+    
+    /*
+    // 模拟数据 - 生产环境禁用
     // 100%中奖逻辑 - 移除未中奖情况
     const prizes = [
       { name: '🎉 恭喜中奖', desc: '获得精美礼品一份', image: undefined },
@@ -663,7 +648,17 @@ Page({
     // 随机选择一个奖品（100%中奖）
     const randomIndex = Math.floor(Math.random() * prizes.length);
     const selectedPrize = prizes[randomIndex];
+    */
     
+    // 临时处理：显示需要实现真实API
+    wx.hideLoading();
+    wx.showToast({
+      title: '请实现真实抽奖API',
+      icon: 'none'
+    });
+    
+    /*
+    // 模拟数据处理 - 生产环境禁用
     const result = {
       status: 'winner',
       prizeName: selectedPrize.name,
@@ -699,6 +694,7 @@ Page({
     // 更新筛选计数
     const filterOptions = this.updateFilterCounts(orderList);
     this.setData({ filterOptions });
+    */
   },
 
   // 显示抽奖结果
@@ -1197,7 +1193,12 @@ Page({
   // 处理图片加载错误
   handleImageError(e: any) {
     console.error('奖品图片加载失败:', e);
-    console.error('错误的图片路径:', e.target.src);
+    const fallback = resolveImageUrl('', 'order-image-error');
+    const currentPrize = this.data.currentPrizeOrder;
+    if (currentPrize) {
+      this.setData({ currentPrizeOrder: { ...currentPrize, prizeImage: fallback } });
+    }
+    wx.showToast({ title: '图片已替换为占位图', icon: 'none' });
   },
 
   // =================== 登录相关方法 ===================
@@ -1339,20 +1340,37 @@ Page({
 
   // 分享给朋友 - 统一跳转到首页
   onShareAppMessage() {
+    // 统一解析分享图片：优先当前奖品图，其次订单列表中首个奖品图，兜底站内占位图
+    const current = this.data.currentPrizeOrder || this.data.currentOrder || null;
+    let src = (current && current.prizeImage) ? current.prizeImage as string : '';
+    if (!src && Array.isArray(this.data.orderList)) {
+      const firstWithImage = this.data.orderList.find(o => !!o.prizeImage);
+      if (firstWithImage && firstWithImage.prizeImage) src = firstWithImage.prizeImage;
+    }
+    const imageUrl = resolveImageUrl(src, (current && current.orderId) || 'order-share');
+
     return {
       title: '异企趣玩 - 抽奖活动火热进行中！',
       desc: '快来一起抽奖，好运等着你！',
       path: '/pages/index/index', // 强制跳转到首页
-      imageUrl: ''
+      imageUrl
     };
   },
 
   // 分享到朋友圈 - 统一跳转到单页面  
   onShareTimeline() {
+    const current = this.data.currentPrizeOrder || this.data.currentOrder || null;
+    let src = (current && current.prizeImage) ? current.prizeImage as string : '';
+    if (!src && Array.isArray(this.data.orderList)) {
+      const firstWithImage = this.data.orderList.find(o => !!o.prizeImage);
+      if (firstWithImage && firstWithImage.prizeImage) src = firstWithImage.prizeImage;
+    }
+    const imageUrl = resolveImageUrl(src, (current && current.orderId) || 'order-timeline');
+
     return {
       title: '异企趣玩 - 抽奖活动火热进行中！',
       path: '/pages/timeline-share/timeline-share', // 跳转到朋友圈单页面
-      imageUrl: ''
+      imageUrl
     };
   }
 });

@@ -53,6 +53,12 @@
             muted="{{false}}"
             show-center-play-btn="{{true}}"
             show-play-btn="{{true}}"
+            bindloadstart="onVideoLoadStart"
+            bindloadedmetadata="onVideoLoadedMeta"
+            bindcanplay="onVideoCanPlay"
+            bindtimeupdate="onVideoTimeUpdate"
+            bindwaiting="onVideoWaiting"
+            bindprogress="onVideoProgress"
             show-fullscreen-btn="{{false}}"
             show-progress="{{true}}"
             enable-progress-gesture="{{true}}"
@@ -134,11 +140,11 @@
         <block wx:if="{{shareContent && shareContent.recommend_text}}">
           {{shareContent.recommend_text}}
         </block>
-        <!-- 如果后台API有分享标题但没有推荐文案，使用分享标题 -->
+        <!-- 如果后台API没有推荐文案，先使用分享标题 -->
         <block wx:elif="{{shareContent && shareContent.share_title}}">
           {{shareContent.share_title}}
         </block>
-        <!-- 如果后台API有分享文案但没有推荐文案和标题，使用分享文案 -->
+        <!-- 再回退到分享正文 -->
         <block wx:elif="{{shareContent && shareContent.share_text}}">
           {{shareContent.share_text}}
         </block>

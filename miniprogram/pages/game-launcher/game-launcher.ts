@@ -1,5 +1,6 @@
 // pages/game-launcher/game-launcher.ts
 const config = require('../../config/api.js');
+import { resolveImageUrl } from '../../utils/image';
 const envConfig = require('../../config/environment.js');
 const request = require('../../utils/request.js');
 
@@ -14,6 +15,7 @@ Page({
     // 用户信息
     userId: '',
     openid: '',
+    userSocketId: '', // Socket.IO会话ID（sid），用于点对点消息
     
     // 分享弹窗控制
     showShareModal: false,
@@ -40,6 +42,7 @@ Page({
     // 设备连接相关
     deviceCode: '',        // 设备码
     connectionStatus: 'disconnected', // 连接状态: disconnected, connecting, connected
+    lastJoinAttemptAt: 0,  // 最近一次手动重试加入时间戳
     socketTask: null as any,      // WebSocket任务
     
     // 游戏状态相关
@@ -52,7 +55,12 @@ Page({
     startTime: 0,           // 游戏开始时间
     
     // 日志相关
-    logMessages: [] as string[]  // 日志消息
+    logMessages: [] as string[],  // 日志消息
+
+    // 抽奖重试与守护
+    lastLotterySentAt: 0,        // 最近一次发送 start_lottery 的时间戳
+    reconnectAttempts: 0,        // 重连尝试次数（2/4/6s 退避）
+    reconnectTimer: null as any  // 重连定时器句柄
   },
 
   onLoad(options: any) {
@@ -646,8 +654,12 @@ Page({
   },
 
   onUnload() {
-    // 页面卸载时清理资源
-    this.disconnectDevice();
+    // 页面卸载：抽奖等待中则不主动断开，避免中断流程
+    if (!this.data.showLotteryLoading) {
+      this.disconnectDevice();
+    } else {
+      this.addLog('🔒 抽奖进行中，暂不在 onUnload 主动断开连接');
+    }
     if (this.data.gameTimer) {
       clearInterval(this.data.gameTimer);
     }
@@ -763,6 +775,32 @@ Page({
     }
   },
 
+  // 手动重试加入设备房间（弱网兜底）
+  retryJoinRoom() {
+    const now = Date.now();
+    const last = (this.data as any).lastJoinAttemptAt || 0;
+    // 简单的节流，避免短时间内频繁重试
+    if (now - last < 1500) {
+      wx.showToast({ title: '请稍候再试', icon: 'none' });
+      return;
+    }
+    this.setData({ lastJoinAttemptAt: now });
+
+    if (!this.data.deviceCode) {
+      wx.showToast({ title: '设备码未设置', icon: 'none' });
+      return;
+    }
+    this.addLog('🔄 手动重试加入设备房间');
+    // 复用既有加入逻辑
+    try {
+      (this as any).sendUserJoin();
+      wx.showToast({ title: '正在重试加入...', icon: 'none' });
+    } catch (e) {
+      console.error('重试加入失败:', e);
+      wx.showToast({ title: '重试失败', icon: 'error' });
+    }
+  },
+
   // 连接设备
   connectDevice() {
     console.log('连接游戏设备:', this.data.deviceCode);
@@ -801,6 +839,7 @@ Page({
       });
       
       this.addLog('WebSocket连接已建立，等待Socket.IO握手...');
+      // 不再在 onOpen 主动发送 Socket.IO 连接帧(40)，统一在收到 Engine.IO 握手(0) 后发送
       
       // 不要在这里发送认证消息，等待Socket.IO握手完成后再发送
     });
@@ -814,16 +853,53 @@ Page({
     // 监听连接关闭
     socketTask.onClose((res) => {
       console.log('WebSocket连接已关闭:', res);
-      this.setData({
-        connectionStatus: 'disconnected',
-        socketTask: null
-      });
-      this.addLog('设备连接已断开');
+      try {
+        const code = (res as any)?.code;
+        const reason = (res as any)?.reason;
+        console.log(`连接关闭详情: code=${code ?? ''}, reason=${reason ?? ''}`);
+      } catch (_) { /* 忽略 */ }
+      this.addLog(`连接关闭: code=${(res as any).code || ''}, reason=${(res as any).reason || ''}`);
+
+      // 抽奖等待守护：等待中保持UI并自动重连
+      if (this.data.showLotteryLoading && !this.data.isLotteryFinished) {
+        this.addLog('网络波动，保持“等待结果”，正在自动重连...');
+        // 增加指数退避：2/4/6 秒，最多3次
+        const attempt = (this.data.reconnectAttempts || 0) + 1;
+        const delay = Math.min(6000, 2000 * attempt);
+        // 清理之前的定时器
+        if (this.data.reconnectTimer) {
+          clearTimeout(this.data.reconnectTimer);
+        }
+        const timer = setTimeout(() => {
+          try {
+            this.connectDevice();
+          } catch (e) {
+            console.warn('自动重连失败（忽略）:', e);
+          }
+        }, delay);
+        this.setData({
+          reconnectAttempts: attempt,
+          reconnectTimer: timer,
+          // 保持等待UI不变
+          connectionStatus: 'disconnected',
+          socketTask: null
+        });
+      } else {
+        // 非等待状态，正常清理
+        this.setData({
+          connectionStatus: 'disconnected',
+          socketTask: null
+        });
+        this.addLog('设备连接已断开');
+      }
     });
 
     // 监听连接错误
     socketTask.onError((error) => {
       console.error('WebSocket连接错误:', error);
+      try {
+        console.log('错误详情: errMsg=', (error as any)?.errMsg || '');
+      } catch (_) { /* 忽略 */ }
       this.setData({
         connectionStatus: 'disconnected'
       });
@@ -831,7 +907,8 @@ Page({
     });
   },
 
-  // 启用模拟连接（演示用）
+  // 启用模拟连接（演示用） - 生产环境禁用
+  /*
   startMockConnection() {
     setTimeout(() => {
       this.setData({
@@ -921,11 +998,12 @@ Page({
       this.handleServerMessage(JSON.stringify(response));
     }
   },
+  */
 
   // 断开设备连接
   disconnectDevice() {
     if (this.data.socketTask) {
-      this.data.socketTask.close();
+      this.data.socketTask?.close?.();
     }
     
     this.setData({
@@ -973,16 +1051,32 @@ Page({
         // Engine.IO连接消息，需要解析并响应
         const engineData = JSON.parse(data.substring(1));
         this.addLog('收到Engine.IO握手: ' + engineData.sid);
+        // 记录会话ID，便于服务端点对点回推
+        if (engineData && engineData.sid) {
+          this.setData({ userSocketId: engineData.sid });
+        }
         
         // 发送Socket.IO连接消息
         this.sendSocketIOConnect();
         return;
       } else if (data.startsWith('40')) {
         // Socket.IO连接成功消息
+        const nsData = JSON.parse(data.substring(2));
+        if (nsData && nsData.sid) {
+          this.setData({ userSocketId: nsData.sid });
+        }
         this.addLog('Socket.IO连接成功');
-        
-        // 发送启动抽奖消息
-        this.sendStartLottery();
+        // 先声明用户加入设备房间
+        this.sendUserJoin();
+        // 重连后避免重复发送 start_lottery：若已进入等待或已发送过则不再发送
+        const alreadyWaiting = !!this.data.showLotteryLoading && !this.data.isLotteryFinished;
+        const alreadySent = !!this.data.lastLotterySentAt;
+        if (!alreadyWaiting && !alreadySent) {
+          // 首次连接或未进入等待状态时发送
+          this.sendStartLottery();
+        } else {
+          this.addLog('🔁 重连成功，保持等待，不重复发送 start_lottery');
+        }
         return;
       } else if (data.startsWith('2')) {
         // Engine.IO ping消息，需要回复pong
@@ -1030,6 +1124,23 @@ Page({
     }
   },
 
+  // 小程序用户加入设备房间
+  sendUserJoin() {
+    const sid = this.data.userSocketId;
+    if (!sid) {
+      console.warn('尚未获取到Socket会话ID，暂不发送user_join');
+      return;
+    }
+    const userInfo = {
+      user_id: sid,
+      openid: this.data.openid,
+      user_name: this.data.userId || this.getUserNickname()
+    };
+    const payload = { device_id: this.data.deviceCode, user_info: userInfo };
+    this.sendSocketIOEvent('user_join', payload);
+    this.addLog(`用户加入设备房间: ${this.data.deviceCode}`);
+  },
+
   // 发送Socket.IO连接消息
   sendSocketIOConnect() {
     if (this.data.socketTask) {
@@ -1065,15 +1176,27 @@ Page({
   sendStartLottery() {
     const lotteryMessage = {
       device_id: this.data.deviceCode,
-      user_id: this.data.userId,
+      // 优先使用Socket会话ID，以确保服务端能点对点回推
+      user_id: this.data.userSocketId || this.data.userId,
       openid: this.data.openid, // 使用data中的OpenID
       game_type: this.data.gameType,
       config_id: this.data.profitConfigId || 5, // 分润配置ID，默认为5
       lottery_type: 1, // 抽奖类型，默认为1
-      user_name: this.data.userId, // 用户姓名
+      user_name: this.data.userId, // 用户昵称/姓名（展示用）
       order_id: this.data.orderId // 指定已支付订单ID，提升匹配准确性
     };
     
+    // 立即进入“等待结果”状态，防止在弱网下出现空白
+    this.setData({
+      showLotteryLoading: true,
+      gameStatus: 'starting',
+      gameStatusText: '抽奖已开始，等待结果',
+      isLotteryFinished: false,
+      lastLotterySentAt: Date.now(),
+      reconnectAttempts: 0
+    });
+    this.addLog('已发送抽奖指令，进入等待结果状态');
+
     this.sendSocketIOEvent('start_lottery', lotteryMessage);
     this.addLog(`发送启动抽奖请求 - 设备: ${this.data.deviceCode}, 用户: ${this.data.userId}, OpenID: ${this.data.openid ? this.data.openid.substr(0, 8) + '...' : '未获取'}, 配置ID: ${lotteryMessage.config_id}`);
   },
@@ -1232,8 +1355,8 @@ Page({
   },
 
   // 处理来自app.ts转发的WebSocket消息
-  handleLotteryMessage() {
-    // 所有逻辑已删除
+  handleLotteryMessage(event?: string, eventData?: any) {
+    this.handleLotteryEvent(event, eventData);
   },
 
   // 处理抽奖相关事件
@@ -1251,6 +1374,12 @@ Page({
       case 'lottery_result':
         this.handleLotteryResult(eventData);
         break;
+      case 'user_join_response':
+        this.handleUserJoinResponse(eventData);
+        break;
+      case 'lottery_start':
+        this.handleLotteryStart(eventData);
+        break;
       case 'game_started':
         this.handleGameStarted(eventData);
         break;
@@ -1259,6 +1388,10 @@ Page({
         break;
       case 'lottery_broadcast':  // 添加 lottery_broadcast 事件处理
         this.handleLotteryResult(eventData);
+        break;
+      case 'user_connected':
+        // 设备端/服务端告知有用户加入房间，前端仅记录日志并友好提示
+        this.handleUserConnected(eventData);
         break;
       case 'game_result':
         this.handleLotteryResult(eventData);
@@ -1277,8 +1410,29 @@ Page({
     }
   },
 
+  // 处理用户连接事件（仅提示，不改变抽奖流程）
+  handleUserConnected(data?: any) {
+    try {
+      console.log('👤 有用户加入游戏:', data);
+      const name = (data && (data.user_info && (data.user_info.nickname || data.user_info.username))) || (data && data.user_id) || '用户';
+      this.addLog(`👤 ${String(name)} 加入设备房间`);
+    } catch (e) {
+      console.warn('处理 user_connected 事件异常', e);
+    }
+  },
+
   // 处理抽奖结果
   handleLotteryResult(data: any) {
+    // 去重保护：同一设备+同一记录（或时间戳）的相同结果只处理一次
+    try {
+      const sig = `${String(data.result || '')}|${String(data.device_id || '')}|${String(data.lottery_record_id || data.timestamp || '')}`;
+      if ((this as any)._lastLotterySig === sig) {
+        console.log('⚠️ 重复的抽奖结果，忽略本次处理:', sig);
+        return;
+      }
+      (this as any)._lastLotterySig = sig;
+    } catch (_) {}
+
     console.log('🎲 抽奖结果:', data);
     this.addLog(`🎲 抽奖结果: ${JSON.stringify(data)}`);
     
@@ -1293,6 +1447,30 @@ Page({
       console.log('😞 很遗憾，未中奖');
       this.addLog('😞 很遗憾，未中奖');
       this.showNoLuckMessage();
+    } else if (data.result === 'error') {
+      // 异常结果：显示提示并结束等待
+      const msg = (data && data.message) ? String(data.message) : '抽奖出现异常，请稍后重试';
+      console.warn('⚠️ 抽奖异常:', msg, data);
+      this.addLog(`⚠️ 抽奖异常: ${msg}`);
+      // 如果服务端带有分润信息，也记录到日志，便于追踪
+      if (data.profit_info) {
+        try {
+          this.addLog(`分润信息: ${JSON.stringify(data.profit_info)}`);
+        } catch (_) {}
+      }
+      // 结束Loading并标记抽奖完成
+      this.setData({
+        showLotteryLoading: false,
+        gameStatusText: '抽奖结束',
+        isLotteryFinished: true
+      });
+      // 轻量提示用户
+      wx.showModal({
+        title: '抽奖异常',
+        content: msg,
+        showCancel: false,
+        confirmText: '好的'
+      });
     } else {
       // 其他结果类型
       console.log('❓ 未知的抽奖结果类型:', data.result);
@@ -1328,6 +1506,41 @@ Page({
     });
   },
 
+  // 处理用户加入设备房间的响应
+  handleUserJoinResponse(data?: any) {
+    console.log('👤 用户加入设备房间响应:', data);
+    const success = data && data.success !== undefined ? !!data.success : true;
+    const message = (data && data.message) ? String(data.message) : (success ? '用户已加入设备房间' : '加入设备房间失败');
+    this.addLog(`👤 用户加入响应: ${message}`);
+
+    if (!success) {
+      // 设备不在线或不存在等提示，但不阻断后续抽奖流程
+      wx.showToast({ title: message, icon: 'none', duration: 2500 });
+      // 保持当前等待或进行中的状态，避免影响后续 lottery_start / game_started / lottery_sent
+      return;
+    }
+
+    // 成功时仅记录日志，状态由后续事件驱动
+    wx.showToast({ title: '已加入设备房间', icon: 'success', duration: 1200 });
+  },
+
+  // 处理抽奖开始事件（服务端广播）
+  handleLotteryStart(data?: any) {
+    console.log('🚦 收到 lottery_start 事件:', data);
+    this.addLog('🚦 抽奖开始事件已广播');
+    const orderId = (data && (data.order_id || data.orderId)) ? (data.order_id || data.orderId) : this.data.orderId;
+    const deviceId = data && data.device_id ? data.device_id : this.data.deviceCode;
+
+    // 进入启动中的状态，等待设备确认与结果
+    this.setData({
+      gameStatus: 'starting',
+      gameStatusText: '抽奖已开始，等待设备响应',
+      showLotteryLoading: true,
+      orderId: orderId || this.data.orderId,
+      deviceCode: deviceId || this.data.deviceCode
+    });
+  },
+
   // 处理抽奖指令已发送事件
   handleLotterySent(data?: any) {
     console.log('📨 抽奖指令已发送到设备:', data);
@@ -1356,12 +1569,8 @@ Page({
         formattedTime = this.formatDateTime(date);
       }
       
-      // 处理图片URL
-      let imageUrl = data.prize_info.image;
-      if (imageUrl && !imageUrl.startsWith('http')) {
-        // 如果不是完整URL，则拼接域名
-        imageUrl = `${config.resourceDomain}${imageUrl}`;
-      }
+      // 统一解析图片URL（域名标准化与占位图兜底）
+      const imageUrl = resolveImageUrl(data.prize_info && data.prize_info.image, data.prize_info && (data.prize_info.id || data.prize_info.name));
       
       // 如果有prize_info，重新组织数据结构
       winResult = {
@@ -1472,12 +1681,9 @@ Page({
     } 
     // 备用：如果有原始的prize_info图片，需要检查是否需要拼接域名
     else if (this.data.winResult && this.data.winResult.prize_info && this.data.winResult.prize_info.image) {
+      // 统一使用 resolveImageUrl 解析相对/局域网地址，确保在微信环境可达
       const originalImage = this.data.winResult.prize_info.image;
-      if (originalImage.startsWith('http')) {
-        imageUrl = originalImage;
-      } else {
-        imageUrl = `${config.resourceDomain}${originalImage}`;
-      }
+      imageUrl = resolveImageUrl(originalImage, this.data.winResult.prize_info.id || this.data.winResult.prize_info.name);
     }
     
     console.log('🖼️ 准备保存的图片URL:', imageUrl);
@@ -1526,13 +1732,13 @@ Page({
   copyRecommendText() {
     let text = '';
     
-    // 优先使用设备编辑页的自定义分享文案（share_text）
-    if (this.data.shareContent && this.data.shareContent.share_text) {
-      text = this.data.shareContent.share_text;
-    }
-    // 其次使用分享标题
-    else if (this.data.shareContent && this.data.shareContent.share_title) {
+    // 优先使用分享标题（标题优先，再正文）
+    if (this.data.shareContent && this.data.shareContent.share_title) {
       text = this.data.shareContent.share_title;
+    }
+    // 其次使用设备编辑页的自定义分享文案（share_text）
+    else if (this.data.shareContent && this.data.shareContent.share_text) {
+      text = this.data.shareContent.share_text;
     }
     // 再次使用后台返回的推荐文案
     else if (this.data.shareContent && this.data.shareContent.recommend_text) {
@@ -1722,6 +1928,14 @@ Page({
   // 视频暂停事件
   onVideoPause() {
     console.log('视频暂停播放');
+  },
+
+  // 视频缓冲事件：网络波动时标记缓冲，避免音画不同步体感
+  onVideoWaiting(e: any) {
+    console.log('视频缓冲中:', e);
+    this.setData({
+      mediaLoading: true
+    });
   },
 
   // 切换视频静音状态

@@ -1,5 +1,6 @@
 // pages/index/index.ts - 抽奖页面
 const config = require('../../config/api.js');
+import { resolveImageUrl, mapPrizeImage } from '../../utils/image';
 
 interface PayOrderData {
   orderId: string;
@@ -18,6 +19,8 @@ interface PrizeItem {
   activity_price?: string;
   image: string;
   description: string;
+  stock_quantity?: number;
+  is_depleted?: number; // 0: 有库存, 1: 已耗尽
 }
 
 // 明确页面内的用户信息结构，避免将对象赋给 null 类型
@@ -33,6 +36,7 @@ Page({
     userInfo: null as UserInfo | null,
     isLoggedIn: false,
     showLoginCard: true,
+    isRelease: false,
     deviceId: '', // 新增，保存扫码或参数传入的device_id
     lotteryAmount: 100, // 默认金额，单位分
     showAmountSelector: false, // 是否显示金额选择器
@@ -45,6 +49,7 @@ Page({
     totalSupplierPrizes: 0, // 供应商奖品总数
     totalMerchantPrizes: 0, // 商家奖品总数
     totalPrizes: 0, // 总奖品数
+    isDemoMode: false, // 无奖品时演示模式提示开关
     // 分享内容相关
     shareContent: null as any // 分享内容数据
   },
@@ -55,13 +60,43 @@ Page({
     // 检查小程序版本更新（强制更新）
     this.checkForUpdate();
     
+    // 记录是否为发布版与是否为线上环境，用于隐藏环境入口
+    try {
+      const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
+      const ver = info && info.miniProgram && info.miniProgram.envVersion;
+      const env = require('../../config/environment.js');
+      this.setData({ isRelease: ver === 'release', isOnline: env.IS_ONLINE });
+    } catch (_) {}
+
     // 处理扫码进入的参数
     this.handleScanParams(options);
+
+    // 全局兜底：若 deviceId 为空，使用 DEV_TEST_DEFAULT；若非空则做一次配置可用性校验
+    if (!this.data.deviceId || String(this.data.deviceId).trim() === '') {
+      const fallbackId = 'DEV_TEST_DEFAULT';
+      this.setData({ deviceId: fallbackId });
+      console.warn('⚙️ 使用系统兜底设备 DEV_TEST_DEFAULT');
+    } else {
+      // 校验当前设备是否已配置，若未配置则回退到兜底设备
+      this.ensureFallbackDeviceIfNeeded();
+    }
     
     this.checkLoginStatus()
   },
 
   onShow() {
+    // 强制清除奖品相关缓存，确保每次进入页面都获取最新数据
+    wx.removeStorageSync('prizes_cache');
+    wx.removeStorageSync('device_prizes_cache');
+    
+    // 清除当前奖品状态，强制重新获取
+    this.setData({
+      currentPrizes: [],
+      selectedAmount: null
+    });
+    
+    console.log('页面显示：已清除奖品缓存，将重新获取最新数据');
+    
     this.checkLoginStatus()
   },
 
@@ -76,15 +111,24 @@ Page({
     console.log('首页合并后的参数:', allParams);
     // 支持 device_id 或 device 参数
     let deviceId = '';
+    // 兼容：scene 为纯设备码（如 DEV_XXXX）
+    if (!deviceId && typeof allParams.scene === 'string' && /^DEV_[A-F0-9]+$/i.test(allParams.scene)) {
+      deviceId = allParams.scene;
+    }
     if (allParams.device_id) {
       deviceId = allParams.device_id;
     } else if (allParams.device) {
       deviceId = allParams.device;
     }
-    // 临时验证：如果没有扫码参数，自动赋值一个临时设备码
+    // 临时验证：仅在非线上环境缺少扫码参数时使用临时设备码
+    const env = require('../../config/environment.js');
     if (!deviceId) {
-      deviceId = 'DEV_107E8AF6ABC78E5B';
-      console.log('未检测到扫码参数，使用临时设备码:', deviceId);
+      if (env && env.IS_ONLINE) {
+        console.warn('线上环境未检测到扫码参数，不使用临时设备码');
+      } else {
+        deviceId = 'DEV_107E8AF6ABC78E5B';
+        console.log('未检测到扫码参数，使用临时设备码:', deviceId);
+      }
     }
     this.setData({ deviceId });
     console.log('检测到设备ID:', deviceId);
@@ -95,8 +139,68 @@ Page({
     wx.setStorageSync('deviceCode', deviceId); // 兼容性
     console.log('设备码已保存到存储:', deviceId);
     
-    // 获取设备分享内容
-    this.getShareContent(deviceId);
+    // 获取设备分享内容（线上环境要求必须有有效设备码）
+    if (deviceId) {
+      this.getShareContent(deviceId);
+    } else {
+      console.warn('设备码为空，跳过分享内容获取');
+    }
+  },
+
+  // 校验当前设备是否有可用分润配置；如无则切换到兜底设备
+  ensureFallbackDeviceIfNeeded() {
+    const request = require('../../utils/request.js');
+    const app = getApp();
+    const currentId = String(this.data.deviceId || '').trim();
+    if (!currentId) { return; }
+
+    request.request({
+      url: config.api.getDeviceConfig,
+      method: 'GET',
+      data: { device_id: currentId },
+      needAuth: false
+    }).then((res: any) => {
+      if (res.code === 1) {
+        let amounts = res.data && res.data.lottery_amounts;
+        if (!Array.isArray(amounts)) {
+          if (typeof amounts === 'string') {
+            try {
+              const parsed = JSON.parse(amounts);
+              amounts = Array.isArray(parsed) ? parsed : String(amounts).split(/[,，\s]+/);
+            } catch (_) {
+              amounts = String(amounts).split(/[,，\s]+/);
+            }
+          } else if (amounts == null) {
+            amounts = [];
+          } else {
+            amounts = [amounts];
+          }
+        }
+        const normalized = (amounts as any[])
+          .map((v) => Number(v))
+          .filter((v) => !isNaN(v) && v > 0);
+        if (!normalized.length) {
+          // 仅在非线上环境才切换到测试兜底设备
+          const env = require('../../config/environment.js');
+          if (!env || !env.IS_ONLINE) {
+            if (currentId !== 'DEV_TEST_DEFAULT') {
+              console.warn('当前设备未配置分润，切换兜底设备 DEV_TEST_DEFAULT');
+              const fallbackId = 'DEV_TEST_DEFAULT';
+              this.setData({ deviceId: fallbackId });
+              app.globalData.currentDeviceCode = fallbackId;
+              wx.setStorageSync('currentDeviceCode', fallbackId);
+              wx.setStorageSync('deviceCode', fallbackId);
+              // 更新分享内容为兜底设备
+              this.getShareContent(fallbackId).catch(() => {});
+            }
+          } else {
+            console.warn('线上环境设备未配置分润，不切换测试兜底设备');
+          }
+        }
+      }
+    }).catch(() => {
+      // 网络错误不强制切换；由后续流程重试
+    });
   },
 
   // 检查登录状态
@@ -316,8 +420,43 @@ Page({
     }).then((res: any) => {
       wx.hideLoading();
       if (res.code === 1) {
-        const amounts = res.data.lottery_amounts;
+        let amounts = res.data.lottery_amounts;
+        // 兼容后端返回为字符串或数组的情况，统一为数字数组
+        if (!Array.isArray(amounts)) {
+          if (typeof amounts === 'string') {
+            try {
+              // 优先尝试 JSON 解析
+              const parsed = JSON.parse(amounts);
+              amounts = Array.isArray(parsed) ? parsed : String(amounts).split(/[,，\s]+/);
+            } catch (e) {
+              amounts = String(amounts).split(/[,，\s]+/);
+            }
+          } else if (amounts == null) {
+            amounts = [];
+          } else {
+            amounts = [amounts];
+          }
+        }
+        // 归一化为数字并去重，过滤非法值
+        amounts = (amounts as any[])
+          .map((v) => Number(v))
+          .filter((v) => !isNaN(v) && v > 0);
+        // 去重 + 排序（升序，展示友好）
+        amounts = Array.from(new Set(amounts as number[])).sort((a: number, b: number) => a - b);
         if (!amounts || amounts.length === 0) {
+          // 若当前设备无配置，自动切换到兜底设备并重试一次
+          if (this.data.deviceId !== 'DEV_TEST_DEFAULT') {
+            const fallbackId = 'DEV_TEST_DEFAULT';
+            console.warn('金额为空，切换兜底设备并重试:', fallbackId);
+            this.setData({ deviceId: fallbackId });
+            const app = getApp();
+            app.globalData.currentDeviceCode = fallbackId;
+            wx.setStorageSync('currentDeviceCode', fallbackId);
+            wx.setStorageSync('deviceCode', fallbackId);
+            // 重试一次
+            this.getAvailableAmounts();
+            return;
+          }
           wx.showModal({
             title: '获取失败',
             content: '暂无可选金额，请联系管理员',
@@ -382,30 +521,48 @@ Page({
             totalPrizes: data.total_prizes || 0
           };
           
-          // 合并供应商奖品和商家奖品，并处理图片URL
-          const allPrizes = [
-            ...(data.supplier_prizes || []),
-            ...(data.merchant_prizes || [])
-          ].map((prize: any) => ({
-            ...prize,
-            image: prize.image && !prize.image.startsWith('http') 
-              ? `${config.resourceDomain}${prize.image}` 
-              : prize.image
-          }));
+          // 自动合并：商家+供应商一起合并，去重后限制为16
+          const normalizePrize = (prize: any) => {
+            const normalizedStock = prize.stock_quantity !== undefined ? Number(prize.stock_quantity) : 0;
+            const isDepleted = prize.is_depleted !== undefined
+              ? prize.is_depleted
+              : (prize.stock_quantity !== undefined ? (normalizedStock <= 0 ? 1 : 0) : 0);
+            const processedPrize = mapPrizeImage({
+              ...prize,
+              image: resolveImageUrl(prize.image || prize.pic_url || prize.prize_image, prize.id || prize.name),
+              stock_quantity: normalizedStock,
+              is_depleted: isDepleted
+            });
+            console.log(`奖品 ${prize.id} (${prize.name}): stock=${processedPrize.stock_quantity}, is_depleted=${processedPrize.is_depleted}`);
+            return processedPrize;
+          };
+
+          const merged = [
+            ...(data.merchant_prizes || []).map(normalizePrize),
+            ...(data.supplier_prizes || []).map(normalizePrize)
+          ];
+          const finalList: any[] = [];
+          const seen = new Set<number>();
+          for (const p of merged) {
+            const id = Number(p.id || 0);
+            if (id > 0 && !seen.has(id)) { seen.add(id); finalList.push(p); }
+            if (finalList.length >= 16) break;
+          }
           
           console.log('获取到配置信息:', configInfo);
-          console.log('获取到奖品数据:', allPrizes);
+          console.log('获取到奖品数据(自动合并, 限制16):', finalList);
           console.log('供应商奖品数量:', data.supplier_prizes && data.supplier_prizes.length ? data.supplier_prizes.length : 0);
           console.log('商家奖品数量:', data.merchant_prizes && data.merchant_prizes.length ? data.merchant_prizes.length : 0);
           
           this.setData({ 
-            currentPrizes: allPrizes,
+            currentPrizes: finalList,
             selectedAmount: amount,
             configId: configInfo.configId,
             configName: configInfo.configName,
             totalSupplierPrizes: configInfo.totalSupplierPrizes,
             totalMerchantPrizes: configInfo.totalMerchantPrizes,
-            totalPrizes: configInfo.totalPrizes
+            totalPrizes: configInfo.totalPrizes,
+            isDemoMode: finalList.length === 0
           });
           
           // 显示配置信息
@@ -440,7 +597,9 @@ Page({
   onAmountTap(e: any) {
     const amount = e.currentTarget.dataset.amount;
     console.log('点击金额按钮:', amount, '元');
-    // 只获取该金额对应的奖品信息，不关闭弹出层
+    // 先设置选中金额，确保可点击确认支付；再获取该金额对应的奖品信息
+    this.setData({ selectedAmount: amount });
+    // 不关闭弹出层
     this.getPrizesForAmount(amount);
   },
   // 选择金额并确认支付
@@ -464,7 +623,8 @@ Page({
     this.setData({ 
       showAmountSelector: false,
       selectedAmount: null,
-      currentPrizes: []
+      currentPrizes: [],
+      isDemoMode: false
     });
   },
 
@@ -576,73 +736,137 @@ Page({
   // 创建订单
   createOrder(): Promise<PayOrderData> {
     return new Promise((resolve, reject) => {
-      const token = wx.getStorageSync('token');
-      // 金额单位统一为分：selectAmount 已将金额转成分存入 lotteryAmount
-      let amount = Number(this.data.lotteryAmount) || 0;
-      // 兼容旧逻辑：如果 lotteryAmount 仍是元或未设置，则用 selectedAmount 转分
-      if (amount <= 0) {
-        const yuan = Number(this.data.selectedAmount || 1);
-        amount = Math.round(yuan * 100);
-      }
-      
-      // 获取设备码
-      const app = getApp();
-      const deviceCode = app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
-      
-      console.log('准备发起支付请求，金额:', amount, '分 (', (amount/100).toFixed(2), '元)');
-      console.log('设备码:', deviceCode);
-      console.log('请求URL:', config.apiUrl + config.api.createPayOrder);
-      
-      // 调用已有的后端接口创建订单
-      wx.request({
-        url: config.apiUrl + config.api.createPayOrder,
-        method: 'POST',
-        header: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        data: {
-          amount: amount, // 单位分
-          body: '抽奖支付', // 商品描述
-          user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
-          device_id: deviceCode, // 添加设备码
-          config_id: this.data.configId, // 添加分润配置ID
-          // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
-          force_real: 1
-        },
-        success: (res: any) => {
-          console.log('后端返回数据:', res.data);
-          if (res.data && res.data.code === 1) {
-            // 兼容两种返回结构：参数对象可能在 data 或 msg 中
-            const paymentData = (res.data.data && typeof res.data.data === 'object')
-              ? res.data.data
-              : ((res.data.msg && typeof res.data.msg === 'object') ? res.data.msg : null);
-            console.log('解析的支付数据:', paymentData);
-            if (!paymentData) {
-              reject(new Error('支付参数缺失'));
+      const sendCreate = (authToken: string) => {
+        // 金额单位统一为分：selectAmount 已将金额转成分存入 lotteryAmount
+        let amount = Number(this.data.lotteryAmount) || 0;
+        // 兼容旧逻辑：如果 lotteryAmount 仍是元或未设置，则用 selectedAmount 转分
+        if (amount <= 0) {
+          const yuan = Number(this.data.selectedAmount || 1);
+          amount = Math.round(yuan * 100);
+        }
+
+        // 获取设备码
+        const app = getApp();
+        const deviceCode = app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
+
+        console.log('准备发起支付请求，金额:', amount, '分 (', (amount/100).toFixed(2), '元)');
+        console.log('设备码:', deviceCode);
+        console.log('请求URL:', config.apiUrl + config.api.createPayOrder);
+
+        wx.request({
+          url: config.apiUrl + config.api.createPayOrder,
+          method: 'POST',
+          header: {
+            'Authorization': `Bearer ${authToken}`,
+            'Content-Type': 'application/json'
+          },
+          data: {
+            amount: amount, // 单位分
+            body: '抽奖支付', // 商品描述
+            user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
+            device_id: deviceCode, // 添加设备码
+            config_id: this.data.configId, // 添加分润配置ID
+            // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
+            force_real: 1
+          },
+          success: (res: any) => {
+            console.log('后端返回数据:', res.data);
+            // 如果401，则静默登录续期后重试一次
+            if (res.statusCode === 401 || (res.data && res.data.code === 401)) {
+              console.warn('Token无效或过期，尝试自动登录并重试创建订单');
+              wx.login({
+                success: (loginRes) => {
+                  const code = loginRes.code;
+                  wx.request({
+                    url: config.apiUrl + config.api.wechatLogin,
+                    method: 'POST',
+                    data: { code },
+                    success: (loginResp: any) => {
+                      const newToken = (loginResp.data && (loginResp.data.token || (loginResp.data.data && loginResp.data.data.token))) || '';
+                      if (newToken) {
+                        wx.setStorageSync('token', newToken);
+                        // 使用新token重试一次
+                        sendCreate(newToken);
+                      } else {
+                        reject(new Error('登录失败，未返回token'));
+                      }
+                    },
+                    fail: () => {
+                      reject(new Error('登录失败，请重试'));
+                    }
+                  });
+                },
+                fail: () => {
+                  reject(new Error('登录失败，请重试'));
+                }
+              });
               return;
             }
-            const isTest = typeof paymentData.package === 'string' && paymentData.package.indexOf('test') !== -1;
-            resolve({
-              orderId: paymentData.orderId,
-              timeStamp: paymentData.timeStamp,
-              nonceStr: paymentData.nonceStr,
-              package: paymentData.package,
-              signType: paymentData.signType,
-              paySign: paymentData.paySign,
-              // @ts-ignore
-              isTest
-            });
-          } else {
-            console.error('支付订单创建失败:', res.data);
-            reject(new Error((res.data && res.data.msg) || '创建订单失败'));
+
+            if (res.data && res.data.code === 1) {
+              // 兼容两种返回结构：参数对象可能在 data 或 msg 中
+              const paymentData = (res.data.data && typeof res.data.data === 'object')
+                ? res.data.data
+                : ((res.data.msg && typeof res.data.msg === 'object') ? res.data.msg : null);
+              console.log('解析的支付数据:', paymentData);
+              if (!paymentData) {
+                reject(new Error('支付参数缺失'));
+                return;
+              }
+              const isTest = typeof paymentData.package === 'string' && paymentData.package.indexOf('test') !== -1;
+              resolve({
+                orderId: paymentData.orderId,
+                timeStamp: paymentData.timeStamp,
+                nonceStr: paymentData.nonceStr,
+                package: paymentData.package,
+                signType: paymentData.signType,
+                paySign: paymentData.paySign,
+                // @ts-ignore
+                isTest
+              });
+            } else {
+              console.error('支付订单创建失败:', res.data);
+              reject(new Error((res.data && res.data.msg) || '创建订单失败'));
+            }
+          },
+          fail: (err) => {
+            console.error('请求失败:', err);
+            reject(new Error('网络请求失败'));
           }
-        },
-        fail: (err) => {
-          console.error('请求失败:', err);
-          reject(new Error('网络请求失败'));
-        }
-      });
+        });
+      };
+
+      const token = wx.getStorageSync('token');
+      if (!token) {
+        console.warn('本地token为空，先静默登录再创建订单');
+        wx.login({
+          success: (loginRes) => {
+            const code = loginRes.code;
+            wx.request({
+              url: config.apiUrl + config.api.wechatLogin,
+              method: 'POST',
+              data: { code },
+              success: (loginResp: any) => {
+                const newToken = (loginResp.data && (loginResp.data.token || (loginResp.data.data && loginResp.data.data.token))) || '';
+                if (newToken) {
+                  wx.setStorageSync('token', newToken);
+                  sendCreate(newToken);
+                } else {
+                  reject(new Error('登录失败，未返回token'));
+                }
+              },
+              fail: () => {
+                reject(new Error('登录失败，请重试'));
+              }
+            });
+          },
+          fail: () => {
+            reject(new Error('登录失败，请重试'));
+          }
+        });
+      } else {
+        sendCreate(token);
+      }
     });
   },
 
@@ -690,7 +914,49 @@ Page({
             resolve();
           } else {
             console.error('获取分享内容失败:', res.data);
-            reject(new Error('获取分享内容失败'));
+            // 若当前设备获取失败，仅在非线上环境尝试一次测试兜底设备
+            const env = require('../../config/environment.js');
+            if (!env || !env.IS_ONLINE) {
+              if (deviceId !== 'DEV_TEST_DEFAULT') {
+                const fallbackId = 'DEV_TEST_DEFAULT';
+                console.warn('尝试使用兜底设备获取分享内容:', fallbackId);
+                const app = getApp();
+                this.setData({ deviceId: fallbackId });
+                app.globalData.currentDeviceCode = fallbackId;
+                wx.setStorageSync('currentDeviceCode', fallbackId);
+                wx.setStorageSync('deviceCode', fallbackId);
+                // 再次请求兜底设备的分享内容
+                wx.request({
+                  url: config.apiUrl + config.api.getShareContent,
+                  method: 'GET',
+                  data: { device_id: fallbackId },
+                  success: (res2: any) => {
+                    if (res2.statusCode === 200 && res2.data && res2.data.code === 1) {
+                      const shareData2 = res2.data.data;
+                      let shareMediaUrl2 = '';
+                      if (shareData2.share_media_url && !shareData2.share_media_url.startsWith('http')) {
+                        shareMediaUrl2 = `${config.resourceDomain}${shareData2.share_media_url}`;
+                      } else {
+                        shareMediaUrl2 = shareData2.share_media_url || '';
+                      }
+                      const shareContent2 = { ...shareData2, share_media_url: shareMediaUrl2 };
+                      this.setData({ shareContent: shareContent2 });
+                      console.log('兜底设备分享内容已获取:', shareContent2);
+                      resolve();
+                    } else {
+                      reject(new Error('兜底设备分享内容获取失败'));
+                    }
+                  },
+                  fail: (err2: any) => {
+                    reject(err2);
+                  }
+                });
+              } else {
+                reject(new Error('获取分享内容失败'));
+              }
+            } else {
+              reject(new Error('获取分享内容失败'));
+            }
           }
         },
         fail: (err: any) => {
@@ -805,6 +1071,11 @@ Page({
       query: query,
       path: `/pages/timeline-share/timeline-share?device_id=${this.data.deviceId || ''}` // 跳转到朋友圈单页面
     };
+  },
+
+  // 环境设置入口已移除
+  goToEnvSettings() {
+    // 空实现，避免旧绑定报错
   },
 
   // 检查小程序版本更新（强制更新）

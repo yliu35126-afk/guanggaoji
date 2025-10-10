@@ -46,20 +46,20 @@
     </view>
 
     <!-- 订单列表项 -->
-    <view class="order-item" wx:for="{{orderList}}" wx:key="orderId" wx:for-item="order" wx:for-index="index" data-index="{{index}}" bindtap="showOrderDetail">
+    <view class="order-item" wx:for="{{orderList}}" wx:key="orderId" wx:for-item="orderItem" wx:for-index="index" data-index="{{index}}" bindtap="showOrderDetail">
       <!-- 订单头部 -->
       <view class="order-header">
         <view class="order-info">
-          <text class="order-id">订单号: {{order.orderId}}</text>
-          <text class="order-time">{{order.createTime}}</text>
+          <text class="order-id">订单号: {{orderItem.orderId}}</text>
+          <text class="order-time">{{orderItem.createTime}}</text>
         </view>
-        <view class="order-status status-{{order.status}}">
-          {{order.order_status === 4 ? '退款成功' :
-            (order.order_status === 3 ? '已取消订单' :
-              (order.pay_status === 'paid' ? 
-                (order.order_status === 2 ? '已完成' : 
-                  (order.order_status === 1 ? 
-                    (order.lotteryResult === 'winner' ? '已中奖' : '待抽奖') : '已支付')) 
+        <view class="order-status status-{{orderItem.status}}">
+          {{orderItem.order_status === 4 ? '退款成功' :
+            (orderItem.order_status === 3 ? '已取消订单' :
+              (orderItem.pay_status === 'paid' ? 
+                (orderItem.order_status === 2 ? '已完成' : 
+                  (orderItem.order_status === 1 ? 
+                    (orderItem.lotteryResult === 'winner' ? '已中奖' : '待抽奖') : '已支付')) 
                 : '待支付'))}}
         </view>
       </view>
@@ -72,68 +72,68 @@
         <view class="order-middle">
           <text class="product-name">抽奖机会</text>
           <text class="product-desc">支付即可获得一次抽奖机会</text>
-          <view class="prize-result" wx:if="{{order.pay_status === 'paid' && order.lotteryResult === 'winner'}}">
+          <view class="prize-result" wx:if="{{orderItem.pay_status === 'paid' && orderItem.lotteryResult === 'winner'}}">
             <text class="result-text">
-              中奖：{{order.prizeName}}
+              中奖：{{orderItem.prizeName}}
             </text>
           </view>
         </view>
         <view class="order-right">
-          <text class="amount">¥{{order.amount}}</text>
+          <text class="amount">¥{{orderItem.amount}}</text>
         </view>
       </view>
 
       <!-- 订单操作按钮 -->
       <view class="order-actions" catchtap="stopPropagation">
         <!-- 已取消订单：只显示复制订单号按钮 -->
-        <view wx:if="{{order.order_status === 3}}" class="action-buttons">
+        <view wx:if="{{orderItem.order_status === 3}}" class="action-buttons">
           <view>
-            <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+            <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
           </view>
         </view>
         
         <!-- 已支付但未完成的状态操作（排除已取消状态） -->
-        <view wx:elif="{{order.pay_status === 'paid' && order.order_status !== 2 && order.order_status !== 3}}" class="action-buttons">
+        <view wx:elif="{{orderItem.pay_status === 'paid' && orderItem.order_status !== 2 && orderItem.order_status !== 3}}" class="action-buttons">
           <!-- 如果已支付且order_status为0或1，显示抽奖和退款按钮 -->
-          <view wx:if="{{order.order_status === 0 || order.order_status === 1}}" class="pending-actions">
+          <view wx:if="{{orderItem.order_status === 0 || orderItem.order_status === 1}}" class="pending-actions">
             <!-- 如果没有抽奖结果，显示立即抽奖按钮 -->
-            <button wx:if="{{!order.lotteryResult || order.lotteryResult === '' || order.lotteryResult === null || order.lotteryResult === undefined}}" class="action-btn primary" data-index="{{index}}" bindtap="goToLottery" size="mini">立即抽奖</button>
+            <button wx:if="{{!orderItem.lotteryResult || orderItem.lotteryResult === '' || orderItem.lotteryResult === null || orderItem.lotteryResult === undefined}}" class="action-btn primary" data-index="{{index}}" bindtap="goToLottery" size="mini">立即抽奖</button>
             <!-- 如果已中奖，显示核销按钮 -->
-            <button wx:elif="{{order.lotteryResult === 'winner' && order.can_verify}}" class="action-btn primary" data-index="{{index}}" bindtap="verifyPrize" size="mini">核销奖品</button>
-            <button wx:elif="{{order.lotteryResult === 'winner' && order.can_verify}}" class="action-btn secondary" data-index="{{index}}" bindtap="scanVerify" size="mini">扫码核销</button>
+            <button wx:elif="{{orderItem.lotteryResult === 'winner' && orderItem.can_verify}}" class="action-btn primary" data-index="{{index}}" bindtap="verifyPrize" size="mini">核销奖品</button>
+            <button wx:elif="{{orderItem.lotteryResult === 'winner' && orderItem.can_verify}}" class="action-btn secondary" data-index="{{index}}" bindtap="scanVerify" size="mini">扫码核销</button>
             <!-- 复制订单号按钮放在中间位置 -->
-            <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+            <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
             <!-- 退款按钮放在最后（如果允许） -->
-            <button wx:if="{{order.can_refund}}" class="action-btn secondary" data-index="{{index}}" bindtap="requestRefund" size="mini">申请退款</button>
+            <button wx:if="{{orderItem.can_refund}}" class="action-btn secondary" data-index="{{index}}" bindtap="requestRefund" size="mini">申请退款</button>
           </view>
           <!-- 其他已支付状态的按钮 -->
           <view wx:else>
-            <button wx:if="{{order.can_refund}}" class="action-btn secondary" data-index="{{index}}" bindtap="requestRefund" size="mini">申请退款</button>
-            <button wx:if="{{order.can_verify && order.lotteryResult === 'winner'}}" class="action-btn primary" data-index="{{index}}" bindtap="verifyPrize" size="mini">核销奖品</button>
-            <button wx:if="{{order.can_verify && order.lotteryResult === 'winner'}}" class="action-btn secondary" data-index="{{index}}" bindtap="scanVerify" size="mini">扫码核销</button>
+            <button wx:if="{{orderItem.can_refund}}" class="action-btn secondary" data-index="{{index}}" bindtap="requestRefund" size="mini">申请退款</button>
+            <button wx:if="{{orderItem.can_verify && orderItem.lotteryResult === 'winner'}}" class="action-btn primary" data-index="{{index}}" bindtap="verifyPrize" size="mini">核销奖品</button>
+            <button wx:if="{{orderItem.can_verify && orderItem.lotteryResult === 'winner'}}" class="action-btn secondary" data-index="{{index}}" bindtap="scanVerify" size="mini">扫码核销</button>
             <!-- 复制订单号按钮 -->
-            <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+            <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
           </view>
         </view>
         
         <!-- 已完成状态的操作 -->
-        <view wx:elif="{{order.pay_status === 'paid' && order.order_status === 2}}" class="action-buttons">
-          <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
-          <button wx:if="{{order.verification_code && order.lotteryResult === 'winner'}}" class="action-btn primary" data-code="{{order.verification_code}}" bindtap="copyVerificationCode" size="mini">复制核销码</button>
-          <button wx:if="{{order.verification_code && order.lotteryResult === 'winner'}}" class="action-btn secondary" data-code="{{order.verification_code}}" bindtap="showVerificationQr" size="mini">核销二维码</button>
+        <view wx:elif="{{orderItem.pay_status === 'paid' && orderItem.order_status === 2}}" class="action-buttons">
+          <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+          <button wx:if="{{orderItem.verification_code && orderItem.lotteryResult === 'winner'}}" class="action-btn primary" data-code="{{orderItem.verification_code}}" bindtap="copyVerificationCode" size="mini">复制核销码</button>
+          <button wx:if="{{orderItem.verification_code && orderItem.lotteryResult === 'winner'}}" class="action-btn secondary" data-code="{{orderItem.verification_code}}" bindtap="showVerificationQr" size="mini">核销二维码</button>
         </view>
         
         <!-- 待支付状态的操作 -->
         <view wx:else class="action-buttons">
           <!-- 如果是待支付状态（order_status === 0），显示继续支付和取消订单按钮 -->
-          <view wx:if="{{order.order_status === 0}}" class="pending-actions">
+          <view wx:if="{{orderItem.order_status === 0}}" class="pending-actions">
             <button class="action-btn primary" data-index="{{index}}" bindtap="continuePay" size="mini">继续支付</button>
-            <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+            <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
             <button class="action-btn secondary" data-index="{{index}}" bindtap="cancelOrder" size="mini">取消订单</button>
           </view>
           <!-- 其他状态只显示复制订单号 -->
           <view wx:else>
-            <button class="action-btn secondary" data-orderid="{{order.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
+            <button class="action-btn secondary" data-orderid="{{orderItem.orderId}}" bindtap="copyOrderId" size="mini">复制订单号</button>
           </view>
         </view>
       </view>

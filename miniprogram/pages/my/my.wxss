@@ -147,6 +147,21 @@ page {
   box-shadow: 0 -4rpx 0 #FF9800, 0 4rpx 0 #FF9800;
 }
 
+/* 环境设置图标 */
+.env-icon {
+  background: #9C27B0;
+  position: relative;
+}
+.env-icon::before {
+  content: '⚙';
+  color: white;
+  font-size: 28rpx;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
 .menu-text {
   color: #333;
   font-size: 32rpx;

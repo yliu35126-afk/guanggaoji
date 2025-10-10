@@ -232,7 +232,7 @@ Page({
         if (res.confirm) {
           const app = getApp<IAppOption>();
           if (app.globalData.socketTask) {
-            app.globalData.socketTask.close({
+            app.globalData.socketTask?.close?.({
               code: 1000,
               reason: '用户主动断开'
             });

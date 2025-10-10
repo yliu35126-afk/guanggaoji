@@ -31,6 +31,11 @@
         <text class="detail-label" style="color: #000000;">付款时间</text>
         <text class="detail-value" style="color: #000000;">{{paymentTime}}</text>
       </view>
+      <!-- 设备码：紧贴付款时间下方显示 -->
+      <view class="detail-row">
+        <text class="detail-label" style="color: #000000;">设备码</text>
+        <text class="detail-value" style="color: #000000;">{{deviceCode || '未设置'}}</text>
+      </view>
     </view>
   </view>
   
@@ -77,9 +82,9 @@
     <!-- 奖品信息 -->
     <view class="prize-info" wx:if="{{winResult}}">
       <!-- 奖品图片 -->
-      <view class="prize-image-container" wx:if="{{winResult.image || (winResult.prize_info && winResult.prize_info.image)}}">
+      <view class="prize-image-container" wx:if="{{winResult && winResult.image}}">
         <image class="prize-image" 
-               src="{{winResult.image || winResult.prize_info.image}}" 
+               src="{{winResult.image}}" 
                mode="aspectFit"></image>
       </view>
       
@@ -223,6 +228,7 @@
             bindloadstart="onVideoLoadStart"
             bindloadedmetadata="onVideoLoad"
             bindcanplay="onVideoCanPlay"
+            bindwaiting="onVideoWaiting"
             bindtimeupdate="onVideoTimeUpdate"
             bindplay="onVideoPlay"
             bindpause="onVideoPause"

@@ -58,6 +58,8 @@
         </view>
         <view class="arrow-icon"></view>
       </view>
+
+      <!-- 环境设置入口已移除（审核要求） -->
     </view>
   </view>
 </view>

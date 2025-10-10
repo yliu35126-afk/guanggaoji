@@ -1,6 +1,8 @@
 // app.ts
-// @ts-ignore
-const deviceSimulator = require('./utils/mock-device.js');
+// 生产环境 - 禁用模拟器
+// const deviceSimulator = require('./utils/mock-device.js');
+
+console.log("当前模式：生产模式（非模拟）✅");
 
 App<IAppOption>({
   globalData: {
@@ -10,8 +12,10 @@ App<IAppOption>({
     socketTask: undefined, // WebSocket任务
     currentDeviceCode: undefined, // 当前设备码
     deviceStatus: undefined, // 设备状态
-    isSimulationMode: false, // 模拟模式标志 - 改为false启用真实连接
+    // isSimulationMode: false, // 模拟模式标志 - 生产环境禁用模拟模式
     heartbeatTimer: undefined, // 心跳定时器
+    isConnecting: false, // 连接中的防抖标志
+    lastConnectAt: 0, // 上次尝试连接时间戳
   },
 
   onLaunch(options) {
@@ -34,6 +38,14 @@ App<IAppOption>({
         // 发送 res.code 到后台换取 openId, sessionKey, unionId
       },
     })
+
+    // 移除启动环境提示与切换入口，配置改由代理/后端统一管理
+    try {
+      const env = require('./config/environment.js');
+      // 不再弹窗或跳转到环境设置页
+      const _cur = env.getCurrentConfig && env.getCurrentConfig();
+      console.log('当前环境配置（仅日志）：', _cur);
+    } catch (e) { /* 忽略环境日志异常 */ }
   },
 
   onShow(options) {
@@ -57,13 +69,34 @@ App<IAppOption>({
         console.log('扫描小程序码进入');
         const scene = decodeURIComponent((options.query && options.query.scene) ? options.query.scene : '');
         console.log('扫码参数:', scene); // 例如: d=DEVICE_001
-        
+
+        // 兼容：若 scene 直接是设备码（如 DEV_XXXX），不含键值对
+        if (scene && /^DEV_[A-F0-9]+$/i.test(scene)) {
+          console.log('识别到纯设备码格式scene，直接使用:', scene);
+          this.globalData.scanParams = { ...this.globalData.scanParams, device_id: scene, device: scene, deviceCode: scene };
+          this.globalData.currentDeviceCode = scene;
+          try {
+            wx.setStorageSync('currentDeviceCode', scene);
+            wx.setStorageSync('deviceCode', scene);
+          } catch (e) { /* 忽略存储异常 */ }
+          if (this.connectWebSocket) {
+            this.connectWebSocket(scene);
+          }
+          console.log('最终扫码参数(纯设备码):', this.globalData.scanParams);
+          return;
+        }
+
         // 解析设备码
         const params = this.parseScene ? this.parseScene(scene) : {};
         if (params.d) {
           console.log('检测到设备码:', params.d);
           // 存储设备码到全局数据
-          this.globalData.scanParams = { ...this.globalData.scanParams, deviceCode: params.d };
+          this.globalData.scanParams = { ...this.globalData.scanParams, device_id: params.d, device: params.d, deviceCode: params.d };
+          this.globalData.currentDeviceCode = params.d;
+          try {
+            wx.setStorageSync('currentDeviceCode', params.d);
+            wx.setStorageSync('deviceCode', params.d);
+          } catch (e) { /* 忽略存储异常 */ }
           // 自动连接WebSocket
           if (this.connectWebSocket) {
             this.connectWebSocket(params.d);
@@ -122,201 +155,116 @@ App<IAppOption>({
   connectWebSocket(deviceCode: string) {
     console.log('开始连接设备WebSocket:', deviceCode);
     
-    // 检查是否为模拟模式
-    if (this.globalData.isSimulationMode) {
-      console.log('🔄 启用模拟模式');
-      if (this.connectMockDevice) {
-        this.connectMockDevice(deviceCode);
-      }
-      return;
-    }
-    
-    // 实际的WebSocket连接代码（真实环境使用）
+    // 生产环境 - 直接使用真实WebSocket连接
     if (this.connectRealWebSocket) {
       this.connectRealWebSocket(deviceCode);
     }
-  },
-
-  // 连接模拟设备
-  connectMockDevice(deviceCode: string) {
-    console.log('🎭 连接模拟设备:', deviceCode);
-    
-    // 模拟 socketTask 对象
-    const mockSocketTask = {
-      send: (options: any) => {
-        console.log('📤 模拟发送数据:', options.data);
-        try {
-          let message: any = {};
-          const data = options.data;
-          
-          // 处理Socket.IO格式消息 (42[event, data])
-          if (typeof data === 'string' && data.startsWith('42')) {
-            const jsonPart = data.substring(2); // 移除 "42" 前缀
-            const socketIOMessage = JSON.parse(jsonPart);
-            const event = socketIOMessage[0];
-            const eventData = socketIOMessage[1];
-            
-            console.log('🎮 Socket.IO事件:', event, eventData);
-            
-            // 根据事件类型处理
-            if (event === 'start_lottery') {
-              console.log('🎲 开始模拟抽奖...');
-              console.log('📝 接收到的游戏参数:', eventData);
-              
-              const self = this;
-              
-              // 1. 立即发送确认指令已发送
-              setTimeout(() => {
-                const sentConfirm = {
-                  event: 'lottery_sent',
-                  data: {
-                    device_id: eventData.device_id,
-                    message: '抽奖指令已发送到设备'
-                  }
-                };
-                console.log('📤 发送lottery_sent事件:', sentConfirm);
-                if (self.handleDeviceMessage) {
-                  self.handleDeviceMessage(sentConfirm);
-                }
-              }, 500);
-              
-              // 2. 1秒后发送游戏开始通知
-              setTimeout(() => {
-                const gameStarted = {
-                  event: 'game_started', 
-                  data: {
-                    device_id: eventData.device_id,
-                    game_type: eventData.game_type,
-                    message: '游戏已在设备上开始'
-                  }
-                };
-                console.log('🎮 发送game_started事件:', gameStarted);
-                if (self.handleDeviceMessage) {
-                  self.handleDeviceMessage(gameStarted);
-                }
-              }, 1500);
-              
-              // 3. 5秒后发送抽奖结果
-              setTimeout(() => {
-                const lotteryResult = {
-                  event: 'lottery_result',
-                  data: {
-                    device_id: eventData.device_id,
-                    result: '一等奖',
-                    prize_name: '华为Mate60 Pro',
-                    prize_value: '6999元',
-                    lottery_id: 'LOTTERY_' + Date.now(),
-                    user_id: eventData.user_id,
-                    openid: eventData.openid,
-                    timestamp: Date.now()
-                  }
-                };
-                console.log('🎉 发送lottery_result事件:', lotteryResult);
-                if (self.handleDeviceMessage) {
-                  self.handleDeviceMessage(lotteryResult);
-                }
-              }, 5000);
-            }
-            
-            if (options.success) options.success();
-          } else {
-            // 处理普通JSON消息
-            message = JSON.parse(data);
-            deviceSimulator.simulateCommand(message.command);
-            if (options.success) options.success();
-          }
-        } catch (error) {
-          console.error('模拟发送失败:', error);
-          if (options.fail) options.fail(error);
-        }
-      },
-      close: (options: any) => {
-        console.log('🔌 模拟关闭连接');
-        deviceSimulator.stopSimulation();
-        this.globalData.socketTask = undefined;
-        this.globalData.currentDeviceCode = undefined;
-        this.globalData.deviceStatus = undefined;
-        if (options && options.success) options.success();
-      }
-    };
-    
-    // 存储模拟连接
-    this.globalData.socketTask = mockSocketTask as any;
-    this.globalData.currentDeviceCode = deviceCode;
-    
-    // 启动模拟器
-    deviceSimulator.startSimulation(deviceCode);
   },
 
   // 连接真实WebSocket（生产环境使用）
   connectRealWebSocket(deviceCode: string) {
     console.log('🌐 连接真实WebSocket设备:', deviceCode);
 
+    // 防抖：避免 onLaunch/onShow 等多次触发导致并发连接
+    const nowTs = Date.now();
+    if (this.globalData.isConnecting && (nowTs - (this.globalData.lastConnectAt || 0) < 4000)) {
+      console.log('⏳ 正在连接中，忽略重复请求');
+      return;
+    }
+    this.globalData.isConnecting = true;
+    this.globalData.lastConnectAt = nowTs;
+
     // 关闭之前的连接
     if (this.globalData.socketTask) {
       try {
         // 兼容 weapp.socket.io 或原生 SocketTask
-        if ((this.globalData.socketTask as any).disconnect) {
-          (this.globalData.socketTask as any).disconnect();
-        } else if ((this.globalData.socketTask as any).close) {
-          (this.globalData.socketTask as any).close({ code: 1000, reason: '主动关闭' });
+        if ((this.globalData.socketTask as any)?.disconnect) {
+          try { (this.globalData.socketTask as any).disconnect?.(); } catch (e) { console.log('断开失败（忽略）:', e); }
+        } else if ((this.globalData.socketTask as any)?.close) {
+          try { (this.globalData.socketTask as any).close?.({ code: 1000, reason: '主动关闭' }); } catch (e) { console.log('关闭失败（忽略）:', e); }
         }
       } catch (e) {
         console.log('关闭旧连接异常（忽略）:', e);
       }
+      // 清理全局状态
+      this.globalData.socketTask = undefined;
+      this.globalData.currentDeviceCode = undefined;
     }
 
-    const config = require('./config/api.js');
+    const envConfig = require('./config/environment.js');
+    const apiConfig = require('./config/api.js');
 
-    // 从 wsUrl 中拆出域名和路径前缀，生成候选连接路径
-    const full = (config.wsUrl || '').replace(/\/+$/, '');
-    const host = full.replace(/^(\w+:\/\/[^\/]+).*$/, '$1'); // 例如 wss://yiqilishi.com.cn
-    const prefixMatch = full.match(/\/\/[^\/]+(\/.*)/);
-    const prefix = prefixMatch && prefixMatch[1] ? prefixMatch[1].replace(/\/+$/, '') : '';
+    // 统一使用完整 Socket.IO 地址，不强制附加 Engine.IO 参数
+    const baseUrl = apiConfig.wsUrl || envConfig.websocketUrl || 'ws://127.0.0.1:3001/socket.io/';
+    // 补齐 Engine.IO 必需的握手参数，避免服务端拒绝连接
+    const wsUrl = `${baseUrl}?EIO=4&transport=websocket&deviceCode=${encodeURIComponent(deviceCode)}`;
+    
+    console.log('🔗 尝试连接WebSocket:', wsUrl);
 
-    // 候选路径：优先使用配置里的前缀，其次回退到根路径
-    const pathCandidates = [] as string[];
-    if (prefix) pathCandidates.push(`${prefix}/socket.io`);
-    pathCandidates.push('/socket.io');
+    // 添加连接超时处理
+    let connectTimeout: any;
+    let isConnected = false;
 
-    const tryConnect = (index: number) => {
-      if (index >= pathCandidates.length) {
-        console.error('所有WebSocket路径均连接失败');
+    const socketTask = wx.connectSocket({
+      url: wsUrl,
+      protocols: ['websocket'],
+      success: () => {
+        console.log('WebSocket连接请求发送成功');
+        // 设置连接超时（10秒）
+        connectTimeout = setTimeout(() => {
+          if (!isConnected) {
+            console.error('WebSocket连接超时');
+            // 错误分支不主动关闭连接，改为提示并尝试轻量重连
+            wx.showToast({ title: '设备连接超时', icon: 'none' });
+            // 复位连接标志
+            this.globalData.isConnecting = false;
+            // 延迟重连，避免并发与抖动
+            setTimeout(() => {
+              if (!this.globalData.socketTask) {
+                try {
+                  this.connectRealWebSocket(deviceCode);
+                } catch (e) {
+                  console.log('重连失败（忽略）:', e);
+                }
+              }
+            }, 2000);
+          }
+        }, 10000);
+      },
+      fail: (error) => {
+        console.error('WebSocket连接失败:', error);
         wx.showToast({ title: '设备连接失败', icon: 'none' });
-        // 连接失败时启用模拟模式
-        this.globalData.isSimulationMode = true;
-        if (this.connectMockDevice) this.connectMockDevice(deviceCode);
+        this.globalData.isConnecting = false;
         return;
       }
+    }) as unknown as WechatMiniprogram.SocketTask;
 
-      const path = pathCandidates[index];
-      const wsUrl = `${host}${path}/?EIO=4&transport=websocket&deviceCode=${deviceCode}`;
-      console.log(`尝试WebSocket连接: [${index + 1}/${pathCandidates.length}]`, wsUrl);
+    // 加强类型保护：若返回空对象，立即终止并提示
+    if (!socketTask) {
+      console.error('connectSocket 返回空对象');
+      this.globalData.isConnecting = false;
+      wx.showToast({ title: '设备连接失败', icon: 'none' });
+      return;
+    }
 
-      const socketTask = wx.connectSocket({
-        url: wsUrl,
-        protocols: ['websocket'],
-        success: () => {
-          console.log('WebSocket连接请求发送成功');
-        },
-        fail: (error) => {
-          console.error('WebSocket连接失败:', error);
-          // 尝试下一个候选路径
-          tryConnect(index + 1);
-        }
-      });
+    // 监听WebSocket事件（方法可选链，避免“可能为未定义的对象”）
+    socketTask?.onOpen?.(() => {
+      console.log('✅ WebSocket连接已打开');
+      isConnected = true;
+      if (connectTimeout) {
+        clearTimeout(connectTimeout);
+        connectTimeout = null;
+      }
+      
+      this.globalData.socketTask = socketTask;
+      this.globalData.currentDeviceCode = deviceCode;
+      this.globalData.isConnecting = false;
 
-      // 监听WebSocket事件
-      socketTask.onOpen(() => {
-        console.log('✅ WebSocket连接已打开');
-        this.globalData.socketTask = socketTask;
-        this.globalData.currentDeviceCode = deviceCode;
+      wx.showToast({ title: '设备连接成功', icon: 'success' });
+      // 不再在 onOpen 主动发送 Socket.IO 连接帧，由收到 Engine.IO 握手(0) 后统一发送
+    });
 
-        wx.showToast({ title: '设备连接成功', icon: 'success' });
-        // 等待服务器握手
-      });
-
-      socketTask.onMessage((res) => {
+      socketTask?.onMessage?.((res) => {
         console.log('📨 收到WebSocket消息:', res.data);
         try {
           const data = res.data as string;
@@ -326,16 +274,32 @@ App<IAppOption>({
             const engineData = JSON.parse(data.substring(1));
             console.log('🤝 Engine.IO握手:', engineData.sid);
             // 发送Socket.IO连接消息
-            socketTask.send({ data: '40' });
+            socketTask?.send?.({ data: '40' });
           } else if (data === '2') {
-            // ping -> pong
-            socketTask.send({ data: '3' });
+            // ping -> pong（仅被动响应，不主动发送 ping）
+            socketTask?.send?.({ data: '3' });
           } else if (data === '3') {
             // pong
           } else if (data.startsWith('40')) {
             // Socket.IO连接确认
             console.log('🔗 Socket.IO连接已建立');
             if (this.startHeartbeat) this.startHeartbeat(socketTask);
+
+            // 加入设备房间（用户加入），确保接收设备广播
+            try {
+              const joinPayload = ['user_join', {
+                device_id: deviceCode,
+                user_info: {
+                  nickName: (this.globalData.userInfo && (this.globalData.userInfo as any).nickName) || '',
+                  openid: (this.globalData.userInfo && (this.globalData.userInfo as any).openid) || ''
+                }
+              }];
+              const joinMessage = `42${JSON.stringify(joinPayload)}`;
+              socketTask.send({ data: joinMessage });
+              console.log('➡️ 已发送 user_join 加入设备房间');
+            } catch (e) {
+              console.log('发送 user_join 失败（忽略）:', e);
+            }
 
             // 发送设备认证消息
             const authMessage = `42${JSON.stringify(['device_auth', {
@@ -362,27 +326,72 @@ App<IAppOption>({
 
       socketTask.onError((error) => {
         console.error('❌ WebSocket错误:', error);
-        // 清理连接状态并尝试下一个候选路径
-        this.globalData.socketTask = undefined;
-        this.globalData.currentDeviceCode = undefined;
-        tryConnect(index + 1);
+        try {
+          console.log('❌ 错误详情: errMsg=', (error as any)?.errMsg || '');
+        } catch (_) { /* 忽略 */ }
+        
+        // 清理超时定时器
+        if (connectTimeout) {
+          clearTimeout(connectTimeout);
+          connectTimeout = null;
+        }
+        
+      // 清理连接状态
+      this.globalData.socketTask = undefined;
+      this.globalData.currentDeviceCode = undefined;
+      this.globalData.isConnecting = false;
+        
+        // 检查错误类型并提供更具体的提示
+        const errorMsg = error.errMsg || '';
+        if (errorMsg.includes('未完成的操作') || errorMsg.includes('operation not completed')) {
+          console.log('🔄 检测到"未完成的操作"错误，尝试重新连接...');
+          // 延迟重连，避免频繁连接
+          setTimeout(() => {
+            if (this.reconnectWebSocket) {
+              this.reconnectWebSocket(deviceCode, 1);
+            }
+          }, 2000);
+        } else {
+          wx.showToast({ title: '设备连接失败', icon: 'none' });
+        }
       });
 
       socketTask.onClose((res) => {
         console.log('🔌 WebSocket连接已关闭:', res);
-        if (this.stopHeartbeat) this.stopHeartbeat();
-        this.globalData.socketTask = undefined;
-        this.globalData.currentDeviceCode = undefined;
-        wx.showToast({ title: '设备连接已断开', icon: 'none', duration: 3000 });
+        try {
+          const code = (res as any)?.code;
+          const reason = (res as any)?.reason;
+          console.log(`🔌 关闭详情: code=${code ?? ''}, reason=${reason ?? ''}`);
+        } catch (_) { /* 忽略 */ }
+        
+        // 清理超时定时器
+        if (connectTimeout) {
+          clearTimeout(connectTimeout);
+          connectTimeout = null;
+        }
+        
+      if (this.stopHeartbeat) this.stopHeartbeat();
+      this.globalData.socketTask = undefined;
+      this.globalData.currentDeviceCode = undefined;
+      this.globalData.isConnecting = false;
+        
+        // 非主动关闭：在抽奖等待中自动重连并保持等待UI
+        if (res.code !== 1000) {
+          const pages = getCurrentPages();
+          const currentPage: any = pages.length ? pages[pages.length - 1] : undefined;
+          const waiting = !!(currentPage?.data?.showLotteryLoading) && !currentPage?.data?.isLotteryFinished;
+          if (waiting && this.reconnectWebSocket) {
+            console.log('抽奖等待中发生断开，启动自动重连');
+            this.reconnectWebSocket(deviceCode, 0);
+          } else {
+            wx.showToast({ title: '设备连接已断开', icon: 'none', duration: 3000 });
+          }
+        }
       });
 
       // 保存socketTask到全局（在连接打开时会再次设置）
       this.globalData.socketTask = socketTask;
       this.globalData.currentDeviceCode = deviceCode;
-    };
-
-    // 启动第一次尝试
-    tryConnect(0);
   },
 
   // 处理设备消息
@@ -447,20 +456,25 @@ App<IAppOption>({
   reconnectWebSocket(deviceCode: string, retryCount = 0) {
     const maxRetries = 3;
     if (retryCount >= maxRetries) {
-      console.log('WebSocket重连次数已达上限，启用模拟模式');
-      this.globalData.isSimulationMode = true;
-      if (this.connectMockDevice) {
-        this.connectMockDevice(deviceCode);
-      }
+      console.log('WebSocket重连次数已达上限，连接失败');
+      wx.showToast({
+        title: '设备连接失败，请重新扫码',
+        icon: 'error'
+      });
       return;
     }
 
-    console.log(`尝试重连WebSocket，第${retryCount + 1}次`);
+    console.log(`🔄 尝试重连WebSocket，第${retryCount + 1}次，设备码: ${deviceCode}`);
+    
+    // 使用递增延迟策略：2秒、4秒、6秒
+    const delay = (retryCount + 1) * 2000;
+    
     setTimeout(() => {
-      if (this.connectWebSocket) {
-        this.connectWebSocket(deviceCode);
+      // 直接调用真实连接方法，避免模拟器判断
+      if (this.connectRealWebSocket) {
+        this.connectRealWebSocket(deviceCode);
       }
-    }, (retryCount + 1) * 2000);
+    }, delay);
   },
 
   // 触发全局事件
@@ -510,39 +524,16 @@ App<IAppOption>({
     return params;
   },
 
-  // 启动心跳
+  // 启动心跳（改为被动模式：仅在收到服务器 ping(2) 时回复 pong(3)）
   startHeartbeat(socketTask: WechatMiniprogram.SocketTask) {
     // 清除之前的心跳定时器
     if (this.stopHeartbeat) {
       this.stopHeartbeat();
     }
     
-    console.log('💓 启动心跳定时器 (间隔12秒，确保在20秒超时前响应)');
-    
-    // 每12秒发送一次心跳，确保远小于20秒的pingTimeout
-    this.globalData.heartbeatTimer = setInterval(() => {
-      if (socketTask && this.globalData.socketTask) {
-        console.log('💓 发送主动心跳ping (保持连接活跃)');
-        socketTask.send({
-          data: '2', // Engine.IO ping消息
-          success: () => {
-            console.log('💓 主动心跳ping发送成功 ✅');
-          },
-          fail: (error) => {
-            console.error('💓 主动心跳ping发送失败 ❌:', error);
-            console.log('💓 心跳失败，可能连接已断开');
-            if (this.stopHeartbeat) {
-              this.stopHeartbeat();
-            }
-          }
-        });
-      } else {
-        console.log('💓 WebSocket已断开，停止心跳定时器');
-        if (this.stopHeartbeat) {
-          this.stopHeartbeat();
-        }
-      }
-    }, 12000); // 12秒间隔，远小于20秒超时
+    console.log('💓 心跳改为被动模式：收到 ping(2) 时回复 pong(3)，不再主动发送 ping');
+    // 不设置主动心跳定时器
+    this.globalData.heartbeatTimer = undefined as any;
   },
 
   // 停止心跳

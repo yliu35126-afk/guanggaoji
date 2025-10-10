@@ -119,6 +119,18 @@ page {
   flex-shrink: 0; /* 不允许压缩 */
 }
 
+/* 设备码展示（替代重试加入房间按钮） */
+.device-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 20rpx;
+}
+.device-code-text {
+  font-size: 24rpx;
+  color: rgba(0,0,0,0.6);
+}
+
 /* 虚线分隔 */
 .dotted-divider {
   height: 2rpx;

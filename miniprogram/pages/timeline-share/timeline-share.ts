@@ -1,6 +1,7 @@
 // pages/timeline-share/timeline-share.ts
 // 朋友圈分享单页面
 const config = require('../../config/api.js');
+import { resolveImageUrl } from '../../utils/image';
 
 Page({
   data: {
@@ -179,20 +180,24 @@ Page({
 
   // 分享给朋友
   onShareAppMessage() {
+    const src = this.data.mediaType === 'image' ? (this.data.mediaUrl || '') : '';
+    const imageUrl = resolveImageUrl(src, 'timeline-share');
     return {
       title: this.data.shareTitle || '异企趣玩 - 抽奖活动火热进行中！',
       desc: this.data.shareText || '快来一起抽奖，好运等着你！',
       path: '/pages/index/index', // 分享后进入首页
-      imageUrl: this.data.mediaType === 'image' ? this.data.mediaUrl : ''
+      imageUrl
     };
   },
 
   // 分享到朋友圈
   onShareTimeline() {
+    const src = this.data.mediaType === 'image' ? (this.data.mediaUrl || '') : '';
+    const imageUrl = resolveImageUrl(src, 'timeline-share');
     return {
       title: this.data.shareTitle || '异企趣玩 - 抽奖活动火热进行中！',
       path: '/pages/index/index', // 分享后进入首页
-      imageUrl: this.data.mediaType === 'image' ? this.data.mediaUrl : ''
+      imageUrl
     };
   }
 });

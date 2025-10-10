@@ -3,6 +3,7 @@ const apiConfig = require('../../config/api.js');
 
 Page({
   data: {
+    isRelease: false,
     userInfo: null as any,
     isLoggedIn: false,
     loginFromOrders: false, // 标记是否从订单记录点击进来的登录
@@ -69,7 +70,19 @@ Page({
   },
 
   onShow() {
+    // 检测是否为发布版，用于隐藏环境设置入口
+    try {
+      const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
+      const ver = info && info.miniProgram && info.miniProgram.envVersion;
+      const env = require('../../config/environment.js');
+      this.setData({ isRelease: ver === 'release', isOnline: env.IS_ONLINE });
+    } catch (_) {}
     this.checkLoginStatus()
+  },
+
+  // 环境设置入口已移除（审核要求）
+  goToEnvSettings() {
+    // 保留空实现以兼容旧模板绑定，不执行任何操作
   },
 
   // 检查登录状态

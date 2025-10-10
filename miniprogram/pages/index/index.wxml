@@ -1,6 +1,7 @@
 <!--index.wxml-->
 <navigation-bar title="异企趣玩" back="{{false}}" color="white" background="transparent"></navigation-bar>
 <view class="lottery-container">
+  <!-- 环境设置浮动入口已移除（审核要求） -->
   <!-- 背景装饰 -->
   <view class="bg-decoration">
     <view class="lantern lantern-left"></view>
@@ -68,9 +69,9 @@
           <text class="prizes-subtitle" wx:if="{{selectedAmount}}">¥{{selectedAmount}}元专区</text>
         </view>
         <scroll-view class="prizes-scroll" scroll-y="{{true}}" wx:if="{{currentPrizes.length > 0}}">
-          <view class="prize-item" wx:for="{{currentPrizes}}" wx:for-item="prize" wx:key="id">
+          <view class="prize-item {{prize.is_depleted == 1 ? 'depleted' : ''}}" wx:for="{{currentPrizes}}" wx:for-item="prize" wx:key="id">
             <image 
-              class="prize-image" 
+              class="prize-image {{prize.is_depleted == 1 ? 'depleted' : ''}}" 
               src="{{prize.image}}" 
               mode="aspectFill"
               lazy-load="{{true}}"
@@ -82,10 +83,19 @@
                 <text class="prize-original-price">¥{{prize.original_price}}</text>
               </view>
             </view>
+            <!-- 库存耗尽遮罩 -->
+            <view class="depleted-mask" wx:if="{{prize.is_depleted == 1}}">
+              奖池已送完
+            </view>
           </view>
         </scroll-view>
         <view class="no-prizes" wx:else>
-          <text>请选择金额查看奖品</text>
+          <block wx:if="{{selectedAmount && currentPrizes.length === 0}}">
+            <text class="demo-tip">该金额暂无配置奖品</text>
+          </block>
+          <block wx:else>
+            <text>请选择金额查看奖品</text>
+          </block>
         </view>
       </view>
     </view>
