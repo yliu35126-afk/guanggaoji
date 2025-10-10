@@ -35,7 +35,11 @@ class DeviceRepository {
         onError: (String) -> Unit
     ) {
         val deviceId = DeviceUtils.getDeviceId(context)
-        val installLocation = DeviceUtils.getInstallLocation()
+        // 组装更可读的网络信息（尽量不依赖定位权限，取不到SSID/BSSID时回退为“-”）
+        val ssid = NetworkUtils.getCurrentWifiSsid(context) ?: "-"
+        val bssid = NetworkUtils.getCurrentWifiBssid(context) ?: "-"
+        val ip = NetworkUtils.getLocalIpV4(context) ?: "-"
+        val installLocation = "Android设备 | WiFi:${ssid}(${bssid}) | IP:${ip}"
         val merchant = DeviceUtils.getMerchantInfo()
         
         Log.d(TAG, "正在注册设备: $deviceId")

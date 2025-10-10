@@ -29,6 +29,7 @@ class PrizeRepository {
         page: Int = 1,
         limit: Int = 16, // 获取16个奖品用于填满格子
         deviceId: String,
+        configId: String,
         onSuccess: (List<Prize>) -> Unit,
         onError: (String) -> Unit,
         onDeviceNotBound: ((String) -> Unit)? = null
@@ -37,7 +38,8 @@ class PrizeRepository {
         Log.d(TAG, "deviceId参数: '$deviceId'")
         Log.d(TAG, "deviceId是否为空: ${deviceId.isEmpty()}")
         
-        ApiManager.apiService.getPrizeList(page, limit, 1, deviceId)
+        // 改用支持分润配置的接口，避免未绑定导致空列表
+        ApiManager.apiService.getProfitPrizes(deviceId, configId, limit)
             .enqueue(object : Callback<PrizeListResponse> {
                 override fun onResponse(
                     call: Call<PrizeListResponse>,
@@ -47,7 +49,14 @@ class PrizeRepository {
                         val result = response.body()
                         if (result != null && result.code == 1) {
                             Log.d(TAG, "获取奖品列表成功: ${result.data.list.size}个奖品")
-                            onSuccess(result.data.list)
+                            // 归一化：为 supplier 与库存字段提供安全默认值
+                            val normalized = result.data.list.map { p ->
+                                val supplierName = p.supplier?.takeIf { it.isNotBlank() } ?: "系统默认"
+                                val stock = p.stockQuantity
+                                val depleted = if (stock <= 0) 1 else p.isDepleted
+                                p.copy(supplier = supplierName, stockQuantity = stock, isDepleted = depleted)
+                            }
+                            onSuccess(normalized)
                         } else {
                             val errorMsg = result?.msg ?: "获取奖品列表失败"
                             Log.e(TAG, "API返回错误: $errorMsg")
@@ -146,17 +155,17 @@ class PrizeRepository {
                     if (response.isSuccessful) {
                         val result = response.body()
                         if (result != null && result.code == 1) {
-                            // 直接使用返回的奖品列表，添加完整URL前缀
-                            val prefix = com.example.myapplication.network.ApiManager.baseUrl.removeSuffix("/")
-                            val prizeList = result.data.list.map { prize ->
-                                prize.copy(
-                                    prizeImage = "$prefix${prize.prizeImage}"
-                                )
+                            // 统一补齐 supplier 与库存默认值，避免空值导致崩溃
+                            val prizeList = result.data.list
+                            val normalized = prizeList.map { p ->
+                                val supplierName = p.supplier?.takeIf { it.isNotBlank() } ?: "系统默认"
+                                val stock = p.stockQuantity
+                                val depleted = if (stock <= 0) 1 else p.isDepleted
+                                p.copy(supplier = supplierName, stockQuantity = stock, isDepleted = depleted)
                             }
-                            
-                            Log.d(TAG, "获取分润奖品数据成功: ${prizeList.size}个奖品")
-                            Log.d(TAG, "奖品详情: ${prizeList.map { "${it.prizeName}(sort:${it.sort}, type:${it.type})" }}")
-                            onSuccess(prizeList)
+                            Log.d(TAG, "获取分润奖品数据成功: ${normalized.size}个奖品")
+                            Log.d(TAG, "奖品详情: ${normalized.map { "${it.prizeName}(sort:${it.sort}, type:${it.type}, supplier:${it.supplier}, stock:${it.stockQuantity})" }}")
+                            onSuccess(normalized)
                         } else {
                             val errorMsg = result?.msg ?: "获取分润奖品数据失败"
                             Log.e(TAG, "API返回错误: $errorMsg")

@@ -15,8 +15,45 @@ import com.example.myapplication.R
  */
 object ImageLoader {
     
-    // 后端图片基础URL
-    private const val BASE_IMAGE_URL = "http://127.0.0.1:8000"
+    // 使用 NetworkConfig 的图片基础域名，避免把 API 前缀用于图片路径
+    private fun baseImageDomain(): String {
+        return com.example.myapplication.network.NetworkConfig.imageBaseUrl()
+    }
+
+    // 规范化拼接，避免出现双斜杠或缺失斜杠
+    private fun joinUrl(base: String, path: String): String {
+        val b = base.trimEnd('/')
+        val p = path.trimStart('/')
+        return "$b/$p"
+    }
+
+    // 统一规范化图片URL，修复模拟器/局域网绝对地址导致加载失败的问题
+    private fun normalizeImageUrl(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val base = baseImageDomain()
+        val u = raw.trim()
+        return try {
+            if (u.startsWith("http", ignoreCase = true)) {
+                val uploadsIdx = u.indexOf("/uploads/")
+                if (uploadsIdx != -1) {
+                    // 将 /uploads/ 之后的路径切换到当前资源域名
+                    val pathFromUploads = u.substring(uploadsIdx)
+                    joinUrl(base, pathFromUploads)
+                } else {
+                    // 将本地/局域网域名替换为当前资源域名
+                    u.replace(Regex(
+                        "^https?://((10\\.0\\.2\\.2)|(127\\.0\\.0\\.1)|(localhost)|(192\\.168\\.[0-9]{1,3}\\.[0-9]{1,3}))(\\:[0-9]+)?",
+                        RegexOption.IGNORE_CASE
+                    ), base.trimEnd('/'))
+                }
+            } else {
+                // 相对路径：拼接到资源域名
+                joinUrl(base, u)
+            }
+        } catch (_: Exception) {
+            u
+        }
+    }
     
     /**
      * 加载奖品图片
@@ -35,15 +72,18 @@ object ImageLoader {
             return
         }
         
-        val fullUrl = if (imagePath?.startsWith("http") == true) {
-            imagePath
-        } else {
-            "$BASE_IMAGE_URL$imagePath"
-        }
+        val fullUrl = normalizeImageUrl(imagePath)
         
+        // 若无有效URL，显示占位图，避免出现空白导致“黑屏”观感
+        if (fullUrl == null) {
+            try {
+                Glide.with(imageView.context).clear(imageView)
+            } catch (_: Exception) {}
+            imageView.setImageResource(placeholder)
+            return
+        }
+
         val requestOptions = RequestOptions()
-            .placeholder(placeholder)
-            .error(placeholder)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
             .centerCrop()
         
@@ -77,17 +117,21 @@ object ImageLoader {
             return
         }
         
-        val fullUrl = if (imageUrl?.startsWith("http") == true) {
-            imageUrl
-        } else {
-            "$BASE_IMAGE_URL$imageUrl"
-        }
+        val fullUrl = normalizeImageUrl(imageUrl)
         
+        // 如果没有有效URL：显示占位图并回调，保证界面可见
+        if (fullUrl == null) {
+            try {
+                Glide.with(imageView.context).clear(imageView)
+            } catch (_: Exception) {}
+            imageView.setImageResource(placeholder)
+            onLoadComplete()
+            return
+        }
+
         try {
             Glide.with(imageView.context)
                 .load(fullUrl)
-                .placeholder(placeholder)
-                .error(placeholder)
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .centerCrop()
                 .into(object : CustomTarget<Drawable>() {
@@ -97,7 +141,7 @@ object ImageLoader {
                     }
                     
                     override fun onLoadFailed(errorDrawable: Drawable?) {
-                        imageView.setImageDrawable(errorDrawable)
+                        imageView.setImageResource(placeholder)
                         onLoadComplete() // 即使失败也算加载完成
                     }
                     
@@ -125,15 +169,18 @@ object ImageLoader {
             return
         }
         
-        val fullUrl = if (imagePath?.startsWith("http") == true) {
-            imagePath
-        } else {
-            "$BASE_IMAGE_URL$imagePath"
-        }
+        // 与其他方法保持一致：优先使用 NetworkConfig 的基础域名
+        val fullUrl = normalizeImageUrl(imagePath)
         
+        if (fullUrl == null) {
+            try {
+                Glide.with(imageView.context).clear(imageView)
+            } catch (_: Exception) {}
+            imageView.setImageResource(placeholder)
+            return
+        }
+
         val requestOptions = RequestOptions()
-            .placeholder(placeholder)
-            .error(placeholder)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
             .circleCrop()
         

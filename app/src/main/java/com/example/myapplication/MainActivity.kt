@@ -41,6 +41,9 @@ import com.example.myapplication.utils.DeviceUtils
 import com.example.myapplication.utils.AppUtils
 import com.example.myapplication.utils.ImageLoader
 import com.example.myapplication.utils.NetworkUtils
+import com.example.myapplication.utils.AudioFocusHelper
+import com.example.myapplication.utils.AudioRouteUtils
+import com.example.myapplication.utils.InvalidIndexMonitor
 import com.example.myapplication.websocket.WebSocketConnectionTester
 import com.example.myapplication.websocket.WebSocketManager
 import org.json.JSONObject
@@ -73,6 +76,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private var spinSound: MediaPlayer? = null
     private var endSound: MediaPlayer? = null
     private var soundManager: SoundManager? = null
+    private lateinit var audioFocusHelper: AudioFocusHelper
     
     // 对应Vue项目的16个奖品 - 现在从API获取
     private val prizeList = mutableListOf<Prize>()
@@ -93,9 +97,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private val lotteryProcessor = LotteryProcessor()
     
     // 测试用变量
-    private var currentConfigId = "6"  // 默认配置ID
+    private var currentConfigId = "5"  // 默认配置ID：20元专区活动（¥0.01）
     private val testConfigIds = listOf("5", "6", "7")  // 测试用的配置ID列表：只在5、6、7之间循环
-    private var currentConfigIndex = 1  // 默认从6开始（索引1）
+    private var currentConfigIndex = 0  // 默认从5开始（索引0）
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,9 +150,19 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 设置遮罩点击关闭
         winnerOverlay.setOnClickListener { closeWinner() }
         
-        // 长按抽奖轮盘显示设备信息（调试功能）
+        // 长按抽奖轮盘触发调试抽奖（调试入口）
         lotteryWheel.setOnLongClickListener {
-            AppUtils.showDeviceInfo(this)
+            val debugCommand = LotteryCommand(
+                userId = "DEBUG_USER_${System.currentTimeMillis()}",
+                deviceId = DeviceUtils.getDeviceId(this),
+                lotteryType = 3,
+                userName = "Debug User",
+                orderId = 1,
+                orderAmount = 29.9,
+                configId = currentConfigId,
+                timestamp = System.currentTimeMillis().toString()
+            )
+            processRemoteLottery(debugCommand)
             true
         }
         
@@ -248,15 +262,12 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
 
     private fun initAudioPlayers() {
         try {
-            startSound = MediaPlayer.create(this, R.raw.qds) // 启动音效
-            spinSound = MediaPlayer.create(this, R.raw.cjs)  // 抽奖中音效
-            endSound = MediaPlayer.create(this, R.raw.jss)   // 结束音效
-            
-            // 设置循环播放抽奖中音效
-            spinSound?.isLooping = true
-
-            // 新增：三段音乐播放管理
-            soundManager = SoundManager(this).apply { init() }
+            // 统一使用三段音乐管理，移除旧的三音效播放器
+            audioFocusHelper = AudioFocusHelper(this)
+            soundManager = SoundManager(this).apply {
+                init()
+                onOutroComplete = { audioFocusHelper.abandonFocus() }
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -434,12 +445,18 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         webSocketManager.init(this, this)
         webSocketManager.connect()
         
-        Toast.makeText(this, "正在连接WebSocket (适配Nginx代理)...", Toast.LENGTH_SHORT).show()
+        // 仅在调试构建下显示提示，线上不打扰用户
+        val showWsToasts = BuildConfig.DEBUG
+        if (showWsToasts) {
+            Toast.makeText(this, "正在连接WebSocket (适配Nginx代理)...", Toast.LENGTH_SHORT).show()
+        }
         
         // 10秒后如果连接失败，显示建议
         handler.postDelayed({
             if (!webSocketManager.isConnected()) {
-                Toast.makeText(this, "WebSocket连接超时，请检查服务端配置", Toast.LENGTH_LONG).show()
+                if (showWsToasts) {
+                    Toast.makeText(this, "WebSocket连接超时，请检查服务端配置", Toast.LENGTH_LONG).show()
+                }
                 Log.d("MainActivity", "WebSocket连接超时，建议检查服务器配置")
             }
         }, 10000)
@@ -449,14 +466,19 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
     override fun onConnected() {
         safeRunOnUiThread {
-            Toast.makeText(this, "✅ WebSocket连接成功！", Toast.LENGTH_SHORT).show()
+            if (BuildConfig.DEBUG) {
+                Toast.makeText(this, "✅ WebSocket连接成功！", Toast.LENGTH_SHORT).show()
+            }
             Log.d("MainActivity", "📊 WebSocket连接状态: ${webSocketManager.getConnectionStatus()}")
         }
     }
     
     override fun onDisconnected() {
         safeRunOnUiThread {
-            Toast.makeText(this, "📴 WebSocket连接断开", Toast.LENGTH_SHORT).show()
+            if (BuildConfig.DEBUG) {
+                Toast.makeText(this, "📴 WebSocket连接断开", Toast.LENGTH_SHORT).show()
+            }
+            Log.w("MainActivity", "WebSocket连接断开")
         }
     }
     
@@ -485,7 +507,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
     override fun onError(error: String) {
         safeRunOnUiThread {
-            Toast.makeText(this, "❌ WebSocket错误: $error", Toast.LENGTH_LONG).show()
+            if (BuildConfig.DEBUG) {
+                Toast.makeText(this, "❌ WebSocket错误: $error", Toast.LENGTH_LONG).show()
+            }
             Log.e("MainActivity", "❌ WebSocket错误: $error")
         }
     }
@@ -493,10 +517,14 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     override fun onDeviceRegistered(success: Boolean, message: String) {
         safeRunOnUiThread {
             if (success) {
-                Toast.makeText(this, "✅ 设备WebSocket注册成功！", Toast.LENGTH_SHORT).show()
+                if (BuildConfig.DEBUG) {
+                    Toast.makeText(this, "✅ 设备WebSocket注册成功！", Toast.LENGTH_SHORT).show()
+                }
                 Log.d("MainActivity", "✅ WebSocket设备注册成功: $message")
             } else {
-                Toast.makeText(this, "设备WebSocket注册失败: $message", Toast.LENGTH_LONG).show()
+                if (BuildConfig.DEBUG) {
+                    Toast.makeText(this, "设备WebSocket注册失败: $message", Toast.LENGTH_LONG).show()
+                }
                 Log.e("MainActivity", "WebSocket设备注册失败: $message")
             }
         }
@@ -508,7 +536,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 val userName = userInfo.optString("user_name", "未知用户")
                 val userPhone = userInfo.optString("user_phone", "")
                 Log.d("MainActivity", "👤 用户加入游戏: $userName ($userPhone)")
-                Toast.makeText(this, "用户 $userName 加入了游戏", Toast.LENGTH_SHORT).show()
+                if (BuildConfig.DEBUG) {
+                    Toast.makeText(this, "用户 $userName 加入了游戏", Toast.LENGTH_SHORT).show()
+                }
             } catch (e: Exception) {
                 Log.e("MainActivity", "❌ 解析用户连接信息失败", e)
             }
@@ -590,16 +620,86 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     }
     
     /**
-     * 从API加载奖品数据（使用默认配置ID=5）
+     * 从API加载奖品数据：优先使用后端推荐的配置ID，失败回退默认演示奖池
      */
     private fun loadPrizesFromApi() {
         val deviceId = DeviceUtils.getDeviceId(this)
-        val defaultConfigId = "5" // 默认使用配置ID 5
+        showLoading()
         
-        Log.d("MainActivity", "启动时加载默认奖品: deviceId=$deviceId, configId=$defaultConfigId")
-        
-        // 使用分润接口加载默认奖品，不传command（不进入抽奖流程）
-        loadProfitPrizesFromApi(deviceId, defaultConfigId, null)
+        deviceRepository.initDevice(
+            deviceId = deviceId,
+            onSuccess = { initData ->
+                safeRunOnUiThread {
+                    val recommended = initData.recommendedConfigId ?: 5
+                    val configId = recommended.toString()
+                    Log.d("MainActivity", "使用推荐配置加载奖品: deviceId=$deviceId, configId=$configId")
+                    // 使用分润接口加载奖品，不传command（不进入抽奖流程）
+                    loadProfitPrizesFromApi(deviceId, configId, null)
+                }
+            },
+            onError = { errorMsg ->
+                safeRunOnUiThread {
+                    Log.e("MainActivity", "设备初始化失败: $errorMsg")
+                    hideLoading()
+                    Toast.makeText(this, "未能加载远程奖品", Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
+
+    /**
+     * 清洗并填充奖品数据：
+     * - 过滤无效记录（ID<=0、名称空）
+     * - 修正 sort 到 0..15
+     * - 处理重复 sort：保留首个，丢弃后续并记录日志
+     * - 用已有有效奖品复制填充缺失的 sort，确保返回 16 个且 sort 唯一
+     */
+    private fun sanitizeAndFillPrizesTo16(rawPrizes: List<Prize>): List<Prize> {
+        // 1) 基础过滤与修正
+        val filtered = rawPrizes.mapNotNull { p ->
+            try {
+                if (p.id <= 0) return@mapNotNull null
+                if (p.prizeName.isBlank()) return@mapNotNull null
+                val clamped = p.sort.coerceIn(0, 15)
+                p.copy(sort = clamped)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "sanitize: 跳过异常奖品记录: ${e.message}")
+                null
+            }
+        }
+
+        if (filtered.isEmpty()) return emptyList()
+
+        // 2) 按 sort 放入 16 槽位，处理重复
+        val slots = arrayOfNulls<Prize>(16)
+        filtered.forEach { prize ->
+            val idx = prize.sort
+            if (slots[idx] == null) {
+                slots[idx] = prize
+            } else {
+                Log.w(
+                    "MainActivity",
+                    "sanitize: 发现重复sort=${idx}，保留 ${slots[idx]?.prizeName}，丢弃 ${prize.prizeName}"
+                )
+            }
+        }
+
+        // 3) 收集可用的模板奖品
+        val donors = slots.filterNotNull().ifEmpty { filtered }
+        if (donors.isEmpty()) return emptyList()
+
+        // 4) 用模板奖品填充缺失槽位（复制并改 sort）
+        var donorIdx = 0
+        for (i in 0..15) {
+            if (slots[i] == null) {
+                val donor = donors[donorIdx % donors.size]
+                slots[i] = donor.copy(sort = i)
+                donorIdx++
+            }
+        }
+
+        // 返回唯一且完整的 16 个奖品列表（按 sort 排序）
+        return slots.filterNotNull().sortedBy { it.sort }
     }
     
     /**
@@ -624,26 +724,29 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 为每个格子设置奖品图片
         sortedPrizeArray.forEachIndexed { index, prize ->
             if (prize != null) {
-                // 获取对应的ImageView并加载奖品图片
-                val imageView = lotteryWheel.getPrizeImageView(index)
-                
-                // 使用带回调的图片加载方法
-                ImageLoader.loadPrizeImageWithCallback(
-                    imageView = imageView,
-                    imageUrl = prize.prizeImage,
-                    onLoadComplete = {
-                        loadedImages++
-                        updateLoadingProgress(loadedImages, totalImages)
-                        
-                        // 所有图片加载完成后隐藏loading
-                        if (loadedImages >= totalImages) {
-                            handler.postDelayed({
-                                hideLoading()
-                                Toast.makeText(this, "奖品数据加载成功！实际奖品：${totalImages}个", Toast.LENGTH_SHORT).show()
-                            }, 500) // 稍微延迟一下，让用户看到100%
+                val iv = lotteryWheel.getPrizeImageViewOrNull(index)
+                if (iv != null) {
+                    // 使用带回调的图片加载方法
+                    ImageLoader.loadPrizeImageWithCallback(
+                        imageView = iv,
+                        imageUrl = prize.prizeImage,
+                        onLoadComplete = {
+                            loadedImages++
+                            updateLoadingProgress(loadedImages, totalImages)
+                            
+                            // 所有图片加载完成后隐藏loading
+                            if (loadedImages >= totalImages) {
+                                handler.postDelayed({
+                                    hideLoading()
+                                    Toast.makeText(this, "奖品数据加载成功！实际奖品：${totalImages}个", Toast.LENGTH_SHORT).show()
+                                }, 500) // 稍微延迟一下，让用户看到100%
+                            }
                         }
-                    }
-                )
+                    )
+                } else {
+                    Log.w("MainActivity", "setupPrizesInViewWithLoading: 跳过未就绪或非法格子 index=$index")
+                    InvalidIndexMonitor.record("MainActivity", "load_skip_index=$index")
+                }
                 
                 // 设置价格角标（优先显示原价）
                 val priceText = when {
@@ -652,7 +755,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     else -> null
                 }
                 lotteryWheel.setPrizePrice(index, priceText)
-                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText}")
+                
+                // 设置库存状态
+                lotteryWheel.setPrizeDepletedStatus(index, prize.isDepleted)
+                
+                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText} 库存状态: ${if (prize.isDepleted == 1) "已耗尽" else "有库存"}")
             }
         }
         
@@ -684,9 +791,13 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 为每个格子设置奖品图片
         sortedPrizeArray.forEachIndexed { index, prize ->
             if (prize != null) {
-                // 获取对应的ImageView并加载奖品图片
-                val imageView = lotteryWheel.getPrizeImageView(index)
-                ImageLoader.loadPrizeImage(imageView, prize.prizeImage)
+                val iv = lotteryWheel.getPrizeImageViewOrNull(index)
+                if (iv != null) {
+                    ImageLoader.loadPrizeImage(iv, prize.prizeImage)
+                } else {
+                    Log.w("MainActivity", "setupPrizesInView: 跳过未就绪或非法格子 index=$index")
+                    InvalidIndexMonitor.record("MainActivity", "load_skip_index=$index")
+                }
                 // 设置价格角标（优先显示原价）
                 val priceText = when {
                     !prize.originalPrice.isNullOrBlank() -> "¥${prize.originalPrice}"
@@ -694,7 +805,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     else -> null
                 }
                 lotteryWheel.setPrizePrice(index, priceText)
-                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText}")
+                
+                // 设置库存状态
+                lotteryWheel.setPrizeDepletedStatus(index, prize.isDepleted)
+                
+                Log.d("MainActivity", "格子$index 设置奖品: ${prize.prizeName} (sort:${prize.sort}) 价格角标: ${priceText} 库存状态: ${if (prize.isDepleted == 1) "已耗尽" else "有库存"}")
             }
         }
         
@@ -703,32 +818,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         sortedPrizeArray.filterNotNull().forEach { prizeList.add(it) }
     }
     
-    /**
-     * 设置默认奖品（API加载失败时使用）
-     */
-    private fun setupDefaultPrizes() {
-        // 使用默认图片资源
-        val defaultImages = listOf(
-            android.R.drawable.ic_menu_camera,
-            android.R.drawable.ic_menu_gallery,
-            android.R.drawable.ic_menu_info_details,
-            android.R.drawable.ic_menu_manage,
-            android.R.drawable.ic_menu_send,
-            android.R.drawable.ic_menu_share,
-            android.R.drawable.ic_menu_slideshow,
-            android.R.drawable.ic_menu_view,
-            android.R.drawable.ic_menu_camera,
-            android.R.drawable.ic_menu_gallery,
-            android.R.drawable.ic_menu_info_details,
-            android.R.drawable.ic_menu_manage,
-            android.R.drawable.ic_menu_send,
-            android.R.drawable.ic_menu_share,
-            android.R.drawable.ic_menu_slideshow,
-            android.R.drawable.ic_menu_view
-        )
-        
-        lotteryWheel.setPrizeImages(defaultImages)
-    }
+    // 移除演示模式与默认奖品回退逻辑
     
     /**
      * 根据设备ID和配置ID获取分润奖品数据
@@ -750,22 +840,26 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     prizeList.clear()
                     
                     if (prizes.isNotEmpty()) {
-                        // 按sort字段排序，确保奖品按正确顺序显示
-                        val sortedPrizes = prizes.sortedBy { it.sort }
-                        prizeList.addAll(sortedPrizes)
+                        // 清洗并填充为 16 个且 sort 唯一
+                        val sanitized = sanitizeAndFillPrizesTo16(prizes)
+                        prizeList.addAll(sanitized)
                         
                         // 设置奖品到视图中（带loading进度）
                         setupPrizesInViewWithLoading()
-                        Log.d("MainActivity", "分润奖品排序: ${sortedPrizes.map { "${it.prizeName}(sort:${it.sort})" }}")
+                        Log.d(
+                            "MainActivity",
+                            "分润奖品排序(清洗后): ${prizeList.map { "${it.prizeName}(sort:${it.sort})" }}"
+                        )
                         
                         // 如果有抽奖指令，则奖品加载完成后开始执行抽奖逻辑
                         command?.let {
                             // 延迟一下确保loading完全消失后再开始抽奖
                             handler.postDelayed({
-                                executeActualLottery(it)
+                                waitForPrizeViewsReadyThenExecute(it)
                             }, 1000)
                         }
                     } else {
+                        // 无奖品数据：不显示任何模拟或回退
                         hideLoading()
                         Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
                         // 如果有抽奖指令，发送错误结果
@@ -777,8 +871,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             },
             onError = { errorMsg ->
                 safeRunOnUiThread {
-                    hideLoading()
                     Log.e("MainActivity", "获取分润奖品失败: $errorMsg")
+                    hideLoading()
                     Toast.makeText(this, "获取奖品数据失败: $errorMsg", Toast.LENGTH_LONG).show()
                     // 如果有抽奖指令，发送错误结果
                     command?.let {
@@ -794,6 +888,13 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      */
     private fun executeActualLottery(command: LotteryCommand) {
         Log.d("MainActivity", "开始执行抽奖逻辑，奖品数量: ${prizeList.size}")
+        // 当奖品为空时，直接终止抽奖并返回错误，避免白屏或越界
+        if (prizeList.isEmpty()) {
+            Log.w("MainActivity", "抽奖被取消：当前奖品数量为0")
+            Toast.makeText(this, "当前无奖品可供抽奖，已取消", Toast.LENGTH_LONG).show()
+            sendLotteryErrorResult(command, "no_prizes")
+            return
+        }
         
         // 调试：打印当前奖品列表信息
         Log.d("MainActivity", "=== 当前分润奖品列表信息 ===")
@@ -857,6 +958,35 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             }
         )
     }
+
+    /**
+     * 等待奖品视图就绪后再执行抽奖，确保“先加载奖品→再执行抽奖”序列
+     */
+    private fun waitForPrizeViewsReadyThenExecute(command: LotteryCommand) {
+        // 若奖品为空，直接返回错误，不等待视图就绪
+        if (prizeList.isEmpty()) {
+            Log.w("MainActivity", "跳过等待：奖品数量为0")
+            sendLotteryErrorResult(command, "no_prizes")
+            return
+        }
+        if (lotteryWheel.prizeViewsReady) {
+            executeActualLottery(command)
+            return
+        }
+        var attempts = 0
+        val maxAttempts = 10
+        fun check() {
+            if (lotteryWheel.prizeViewsReady) {
+                executeActualLottery(command)
+            } else if (attempts++ < maxAttempts) {
+                handler.postDelayed({ check() }, 100)
+            } else {
+                Log.w("MainActivity", "prizeViewsReady 未就绪，兜底执行抽奖")
+                executeActualLottery(command)
+            }
+        }
+        check()
+    }
     
     /**
      * 发送抽奖错误结果
@@ -898,7 +1028,14 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     }
     
     private fun setupWheel() {
-        lotteryWheel.onStartClick = { startLottery() }
+        lotteryWheel.onStartClick = {
+            if (prizeList.isEmpty()) {
+                Log.w("MainActivity", "用户点击抽奖，但当前奖品数量为0，忽略")
+                Toast.makeText(this, "当前无奖品，无法抽奖", Toast.LENGTH_SHORT).show()
+            } else {
+                startLottery()
+            }
+        }
     }
     
     /**
@@ -907,6 +1044,12 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      */
     private fun startLottery(targetIndex: Int = -1) {
         Log.d("MainActivity", "🎰 开始抽奖动画，目标位置: $targetIndex")
+        // 防御：无奖品时不允许启动动画，避免后续展示与索引造成崩溃
+        if (prizeList.isEmpty()) {
+            Log.w("MainActivity", "开始抽奖被拒绝：奖品数量为0")
+            Toast.makeText(this, "当前无奖品，无法抽奖", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (targetIndex >= 0 && targetIndex < prizeList.size) {
             val targetPrize = prizeList.find { it.sort == targetIndex }
             Log.d("MainActivity", "🎯 目标格子 $targetIndex 的奖品: ${targetPrize?.prizeName} (ID: ${targetPrize?.id})")
@@ -932,14 +1075,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         
         isRunning = true
         
-        // 播放音乐：优先使用三段音乐管理器，否则回退到旧音效
-        val configuredDurationMs = try { BuildConfig.LOTTERY_DURATION_MS } catch (e: Exception) { 5000 }
-        if (soundManager?.isReady() == true) {
-            soundManager?.startSequence(configuredDurationMs.toLong())
-        } else {
-            playStartSound()
-            handler.postDelayed({ playSpinSound() }, 180)
-        }
+        // 读取抽奖总时长配置（用于后续间隔生成）
+        val configuredDurationMs = try { BuildConfig.LOTTERY_DURATION_MS } catch (e: Exception) { 6000 }
         
         // 对应Vue项目的抽奖逻辑，但缩短时长增强体验
         val total = 16
@@ -981,6 +1118,18 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         var step = 0
         val sprintStartStep = (intervals.size * 0.23).toInt() // 对应Vue的冲刺开始
         val sprintEndStep = (intervals.size * 0.90).toInt()   // 对应Vue的冲刺结束
+
+        // 精准按动画阶段对齐音频：前奏持续到冲刺开始，随后进入循环
+        var introDelayMs = 0L
+        for (i in 0 until sprintStartStep.coerceAtLeast(0)) {
+            introDelayMs += intervals[i]
+        }
+        // 按音频输出路由加入延时校正（蓝牙/耳机/扬声器）
+        introDelayMs += AudioRouteUtils.computeRouteDelayMs(this)
+        // 请求音频焦点，避免外部音源干扰
+        audioFocusHelper.requestFocus()
+        // 启动三段音乐时间线
+        soundManager?.startIntroThenLoop(introDelayMs)
         
         fun spin() {
             activeIndex = (activeIndex + 1) % total
@@ -999,21 +1148,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 spinTimer = null
                 lotteryWheel.stopSprinting()
                 
-                // 停止或切换音乐
-                if (soundManager?.isReady() == true) {
-                    soundManager?.stopAll()
-                } else {
-                    stopSpinSound()
-                }
-                
+                // 音频切换到收尾（统一使用三段音乐管理）
+                soundManager?.switchToOutro()
+
                 // 延迟0.5秒后展示结果
                 handler.postDelayed({
-                    if (soundManager?.isReady() == true) {
-                        soundManager?.playOutro()
-                    } else {
-                        playEndSound()
-                    }
-                    
                     Log.d("MainActivity", "🎯 准备显示结果，当前activeIndex=$activeIndex")
                     
                     // 显示实际的抽奖结果，而不是转盘停止位置的奖品
@@ -1043,12 +1182,15 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                                 showWinner(tempPrize)
                             }
                         } else {
-                            // 默认显示转盘停止位置的奖品（兜底逻辑）
-                            showWinner(prizeList[activeIndex])
+                            // 不做任何兜底展示：仅记录并发送错误
+                            Log.w("MainActivity", "未匹配到中奖奖品，取消展示")
+                            currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_prize_match") }
+                            Toast.makeText(this, "未匹配到中奖奖品，取消展示", Toast.LENGTH_SHORT).show()
                         }
                     } ?: run {
-                        // 如果没有抽奖结果，显示转盘停止位置的奖品
-                        showWinner(prizeList[activeIndex])
+                        // 抽奖结果为空：不展示
+                        Log.w("MainActivity", "抽奖结果为空，取消展示")
+                        currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_result") }
                     }
                 }, 500)
                 return
@@ -1073,21 +1215,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                 spinTimer = null
                 lotteryWheel.stopSprinting()
                 
-                // 停止或切换音乐
-                if (soundManager?.isReady() == true) {
-                    soundManager?.stopAll()
-                } else {
-                    stopSpinSound()
-                }
-                
+                // 音频切换到收尾（统一使用三段音乐管理）
+                soundManager?.switchToOutro()
+
                 // 延迟0.5秒后展示结果
                 handler.postDelayed({
-                    if (soundManager?.isReady() == true) {
-                        soundManager?.playOutro()
-                    } else {
-                        playEndSound()
-                    }
-                    
                     Log.d("MainActivity", "🎯 准备显示结果，当前activeIndex=$activeIndex")
                     
                     // 显示实际的抽奖结果，而不是转盘停止位置的奖品
@@ -1117,12 +1249,15 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                                 showWinner(tempPrize)
                             }
                         } else {
-                            // 默认显示转盘停止位置的奖品（兜底逻辑）
-                            showWinner(prizeList[activeIndex])
+                            // 不做任何兜底展示：仅记录并发送错误
+                            Log.w("MainActivity", "未匹配到中奖奖品，取消展示")
+                            currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_prize_match") }
+                            Toast.makeText(this, "未匹配到中奖奖品，取消展示", Toast.LENGTH_SHORT).show()
                         }
                     } ?: run {
-                        // 如果没有抽奖结果，显示转盘停止位置的奖品
-                        showWinner(prizeList[activeIndex])
+                        // 抽奖结果为空：不展示
+                        Log.w("MainActivity", "抽奖结果为空，取消展示")
+                        currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_result") }
                     }
                 }, 500)
                 return
@@ -1484,6 +1619,16 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         if (::webSocketManager.isInitialized && !webSocketManager.isConnected()) {
             webSocketManager.connect()
         }
+
+        // 如果奖品尚未加载或视图未就绪，前台恢复时自动预加载
+        try {
+            if (prizeList.isEmpty() || !lotteryWheel.prizeViewsReady) {
+                Log.d("MainActivity", "onResume: 奖品为空或视图未就绪，触发预加载")
+                loadPrizesFromApi()
+            }
+        } catch (e: Exception) {
+            Log.w("MainActivity", "onResume: 预加载检查异常: ${e.message}")
+        }
     }
     
     override fun onPause() {
@@ -1508,16 +1653,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     }
     
     private fun releaseAudioPlayers() {
-        try {
-            startSound?.release()
-            spinSound?.release()
-            endSound?.release()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        startSound = null
-        spinSound = null
-        endSound = null
+        // 统一释放三段音乐资源
+        soundManager?.release()
     }
     
     /**
@@ -1766,8 +1903,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             }
             .setNegativeButton("确定") { dialog, _ ->
                 dialog.dismiss()
-                // 仍然使用默认奖品
-                setupDefaultPrizes()
+                // 不做任何本地回退展示
+                hideLoading()
             }
             .setCancelable(false)
             .show()
@@ -1790,8 +1927,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             }
             .setNegativeButton("确定") { dialog, _ ->
                 dialog.dismiss()
-                // 仍然使用默认奖品
-                setupDefaultPrizes()
+                // 不做任何本地回退展示
+                hideLoading()
             }
             .setCancelable(false)
             .show()

@@ -13,6 +13,7 @@ import androidx.gridlayout.widget.GridLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.core.content.ContextCompat
+import com.example.myapplication.utils.InvalidIndexMonitor
 
 /**
  * 仿Vue项目的16格环绕转盘视图
@@ -52,6 +53,8 @@ class LotteryWheelView @JvmOverloads constructor(
     private val cellViews = mutableListOf<CardView>()
     private val prizeImageViews = mutableListOf<ImageView>()
     private val priceTextViews = mutableListOf<TextView>()
+    private val depletedMaskViews = mutableListOf<TextView>()
+    @Volatile var prizeViewsReady: Boolean = false
 
     // 存储rowGap以便在setupCenterArea中使用
     private var rowGap: Int = 0
@@ -224,6 +227,9 @@ class LotteryWheelView @JvmOverloads constructor(
             cellViews.add(cellContainer)
         }
 
+        // 在创建完16个格子后标记视图就绪
+        prizeViewsReady = true
+
         // 设置中心区域
         setupCenterArea()
         containerLayout.addView(gridLayout)
@@ -290,11 +296,31 @@ class LotteryWheelView @JvmOverloads constructor(
             visibility = View.GONE
         }
 
+        // 库存耗尽遮罩层
+        val depletedMask = TextView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            text = "奖池已送完"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 16f
+                setColor(0xCC000000.toInt()) // 黑色半透明
+            }
+            visibility = View.GONE
+        }
+
         prizeContainer.addView(marqueeRing)
         prizeContainer.addView(prizeImageView)
         prizeContainer.addView(priceBadge)
+        prizeContainer.addView(depletedMask)
         prizeImageViews.add(prizeImageView)
         priceTextViews.add(priceBadge)
+        depletedMaskViews.add(depletedMask)
         cellContainer.addView(prizeContainer)
 
         return cellContainer
@@ -308,6 +334,30 @@ class LotteryWheelView @JvmOverloads constructor(
             } else {
                 tv.text = priceText
                 tv.visibility = View.VISIBLE
+            }
+        }
+        // 所有奖品格子视图已创建
+        prizeViewsReady = true
+    }
+
+    /**
+     * 设置奖品库存状态
+     * @param index 奖品索引
+     * @param isDepleted 是否库存耗尽 (1=耗尽, 0=有库存)
+     */
+    fun setPrizeDepletedStatus(index: Int, isDepleted: Int) {
+        if (index in 0 until depletedMaskViews.size) {
+            val maskView = depletedMaskViews[index]
+            val imageView = prizeImageViews[index]
+            
+            if (isDepleted == 1) {
+                // 显示遮罩层，图片半透明
+                maskView.visibility = View.VISIBLE
+                imageView.alpha = 0.6f
+            } else {
+                // 隐藏遮罩层，图片正常显示
+                maskView.visibility = View.GONE
+                imageView.alpha = 1.0f
             }
         }
     }
@@ -367,7 +417,7 @@ class LotteryWheelView @JvmOverloads constructor(
 
           // 🔹 参数：相对于背景图的比例（可以调）
             val qrLeftRatio = 0.34f   // 左边缘位置比例
-            val qrTopRatio = 0.55f    // 顶部位置比例
+        val qrTopRatio = 0.54f    // 顶部位置比例（上移一点点）
             val qrSizeRatio = 0.40f   // 宽高比例（正方形）
 
             val qrLeft = (bgWidth * qrLeftRatio).toInt()
@@ -532,12 +582,30 @@ class LotteryWheelView @JvmOverloads constructor(
         }
     }
 
-    fun getPrizeImageView(index: Int): ImageView {
-        return if (index in 0 until prizeImageViews.size) {
-            prizeImageViews[index]
-        } else {
-            throw IndexOutOfBoundsException("Prize index $index is out of bounds")
+    fun isPrizeViewsReady(): Boolean = prizeViewsReady
+
+    fun getPrizeImageViewOrNull(index: Int): ImageView? {
+        if (!prizeViewsReady) {
+            android.util.Log.w(
+                "LotteryWheelView",
+                "getPrizeImageViewOrNull: views not ready yet (index=$index)"
+            )
+            InvalidIndexMonitor.record("LotteryWheelView", "not_ready_index=$index")
+            return null
         }
+        val view = prizeImageViews.getOrNull(index)
+        if (view == null) {
+            android.util.Log.w(
+                "LotteryWheelView",
+                "getPrizeImageViewOrNull: invalid index=$index, size=${prizeImageViews.size}"
+            )
+            InvalidIndexMonitor.record("LotteryWheelView", "invalid_index=$index")
+        }
+        return view
+    }
+
+    fun getPrizeImageView(index: Int): ImageView {
+        return getPrizeImageViewOrNull(index) ?: android.widget.ImageView(context).apply { visibility = View.GONE }
     }
 
     fun setRecordsAdapter(adapter: WinRecordsAdapter) {

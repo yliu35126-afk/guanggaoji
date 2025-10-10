@@ -23,19 +23,20 @@ interface PrizeApiService {
      * @param status 状态，1=启用
      * @param deviceId 设备ID
      */
-    @GET("index.php/api/prizeapi/list")
+    @GET("prizeapi/list")
     fun getPrizeList(
         @Query("page") page: Int = 1,
         @Query("limit") limit: Int = 5,
         @Query("status") status: Int = 1,
-        @Query("device_id") deviceId: String
+        @Query("device_id") deviceId: String,
+        @Query("config_id") configId: String
     ): Call<PrizeListResponse>
     
     /**
      * 获取奖品详情
      * @param id 奖品ID
      */
-    @GET("index.php/api/prizeapi/detail")
+    @GET("prizeapi/detail")
     fun getPrizeDetail(
         @Query("id") id: Int
     ): Call<PrizeDetailResponse>
@@ -49,7 +50,7 @@ interface PrizeApiService {
      * @param isDebug 是否调试模式
      */
     @FormUrlEncoded
-    @POST("index.php/api/device/register")
+    @POST("device/register")
     fun registerDevice(
         @Field("device_id") deviceId: String,
         @Field("install_location") installLocation: String? = null,
@@ -63,7 +64,7 @@ interface PrizeApiService {
      * @param deviceId 设备ID
      */
     @FormUrlEncoded
-    @POST("index.php/api/device/init")
+    @POST("device/init")
     fun initDevice(
         @Field("device_id") deviceId: String
     ): Call<DeviceInitResponse>
@@ -72,7 +73,7 @@ interface PrizeApiService {
      * 更新设备安装位置
      */
     @FormUrlEncoded
-    @POST("index.php/api/device/updateLocation")
+    @POST("device/updateLocation")
     fun updateInstallLocation(
         @Field("device_id") deviceId: String,
         @Field("install_location") installLocation: String
@@ -84,7 +85,7 @@ interface PrizeApiService {
      * @param configId 分润配置ID
      * @param limit 每页数量，默认16获取所有奖品
      */
-    @GET("index.php/api/prizeapi/list_fenrun")
+    @GET("prizeapi/list_fenrun")
     fun getProfitPrizes(
         @Query("device_id") deviceId: String,
         @Query("config_id") configId: String,
@@ -95,7 +96,7 @@ interface PrizeApiService {
      * 智能抽奖接口
      * @param request 包含设备ID和配置ID的请求
      */
-    @POST("index.php/api/device/smartLottery")
+    @POST("device/smartLottery")
     fun smartLottery(
         @Body request: SmartLotteryRequest
     ): Call<SmartLotteryResponse>

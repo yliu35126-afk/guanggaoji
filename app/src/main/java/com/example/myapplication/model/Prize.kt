@@ -7,40 +7,46 @@ import com.google.gson.annotations.SerializedName
  */
 data class Prize(
     @SerializedName("id")
-    val id: Int,
-    
+    val id: Int = 0,
+
     @SerializedName("supplier")
-    val supplier: String,
-    
-    @SerializedName("name")
-    val prizeName: String,
-    
-    @SerializedName("image")
-    val prizeImage: String,
-    
+    val supplier: String = "系统默认",
+
+    @SerializedName(value = "name", alternate = ["prize_name"])
+    val prizeName: String = "",
+
+    @SerializedName(value = "image", alternate = ["prize_image", "pic_url"])
+    val prizeImage: String = "",
+
     @SerializedName("status")
-    val status: Int,
-    
+    val status: Int = 1,
+
     @SerializedName("sort")
-    val sort: Int,
-    
+    val sort: Int = 0,
+
     @SerializedName("price")
-    val price: Double,
-    
+    val price: Double = 0.0,
+
     @SerializedName("original_price")
-    val originalPrice: String?,
-    
+    val originalPrice: String = "0.00",
+
     @SerializedName("activity_price")
-    val activityPrice: String?,
-    
+    val activityPrice: String = "0.00",
+
     @SerializedName("type")
-    val type: String,
-    
+    val type: String = "",
+
     @SerializedName("probability")
-    val probability: Double,
-    
+    val probability: Double = 0.0,
+
     @SerializedName("status_text")
-    val statusText: String
+    val statusText: String = "",
+
+    @SerializedName("is_depleted")
+    val isDepleted: Int = 0,  // 新增字段：1=库存为0（不可抽中），0=有库存
+
+    @SerializedName("stock_quantity")
+    val stockQuantity: Int = 0  // 新增字段：库存数量
 )
 
 /**
@@ -136,25 +142,25 @@ data class ProfitPrizesData(
  */
 data class SupplierPrize(
     @SerializedName("id")
-    val id: Int,
-    
-    @SerializedName("name")
-    val name: String,
-    
+    val id: Int = 0,
+
+    @SerializedName(value = "name", alternate = ["prize_name"])
+    val name: String = "",
+
     @SerializedName("price")
-    val price: Double,
-    
+    val price: Double = 0.0,
+
     @SerializedName("original_price")
-    val originalPrice: String?,
-    
+    val originalPrice: String? = "0.00",
+
     @SerializedName("activity_price")
-    val activityPrice: String?,
-    
-    @SerializedName("image")
-    val image: String,
-    
+    val activityPrice: String? = "0.00",
+
+    @SerializedName(value = "image", alternate = ["prize_image", "pic_url"])
+    val image: String = "",
+
     @SerializedName("description")
-    val description: String
+    val description: String = ""
 )
 
 /**
@@ -162,23 +168,23 @@ data class SupplierPrize(
  */
 data class MerchantPrize(
     @SerializedName("id")
-    val id: Int,
-    
-    @SerializedName("name")
-    val name: String,
-    
+    val id: Int = 0,
+
+    @SerializedName(value = "name", alternate = ["prize_name"])
+    val name: String = "",
+
     @SerializedName("price")
-    val price: Double,
-    
+    val price: Double = 0.0,
+
     @SerializedName("original_price")
-    val originalPrice: String?,
-    
+    val originalPrice: String? = "0.00",
+
     @SerializedName("activity_price")
-    val activityPrice: String?,
-    
-    @SerializedName("image")
-    val image: String,
-    
+    val activityPrice: String? = "0.00",
+
+    @SerializedName(value = "image", alternate = ["prize_image", "pic_url"])
+    val image: String = "",
+
     @SerializedName("description")
-    val description: String
+    val description: String = ""
 )

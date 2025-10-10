@@ -7,7 +7,7 @@ plugins {
 // 局域网IP注入：可通过 Gradle 属性 LAN_IP 或环境变量注入
 val LAN_IP: String = (project.findProperty("LAN_IP") as String?)
     ?: System.getenv("LAN_IP")
-    ?: "192.168.1.2"
+    ?: "10.0.2.2"
 
 android {
     namespace = "com.example.myapplication"
@@ -40,10 +40,11 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+            // 本地联调：明确指向 API 根（含 index.php/api/ 且尾部斜杠）
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         release {
             isMinifyEnabled = false
@@ -52,11 +53,10 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
-            // 线上使用 Nginx 反向代理路径 /im/socket.io/，避免直连 3001 端口被防火墙或内网限制
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         // 线上安装备用包（避免已安装不同签名导致“无法安装”）：增加包名后缀
         create("releaseAlt") {
@@ -66,11 +66,10 @@ android {
             applicationIdSuffix = ".prod"
             versionNameSuffix = "-prod"
             matchingFallbacks += listOf("release")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
-            // 修复WebSocket连接问题：使用正确的Socket.IO路径
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         // 可安装的测试版本：使用调试签名，避免签名冲突并便于联调安装
         create("installable") {
@@ -86,10 +85,10 @@ android {
             versionNameSuffix = "-local"
             matchingFallbacks += listOf("release")
             // 本地联调安装包（模拟器）：使用 10.0.2.2 映射主机
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         // 备用安装方案：更改包名后缀，规避已安装不同签名导致的“App 未安装”
         create("portable") {
@@ -100,10 +99,10 @@ android {
             versionNameSuffix = "-portable"
             matchingFallbacks += listOf("debug")
             // 真机联调安装包：统一使用线上地址
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "12000")
+            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
     }
     // 启用 BuildConfig 以支持自定义构建常量（如 LOTTERY_DURATION_MS 等）

@@ -20,16 +20,28 @@ object NetworkConfig {
      * 真机/盒子: 默认 127.0.0.1（可通过反向代理或局域网调试时手动替换）
      */
     fun baseUrl(): String {
-        val configured = BuildConfig.BACKEND_BASE_URL
-        val url = if (!configured.isNullOrBlank()) {
-            configured
-        } else if (isEmulator()) {
-            "http://10.0.2.2:8000/"
-        } else {
-            "http://127.0.0.1:8000/"
-        }
+        // 统一从 BuildConfig 读取，避免环境识别导致的路径偏差
+        val url = BuildConfig.BACKEND_BASE_URL
         Log.d(TAG, "BASE_URL resolved: $url")
         return url
+    }
+
+    /**
+     * 提供用于静态资源/图片的基础域名（带尾部斜杠）
+     * 依据 BACKEND_BASE_URL 解析出 scheme://host[:port]/
+     * 避免将 API 前缀（例如 index.php/api/）误用于图片路径，导致 404
+     */
+    fun imageBaseUrl(): String {
+        return try {
+            val uri = URI(baseUrl())
+            val scheme = uri.scheme ?: "http"
+            val host = uri.host ?: "127.0.0.1"
+            val portPart = if (uri.port != -1) ":${uri.port}" else ""
+            "$scheme://$host$portPart/"
+        } catch (e: Exception) {
+            // 解析失败时回退到 localhost
+            "http://127.0.0.1:8000/"
+        }
     }
 
     /**

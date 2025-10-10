@@ -79,6 +79,31 @@ class WebSocketManager private constructor() {
         fun onLotteryStarted()  // 新增：抽奖开始事件
         fun onLotteryResult(result: LotteryResult)  // 新增：抽奖结果事件
     }
+
+    // 兼容字符串/数字的安全整型解析，防止NumberFormat异常
+    private fun jsonGetIntSafe(obj: JSONObject, key: String): Int {
+        return try {
+            if (!obj.has(key)) return 0
+            val v = obj.get(key)
+            when (v) {
+                is Number -> v.toInt()
+                is String -> v.toIntOrNull() ?: 0
+                else -> 0
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    // 安全调用封装，避免事件回调未捕获异常导致APP崩溃
+    private fun safeInvoke(actionName: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (t: Throwable) {
+            Log.e(TAG, "事件处理异常: $actionName", t)
+            gameCallback?.onError("$actionName 异常: ${t.message}")
+        }
+    }
     
     /**
      * 初始化WebSocket连接 - 使用GameCallback接口
@@ -238,7 +263,7 @@ class WebSocketManager private constructor() {
                 }
             })
             
-            // 3. 接收抽奖指令
+            // 3. 接收抽奖指令 - 同时监听lottery_command和lottery_start事件
             on("lottery_command", Emitter.Listener { args ->
                 try {
                     if (args.isNotEmpty()) {
@@ -247,26 +272,56 @@ class WebSocketManager private constructor() {
                             is String -> JSONObject(raw)
                             else -> JSONObject(raw.toString())
                         }
-                        Log.d(TAG, "🎯 收到抽奖指令: $data")
+                        Log.d(TAG, "🎯 收到抽奖指令(lottery_command): $data")
 
                         val command = LotteryCommand(
                             userId = jsonGetString(data, "user_id"),
                             deviceId = jsonGetString(data, "device_id"),
-                            lotteryType = jsonGetInt(data, "lottery_type"),
+                            lotteryType = jsonGetIntSafe(data, "lottery_type"),
                             userName = data.optString("user_name", null),
                             userPhone = data.optString("user_phone", null),
-                            orderId = jsonGetInt(data, "order_id"),
+                            orderId = jsonGetIntSafe(data, "order_id"),
                             orderAmount = jsonGetDouble(data, "order_amount"),
                             configId = jsonGetString(data, "config_id"),
                             timestamp = jsonGetString(data, "timestamp")
                         )
-                        
-                        gameCallback?.onLotteryCommand(command)
-                        gameCallback?.onLotteryStarted() // 触发抽奖开始事件
+                        safeInvoke("onLotteryCommand") { gameCallback?.onLotteryCommand(command) }
+                        safeInvoke("onLotteryStarted") { gameCallback?.onLotteryStarted() } // 触发抽奖开始事件
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "❌ 解析抽奖指令失败", e)
                     gameCallback?.onError("抽奖指令解析失败: ${e.message}")
+                }
+            })
+            
+            // 3.1 接收lottery_start事件 - 新增监听器
+            on("lottery_start", Emitter.Listener { args ->
+                try {
+                    if (args.isNotEmpty()) {
+                        val data = when (val raw = args[0]) {
+                            is JSONObject -> raw
+                            is String -> JSONObject(raw)
+                            else -> JSONObject(raw.toString())
+                        }
+                        Log.d(TAG, "🎯 收到抽奖启动指令(lottery_start): $data")
+
+                        val command = LotteryCommand(
+                            userId = jsonGetString(data, "user_id"),
+                            deviceId = jsonGetString(data, "device_id"),
+                            lotteryType = jsonGetIntSafe(data, "lottery_type"),
+                            userName = data.optString("user_name", null),
+                            userPhone = data.optString("user_phone", null),
+                            orderId = jsonGetIntSafe(data, "order_id"),
+                            orderAmount = jsonGetDouble(data, "order_amount"),
+                            configId = jsonGetString(data, "config_id"),
+                            timestamp = jsonGetString(data, "timestamp")
+                        )
+                        safeInvoke("onLotteryCommand") { gameCallback?.onLotteryCommand(command) }
+                        safeInvoke("onLotteryStarted") { gameCallback?.onLotteryStarted() } // 触发抽奖开始事件
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "❌ 解析lottery_start指令失败", e)
+                    gameCallback?.onError("lottery_start指令解析失败: ${e.message}")
                 }
             })
             

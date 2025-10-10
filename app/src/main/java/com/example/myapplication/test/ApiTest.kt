@@ -45,6 +45,7 @@ class ApiTest {
                 page = 1,
                 limit = 5,
                 deviceId = "TEST_DEVICE_ID", // 测试用的设备ID
+                configId = "8", // 新增必须参数：分润配置ID（示例值）
                 onSuccess = { prizes ->
                     Log.d(TAG, "✓ 奖品列表API测试成功！获得 ${prizes.size} 个奖品")
                     

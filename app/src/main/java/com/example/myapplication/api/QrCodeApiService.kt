@@ -15,27 +15,27 @@ interface QrCodeApiService {
      * 生成二维码
      */
     @FormUrlEncoded
-    @POST("api/qrcode/generate")
+    @POST("qrcode/generate")
     fun generateQrCode(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 
     /**
      * 生成二维码（兼容 index.php 入口）
      */
     @FormUrlEncoded
-    @POST("index.php/api/qrcode/generate")
+    @POST("qrcode/generate")
     fun generateQrCodeIndexPhp(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 
     /**
      * 生成小程序码
      */
     @FormUrlEncoded
-    @POST("api/minicode/generate")
+    @POST("minicode/generate")
     fun generateMiniCode(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 
     /**
      * 生成小程序码（兼容 index.php 入口）
      */
     @FormUrlEncoded
-    @POST("index.php/api/minicode/generate")
+    @POST("minicode/generate")
     fun generateMiniCodeIndexPhp(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 }
