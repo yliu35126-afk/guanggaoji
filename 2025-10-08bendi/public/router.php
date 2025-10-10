@@ -1,35 +1,35 @@
 <?php
-// PHP 内置服务器路由脚本：支持静态文件、index.php 以及自定义入口 gWRGDVqZTd.php 的 PATH_INFO
+// Simple router for PHP built-in server to support PATH_INFO style like
+// /gWRGDVqZTd.php/index/login and fallback to index.php routing.
 
-$uri = urldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
-$file = __DIR__ . $uri;
+$docRoot = __DIR__;
+$uri     = $_SERVER['REQUEST_URI'] ?? '/';
+$path    = parse_url($uri, PHP_URL_PATH) ?? '/';
 
-// 兼容 /api/ 路由：将 /api/... 转发到 api.php 并设置 PATH_INFO
-if (preg_match('#^/api(/.*)?$#i', $uri, $m)) {
-    $_SERVER['SCRIPT_NAME'] = '/api.php';
-    $_SERVER['PHP_SELF'] = '/api.php';
-    $_SERVER['PATH_INFO'] = isset($m[1]) ? $m[1] : '';
-    require __DIR__ . '/api.php';
-    return true;
+// Serve existing files directly
+$fsPath = realpath($docRoot . $path);
+if ($path !== '/' && $fsPath && strpos($fsPath, $docRoot) === 0 && is_file($fsPath)) {
+    return false; // Let the built-in server handle static or direct php files
 }
 
-// 如果是形如 /xxx.php/xxx 的路径，尝试执行对应入口文件并设置 PATH_INFO
-if (preg_match('#^/(\w+\.php)(/.*)?$#', $uri, $m)) {
-    $script = __DIR__ . '/' . $m[1];
-    if (is_file($script)) {
-        // 设置必要的服务端变量，模拟直接访问入口文件的行为
-        $_SERVER['SCRIPT_NAME'] = '/' . $m[1];
-        $_SERVER['PHP_SELF'] = '/' . $m[1];
-        $_SERVER['PATH_INFO'] = isset($m[2]) ? $m[2] : '';
-        require $script;
-        return true;
-    }
+// Handle admin entry with PATH_INFO: /gWRGDVqZTd.php/...
+if (preg_match('#^/gWRGDVqZTd\.php(?:/(.*))?$#', $path, $m)) {
+    $_SERVER['SCRIPT_NAME']     = '/gWRGDVqZTd.php';
+    $_SERVER['SCRIPT_FILENAME'] = $docRoot . '/gWRGDVqZTd.php';
+    $_SERVER['PATH_INFO']       = isset($m[1]) ? '/' . $m[1] : '';
+    include $docRoot . '/gWRGDVqZTd.php';
+    return;
 }
 
-// 如果请求的是已存在的静态文件，交给内置服务器处理（包含 .php 文件）
-if ($uri !== '/' && is_file($file)) {
-    return false;
+// Handle front entry with PATH_INFO: /index.php/...
+if (preg_match('#^/index\.php(?:/(.*))?$#', $path, $m)) {
+    $_SERVER['SCRIPT_NAME']     = '/index.php';
+    $_SERVER['SCRIPT_FILENAME'] = $docRoot . '/index.php';
+    $_SERVER['PATH_INFO']       = isset($m[1]) ? '/' . $m[1] : '';
+    include $docRoot . '/index.php';
+    return;
 }
 
-// 其余情况走默认入口 index.php（ThinkPHP）
-require __DIR__ . '/index.php';
+// Fallback: convert non-file paths to ThinkPHP style `?s=` and use index.php
+$_GET['s'] = ltrim($path, '/');
+include $docRoot . '/index.php';

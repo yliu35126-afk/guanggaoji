@@ -919,6 +919,23 @@ function quickFilterPrizes(type) {
 function showPrizeModal(configId) {
     // 记录当前正在管理的分润配置ID
     window.currentConfigId = configId;
+    window.currentProfitConfigId = configId;
+
+    // 尝试从“已选择的价格专区”卡片解析该配置的抽奖金额，并传递给弹窗
+    try {
+        var card = document.querySelector('.selected-config-card[data-config-id="' + configId + '"]');
+        var amtText = '';
+        if (card) {
+            var small = card.querySelector('small.text-muted');
+            if (small) { amtText = small.textContent || small.innerText || ''; }
+        }
+        // 兼容多种展示格式：如 “¥39.90”、“39.9元专区活动”、“39.9元专区活动 - ¥39.90”
+        var m = amtText.match(/([0-9]+(?:\.[0-9]+)?)/);
+        var parsedAmt = m ? parseFloat(m[1]) : NaN;
+        if (!isNaN(parsedAmt) && parsedAmt > 0) {
+            try { window.currentLotteryAmount = parsedAmt; } catch(e) {}
+        }
+    } catch(e) { /* 忽略解析异常 */ }
 
     // 当前配置已选的奖品（用于预览与去重）
     selectedPrizes = configPrizes[configId] || [];
@@ -960,7 +977,9 @@ function showPrizeModal(configId) {
         }, {
             profitConfigId: configId,
             merchantId: merchantId,
-            deviceId: deviceIdVal
+            deviceId: deviceIdVal,
+            // 显式传入从卡片解析到的扫码价（价池金额）
+            lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null)
         });
     } else {
         Toastr.error('奖品选择器未加载，请检查资源引入');

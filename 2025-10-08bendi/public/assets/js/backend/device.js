@@ -298,7 +298,57 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 }
                 $list.html(html);
                 console.log('生成的HTML:', html);
-                
+
+                // 渲染后规范金额输入为两位小数，并绑定事件
+                (function bindAmountFormatHandlers(){
+                    try {
+                        // 初始规范：已有值统一补齐为两位小数
+                        $list.find('input[name$="[amount]"]').each(function(){
+                            var v = $(this).val();
+                            if (v === undefined || v === null || v === '') return;
+                            var n = parseFloat(v);
+                            if (!isNaN(n)) {
+                                $(this).val(n.toFixed(2));
+                            }
+                        });
+
+                        // 输入时限制最多两位小数与合法字符
+                        $list.off('input.format-amount').on('input.format-amount', 'input[name$="[amount]"]', function(){
+                            var v = $(this).val() || '';
+                            // 仅保留数字与小数点
+                            v = v.replace(/[^\d.]/g, '');
+                            // 只保留第一个小数点
+                            var firstDot = v.indexOf('.');
+                            if (firstDot !== -1) {
+                                // 去除后续所有小数点
+                                var head = v.slice(0, firstDot + 1);
+                                var tail = v.slice(firstDot + 1).replace(/\./g, '');
+                                v = head + tail;
+                            }
+                            // 限制两位小数
+                            if (firstDot !== -1) {
+                                var parts = v.split('.');
+                                var intPart = parts[0];
+                                var decPart = (parts[1] || '').slice(0, 2);
+                                v = intPart + (decPart ? '.' + decPart : '.');
+                            }
+                            $(this).val(v);
+                        });
+
+                        // 失焦时自动补齐两位小数
+                        $list.off('blur.format-amount').on('blur.format-amount', 'input[name$="[amount]"]', function(){
+                            var v = $(this).val();
+                            if (v === undefined || v === null || v === '') return;
+                            var n = parseFloat(v);
+                            if (!isNaN(n)) {
+                                $(this).val(n.toFixed(2));
+                            }
+                        });
+                    } catch(e) {
+                        console.warn('绑定金额格式化事件失败:', e);
+                    }
+                })();
+
                 // 重新绑定selectpage
                 Controller.bindSelectPage();
             }
@@ -358,8 +408,22 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 var $item = $btn.closest('.lottery-amount-item');
                 var $prizeNameInput = $item.find('input[name*="[prize_name]"]');
                 var $prizeIdInput = $item.find('.prize-id-input');
+                // 读取当前价池金额，用于前端等额过滤（体验区规则）
+                var currentLotteryAmountVal = $item.find('input[name$="[amount]"]').val();
+                var currentLotteryAmount = currentLotteryAmountVal ? parseFloat(currentLotteryAmountVal) : null;
+                // 打开选择器前即刻规范为两位小数，避免未触发blur导致不一致
+                if (currentLotteryAmount !== null && !isNaN(currentLotteryAmount)) {
+                    var fixed = currentLotteryAmount.toFixed(2);
+                    $item.find('input[name$="[amount]"]').val(fixed);
+                    currentLotteryAmount = parseFloat(fixed);
+                }
                 
                 console.log('选择奖品按钮被点击');
+                // 记录最近点击的价池金额，供弹窗兜底读取
+                try {
+                    window.lastClickedLotteryAmount = currentLotteryAmount;
+                    window.currentLotteryAmount = currentLotteryAmount;
+                } catch (e) {}
                 
                 // 检查是否已绑定供应商或实体商家
                 if ((!supplierIds || supplierIds.length === 0) && !merchantId) {
@@ -379,6 +443,12 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 // 读取当前分润配置ID与设备ID，以便按价池过滤
                 var currentConfigId = (window.currentConfigId || window.currentProfitConfigId || null);
                 var deviceIdVal = $('#c-device_id').val() || '';
+
+                // 若未选择任何价格专区（分润配置），直接阻止打开选择器，避免回退到通用列表
+                if (!currentConfigId) {
+                    try { Toastr.warning('请先在“价格专区配置”选择一个价格专区'); } catch(e) { alert('请先选择价格专区'); }
+                    return false;
+                }
 
                 DevicePrizeSelector.showPrizeSelector(supplierUserIdParam, function(selectedPrizes) {
                     if (selectedPrizes && selectedPrizes.length > 0) {
@@ -469,7 +539,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         
                         console.log('奖品配置完成:', prizesData);
                     }
-                }, { merchantId: merchantId, profitConfigId: currentConfigId, deviceId: deviceIdVal });
+                }, { merchantId: merchantId, profitConfigId: currentConfigId, deviceId: deviceIdVal, lotteryAmount: currentLotteryAmount });
                 
                 return false;
             });

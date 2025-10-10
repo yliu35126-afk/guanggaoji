@@ -1013,43 +1013,30 @@ class Prize extends Backend
                 ->order('lottery_amount ASC')
                 ->select();
             
-            // 为每个配置添加产品数量统计
+            // 为每个配置添加产品数量统计（改为按 prize 表的 profit_config_id 统计，避免与 config_data 口径不一致）
             foreach ($configs as &$config) {
-                $productCount = 0;
-                
-                if (!empty($config['config_data'])) {
-                    $configData = json_decode($config['config_data'], true);
-                    
-                    if (is_array($configData) && isset($configData['prizes'])) {
-                        // 根据用户角色统计相关奖品数量
-                        $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
-                        $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);
-                        
-                        // 超级管理员可以看到所有奖品数量
-                        if ($this->auth->isSuperAdmin()) {
-                            // 统计商家奖品数量
-                            if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
-                                $productCount += count($configData['prizes']['merchant']['data']);
-                            }
-                            
-                            // 统计供应商奖品数量
-                            if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
-                                $productCount += count($configData['prizes']['supplier']['data']);
-                            }
-                        } else {
-                            // 商家只能看到商家奖品数量
-                            if ($isMerchant && isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
-                                $productCount += count($configData['prizes']['merchant']['data']);
-                            }
-                            
-                            // 供应商只能看到供应商奖品数量
-                            if ($isSupplier && isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
-                                $productCount += count($configData['prizes']['supplier']['data']);
-                            }
-                        }
-                    }
+                $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
+                $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);
+
+                // 基于角色进行统计，防止重复计数
+                if ($this->auth->isSuperAdmin()) {
+                    $productCount = (int)\think\Db::name('prize')
+                        ->where('profit_config_id', intval($config['id']))
+                        ->count();
+                } elseif ($isMerchant) {
+                    $productCount = (int)\think\Db::name('prize')
+                        ->where('profit_config_id', intval($config['id']))
+                        ->where('merchant_user_id', $this->auth->id)
+                        ->count();
+                } elseif ($isSupplier) {
+                    $productCount = (int)\think\Db::name('prize')
+                        ->where('profit_config_id', intval($config['id']))
+                        ->where('supplier_user_id', $this->auth->id)
+                        ->count();
+                } else {
+                    $productCount = 0;
                 }
-                
+
                 $config['product_count'] = $productCount;
                 // 移除config_data字段，减少数据传输量
                 unset($config['config_data']);

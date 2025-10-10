@@ -228,9 +228,16 @@ class Log
     public static function __callStatic($method, $args)
     {
         if (in_array($method, self::$type)) {
-            array_push($args, $method);
-
-            call_user_func_array('\\think\\Log::record', $args);
+            // 修复：确保参数顺序正确，避免 Illegal offset type 错误
+            // Log::info($msg, $data) 应该转换为 Log::record($msg, 'info')
+            $msg = isset($args[0]) ? $args[0] : '';
+            
+            // 如果传入了额外的数据参数，将其合并到消息中
+            if (isset($args[1]) && is_array($args[1])) {
+                $msg = $msg . ' ' . json_encode($args[1], JSON_UNESCAPED_UNICODE);
+            }
+            
+            call_user_func_array('\\think\\Log::record', [$msg, $method]);
         }
     }
 

@@ -407,7 +407,8 @@ class Device extends Backend
                 if (is_array($item) && isset($item['amount']) && $item['amount'] !== '' && $item['amount'] > 0) {
                     $amountConfig = [
                         'id' => (int)$id,
-                        'amount' => $item['amount'],
+                        // 统一保存为两位小数，避免 39.9 与 39.90 不一致
+                        'amount' => number_format((float)$item['amount'], 2, '.', ''),
                         'prizes' => []
                     ];
                     
@@ -535,13 +536,18 @@ class Device extends Backend
                     // 转换为带id的格式
                     foreach ($amounts as $index => $amount) {
                         if (is_array($amount) && isset($amount['id'], $amount['amount'])) {
-                            // 已经是新格式
-                            $lotteryAmounts[] = $amount;
+                            // 新格式：统一金额为两位小数
+                            $lotteryAmounts[] = [
+                                'id' => (int)$amount['id'],
+                                'amount' => number_format((float)$amount['amount'], 2, '.', ''),
+                                // 保留原有奖品信息（如有）
+                                'prizes' => isset($amount['prizes']) && is_array($amount['prizes']) ? $amount['prizes'] : []
+                            ];
                         } else {
-                            // 旧格式，转换为新格式
+                            // 旧格式：仅金额数组，转换并补齐两位小数
                             $lotteryAmounts[] = [
                                 'id' => $index + 1,
-                                'amount' => (string)$amount
+                                'amount' => number_format((float)$amount, 2, '.', '')
                             ];
                         }
                     }
@@ -1153,6 +1159,32 @@ class Device extends Backend
             $this->error('地区与代理联动失败：' . $e->getMessage());
         }
 
+        // —— 保存前校验：如存在奖品配置，则必须选择至少一个价格专区（分润配置） ——
+        try {
+            $lotteryAmountsArr = [];
+            $profitIdsArr = [];
+            if (isset($params['lottery_amounts']) && is_string($params['lottery_amounts'])) {
+                $lotteryAmountsArr = json_decode($params['lottery_amounts'], true);
+            }
+            if (isset($params['profit_config_ids']) && is_string($params['profit_config_ids'])) {
+                $profitIdsArr = json_decode($params['profit_config_ids'], true);
+            }
+            $hasPrizes = false;
+            if (is_array($lotteryAmountsArr)) {
+                foreach ($lotteryAmountsArr as $amt) {
+                    if (isset($amt['prizes']) && is_array($amt['prizes']) && count($amt['prizes']) > 0) {
+                        $hasPrizes = true; break;
+                    }
+                }
+            }
+            if ($hasPrizes && (!is_array($profitIdsArr) || count($profitIdsArr) === 0)) {
+                $this->error('请先在“价格专区配置”选择至少一个价格专区');
+            }
+        } catch (\Throwable $e) {
+            // 解析异常不影响保存，但给出日志便于排查
+            \think\Log::warning('Device::edit 保存前校验异常: ' . $e->getMessage());
+        }
+
         $result = false;
         Db::startTrans();
         try {
@@ -1494,10 +1526,46 @@ class Device extends Backend
         $profitConfigId = $this->request->param('profit_config_id');
         $prizesJson = $this->request->param('prizes'); // 奖品JSON字符串
         $prizeType = $this->request->param('prize_type'); // supplier 或 merchant
+
+        // 追踪ID：用于在日志中快速定位一次保存请求
+        $traceId = uniqid('prize_save_', true);
+        $rawPrizeTypeDump = is_scalar($prizeType) ? (string)$prizeType : var_export($prizeType, true);
+        $rawPrizesDump = is_string($prizesJson) ? substr($prizesJson, 0, 1500) : substr(json_encode($prizesJson, JSON_UNESCAPED_UNICODE), 0, 1500);
+        \think\Log::info('Device::savePrizes 原始入参', [
+            'trace_id' => $traceId,
+            'profit_config_id' => $profitConfigId,
+            'prize_type_raw' => $rawPrizeTypeDump,
+            'prizes_json_truncated' => $rawPrizesDump,
+        ]);
+
+        // 捕获运行期警告为异常，以便返回明确的错误提示（例如 Illegal offset type）
+        set_error_handler(function($errno, $errstr, $errfile, $errline) use ($traceId) {
+            if (stripos($errstr, 'Illegal offset type') !== false) {
+                \think\Log::error('Device::savePrizes 捕获到 Illegal offset type', [
+                    'trace_id' => $traceId,
+                    'errno' => $errno,
+                    'errstr' => $errstr,
+                    'file' => $errfile,
+                    'line' => $errline
+                ]);
+                throw new \RuntimeException('参数错误：存在非法数组键（请检查奖品类型与配置数据键）');
+            }
+            // 其他警告不拦截，让框架自行处理
+            return false;
+        });
+
+        // 规范化参数，避免出现非法数组偏移类型（Illegal offset type）
+        // 某些场景下 prize_type 可能被前端或网关包裹为数组/对象，统一转为字符串
+        if (is_array($prizeType)) {
+            $prizeType = (string)reset($prizeType);
+        } elseif (!is_string($prizeType)) {
+            $prizeType = strval($prizeType);
+        }
         \think\Log::info('Device::savePrizes 入参', [
             'profit_config_id' => $profitConfigId,
             'prize_type' => $prizeType,
-            'prizes_json_len' => is_string($prizesJson) ? strlen($prizesJson) : 0
+            'prizes_json_len' => is_string($prizesJson) ? strlen($prizesJson) : 0,
+            'trace_id' => $traceId
         ]);
         
         if (!$profitConfigId) {
@@ -1514,6 +1582,9 @@ class Device extends Backend
             \think\Log::warning('savePrizes 奖品JSON解析失败', ['raw' => $prizesJson]);
             return json(['code' => 0, 'msg' => '奖品数据格式错误', 'data' => []]);
         }
+
+        // 递归将可能的对象转换为数组，确保后续处理安全
+        $prizes = self::toArrayRecursive($prizes);
         
         if (!in_array($prizeType, ['supplier', 'merchant'])) {
             return json(['code' => 0, 'msg' => '奖品类型错误', 'data' => []]);
@@ -1522,13 +1593,15 @@ class Device extends Backend
         \think\Log::info('Device::savePrizes 解析后参数', [
             'profit_config_id' => $profitConfigId,
             'prize_type' => $prizeType,
-            'prize_count' => is_array($prizes) ? count($prizes) : 0
+            'prize_count' => is_array($prizes) ? count($prizes) : 0,
+            'trace_id' => $traceId
         ]);
         // 使用分润服务处理奖品保存
         try {
             $profitService = new \app\admin\service\ProfitService();
+            // 向服务层传入已规范化的类型字符串，避免非法键
             $result = $profitService->saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $this->auth->id);
-            \think\Log::info('savePrizes 调用保存结果', $result);
+            \think\Log::info('savePrizes 调用保存结果', ['trace_id' => $traceId, 'result' => $result]);
 
             if (!is_array($result)) {
                 \think\Log::warning('savePrizes 返回格式异常', ['result_type' => gettype($result)]);
@@ -1539,11 +1612,51 @@ class Device extends Backend
                 return json(['code' => 1, 'msg' => null, 'data' => $result['data'] ?? []]);
             }
 
-            return json(['code' => 0, 'msg' => $result['message'] ?? '保存失败', 'data' => []]);
+            return json(['code' => 0, 'msg' => ($result['message'] ?? '保存失败') . ' [' . $traceId . ']', 'data' => []]);
         } catch (\Throwable $e) {
-            \think\Log::error('Device::savePrizes 未捕获异常: ' . $e->getMessage());
-            return json(['code' => 0, 'msg' => '保存失败：' . $e->getMessage(), 'data' => []]);
+            \think\Log::error('Device::savePrizes 未捕获异常', [
+                'trace_id' => $traceId,
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+                'trace' => substr($e->getTraceAsString(), 0, 4000),
+                'profit_config_id' => $profitConfigId,
+                'prize_type' => $prizeType,
+                'prizes_sample' => is_array($prizes) ? array_slice($prizes, 0, 5) : null,
+            ]);
+            // 针对常见的非法偏移类型，返回更准确的错误提示
+            $msg = $e->getMessage();
+            if (stripos($msg, '非法数组键') !== false) {
+                $msg = '参数错误：非法数组键（prize_type或配置数据存在非字符串键）';
+            }
+            return json(['code' => 0, 'msg' => $msg . ' [' . $traceId . ']', 'data' => []]);
+        } finally {
+            // 恢复错误处理器
+            restore_error_handler();
         }
+    }
+
+    /**
+     * 将嵌套结构递归转换为纯数组，避免对象/ArrayAccess 导致的偏移异常
+     * @param mixed $value
+     * @return array|mixed
+     */
+    private static function toArrayRecursive($value)
+    {
+        if (is_array($value)) {
+            $res = [];
+            foreach ($value as $k => $v) {
+                // 仅保留标量键，其他键统一转为字符串，避免非法偏移类型
+                $key = (is_int($k) || is_string($k)) ? $k : strval($k);
+                $res[$key] = self::toArrayRecursive($v);
+            }
+            return $res;
+        }
+        if (is_object($value)) {
+            // 将对象属性转换为数组
+            return self::toArrayRecursive(json_decode(json_encode($value), true));
+        }
+        return $value;
     }
 
     /**

@@ -177,6 +177,19 @@ class PrizeService
         // 设置默认值
         $params['createtime'] = time();
         $params['updatetime'] = time();
+
+        // 兜底：确保 price_pool / profit_config_id 不为 NULL（线上 DB 可能 NOT NULL）
+        if (!isset($params['price_pool']) || $params['price_pool'] === null) {
+            if (isset($params['activity_price'])) {
+                $poolId = \app\common\service\PricePoolService::assignPricePool($params['activity_price']);
+                $params['price_pool'] = $poolId ?: 0;
+            } else {
+                $params['price_pool'] = 0;
+            }
+        }
+        if (!isset($params['profit_config_id']) || $params['profit_config_id'] === null) {
+            $params['profit_config_id'] = $params['price_pool'];
+        }
         
         Db::startTrans();
         try {
@@ -863,12 +876,19 @@ class PrizeService
                     return (int)$info['id'];
                 }
             }
-            // 回退：通过 __get 从 Session 读取 id（避免IDE动态属性告警）
-            if (method_exists($auth, '__get')) {
-                $sid = $auth->__get('id');
+            // 回退：尝试读取属性 id（若类实现 __get 将自动触发）；避免直接调用 __get 造成IDE告警
+            try {
+                $sid = isset($auth->id) ? $auth->id : null;
                 if ($sid) {
                     return (int)$sid;
                 }
+            } catch (\Throwable $e) {
+                // 忽略属性访问异常
+            }
+            // 再次回退：尝试从 Session 读取 id
+            $sid = session('admin.id');
+            if ($sid) {
+                return (int)$sid;
             }
         }
         

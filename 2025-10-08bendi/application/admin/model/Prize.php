@@ -153,14 +153,21 @@ class Prize extends Model
         // 新增时自动分配价格池
         self::beforeInsert(function ($model) {
             if (isset($model->activity_price)) {
-                $model->price_pool = \app\common\service\PricePoolService::assignPricePool($model->activity_price);
+                $poolId = \app\common\service\PricePoolService::assignPricePool($model->activity_price);
+                $poolId = $poolId ?: 0; // 未命中或异常兜底为 0，避免 NULL
+                $model->price_pool = $poolId;
+                // 同步写入统一口径字段
+                $model->profit_config_id = $poolId;
             }
         });
         
         // 更新时自动分配价格池
         self::beforeUpdate(function ($model) {
             if (isset($model->activity_price)) {
-                $model->price_pool = \app\common\service\PricePoolService::assignPricePool($model->activity_price);
+                $poolId = \app\common\service\PricePoolService::assignPricePool($model->activity_price);
+                $poolId = $poolId ?: 0; // 未命中或异常兜底为 0
+                $model->price_pool = $poolId;
+                $model->profit_config_id = $poolId;
             }
         });
     }

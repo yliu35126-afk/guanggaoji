@@ -744,6 +744,26 @@ function showProfitDetail(configId) {
 // 统一奖品选择入口，复用编辑页逻辑（DevicePrizeSelector）
 function showPrizeModal(configId) {
     window.currentConfigId = configId;
+    window.currentProfitConfigId = configId;
+    // 解析选中卡片或下拉项中的金额，作为扫码价传入选择器
+    try {
+        var card = document.querySelector('.selected-config-card[data-config-id="' + configId + '"]');
+        var amtText = '';
+        if (card) {
+            var small = card.querySelector('small.text-muted');
+            if (small) { amtText = small.textContent || small.innerText || ''; }
+        }
+        // 若卡片未找到，则从下拉选项文本解析：格式可能为 “配置名 - ¥39.90”
+        if (!amtText) {
+            var opt = document.querySelector('#c-profit_config_id option[value="' + configId + '"]');
+            if (opt) { amtText = opt.text || opt.textContent || ''; }
+        }
+        var m = (amtText || '').match(/([0-9]+(?:\.[0-9]+)?)/);
+        var parsedAmt = m ? parseFloat(m[1]) : NaN;
+        if (!isNaN(parsedAmt) && parsedAmt > 0) {
+            try { window.currentLotteryAmount = parsedAmt; } catch(e) {}
+        }
+    } catch(e) { /* 忽略解析异常 */ }
     // 获取绑定的供应商（多选）与实体商家ID
     var supplierSelectEl = document.getElementById('c-jiangpin_gongyingshang_id');
     var supplierIds = [];
@@ -772,7 +792,7 @@ function showPrizeModal(configId) {
             if (typeof fillConfigPrizes === 'function') {
                 fillConfigPrizes(selected, getPositionToSortMapping());
             }
-        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId), deviceId: deviceIdVal });
+        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId), deviceId: deviceIdVal, lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null) });
     } else {
         // 回退方案：沿用原先的模态框
         document.getElementById('prizeModal').style.display = 'block';

@@ -20,7 +20,7 @@ class PricePoolService
      * 确保活动价50元的奖品不会放到20元价池
      *
      * @param float|int|string $activityPrice 活动价格
-     * @return int|null 返回 profit_config 表的配置 ID 或 null
+     * @return int 返回 profit_config 表的配置 ID；未命中则返回 0（未分类）
      */
     public static function assignPricePool($activityPrice)
     {
@@ -35,9 +35,9 @@ class PricePoolService
                 ->select();
 
             if (!$rows) {
-                // 没有可用配置，返回 null
-                \think\Log::warning('PricePoolService::assignPricePool 没有找到启用的分润配置');
-                return null;
+                // 没有可用配置，返回未分类 0，避免插入 NULL 触发数据库约束错误
+                \think\Log::warning('PricePoolService::assignPricePool 没有找到启用的分润配置，返回 0');
+                return 0;
             }
 
             // 1) 优先精确等值匹配（含浮点容差）
@@ -68,14 +68,14 @@ class PricePoolService
             }
 
             // 3) 不再采用“最近值”兜底，避免 49.9 价池接收 50 元奖品、20 接收 0.01 等错配
-            //    若既未等值命中，也未命中显式区间，则直接归为“待分类”（返回 null）
-            \think\Log::warning('PricePoolService::assignPricePool 未命中等值或显式区间，归类为待分类');
-            return null;
+            //    若既未等值命中，也未命中显式区间，则直接归为“待分类”（返回 0）
+            \think\Log::warning('PricePoolService::assignPricePool 未命中等值或显式区间，归类为待分类，返回 0');
+            return 0;
 
         } catch (\Throwable $e) {
             // 记录错误但不影响保存流程
             \think\Log::error('PricePoolService::assignPricePool 异常: ' . $e->getMessage());
-            return null;
+            return 0;
         }
     }
 

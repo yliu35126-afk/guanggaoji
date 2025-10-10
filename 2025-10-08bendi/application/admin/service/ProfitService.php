@@ -1045,6 +1045,21 @@ class ProfitService
      */
     public function saveProfitConfigPrizes($profitConfigId, $prizes, $prizeType, $userId = null)
     {
+        // 局部错误处理器：进一步捕获并定位 Illegal offset type（防止上层处理器被覆盖）
+        set_error_handler(function($errno, $errstr, $errfile, $errline) use ($profitConfigId) {
+            if (stripos($errstr, 'Illegal offset type') !== false) {
+                \think\Log::error('ProfitService::saveProfitConfigPrizes 捕获到 Illegal offset type', [
+                    'config_id' => $profitConfigId,
+                    'errno' => $errno,
+                    'errstr' => $errstr,
+                    'file' => $errfile,
+                    'line' => $errline,
+                ]);
+                // 抛异常让上层返回明确信息
+                throw new \RuntimeException('参数错误：存在非法数组键（保存奖品时）');
+            }
+            return false; // 其他警告交由框架处理
+        });
         \think\Log::error('ProfitService::saveProfitConfigPrizes 参数快照', [
             'profit_config_id' => $profitConfigId,
             'prize_type_raw_type' => gettype($prizeType),
@@ -1077,6 +1092,14 @@ class ProfitService
         if (!$profitConfig) {
             return ['success' => false, 'message' => '分润配置不存在'];
         }
+        // 配置原始数据快照（截断）
+        \think\Log::info('ProfitService::saveProfitConfigPrizes 配置快照', [
+            'config_id' => $profitConfigId,
+            'config_name' => $profitConfig['config_name'] ?? '',
+            'lottery_amount' => $profitConfig['lottery_amount'] ?? null,
+            'config_data_len' => !empty($profitConfig['config_data']) ? strlen($profitConfig['config_data']) : 0,
+            'config_data_truncated' => !empty($profitConfig['config_data']) ? substr($profitConfig['config_data'], 0, 1500) : '',
+        ]);
 
         // 校验（改为“软校验”）：当配置金额>0或存在价格区间时进行比对，但不阻断保存
         $configAmount = isset($profitConfig['lottery_amount']) ? (float)$profitConfig['lottery_amount'] : 0.0;
@@ -1126,16 +1149,23 @@ class ProfitService
         try {
             // 此处 profitConfig 已提前读取并校验存在
 
-            // 解析现有的配置数据
+            // 解析现有的配置数据（强制转为纯数组，彻底规避非法键）
             $configData = [];
             if (!empty($profitConfig['config_data'])) {
-                $configData = json_decode($profitConfig['config_data'], true);
-                if (!is_array($configData)) {
-                    $configData = [];
+                $decoded = null;
+                try {
+                    $decoded = json_decode($profitConfig['config_data'], true);
+                } catch (\Throwable $e) {
+                    $decoded = [];
                 }
+                if (!is_array($decoded)) {
+                    // 兼容对象/Collection
+                    try { $decoded = json_decode(json_encode($decoded), true) ?: []; } catch (\Throwable $e) { $decoded = []; }
+                }
+                $configData = is_array($decoded) ? $decoded : [];
             }
 
-            // 初始化奖品配置结构
+            // 初始化奖品配置结构（必要时重建）
             if (!isset($configData['prizes']) || !is_array($configData['prizes'])) {
                 $configData['prizes'] = [];
             }
@@ -1158,13 +1188,24 @@ class ProfitService
                 // 保存奖品数据，按类型区分
                 // 再次确保键类型安全
                 $safeKey = is_string($prizeTypeKey) ? $prizeTypeKey : strval($prizeTypeKey);
-                $configData['prizes'][$safeKey] = [
-                    'type' => $prizeTypeKey,
-                    // 使用统一排序后的奖品集合
-                    'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
-                    'updated_time' => time(),
-                    'updated_by' => $userId
-                ];
+                try {
+                    $configData['prizes'][$safeKey] = [
+                        'type' => $prizeTypeKey,
+                        // 使用统一排序后的奖品集合
+                        'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
+                        'updated_time' => time(),
+                        'updated_by' => $userId
+                    ];
+                } catch (\Throwable $e) {
+                    // 若仍出现非法偏移，强制重建结构后重试
+                    $configData['prizes'] = [];
+                    $configData['prizes'][$safeKey] = [
+                        'type' => $prizeTypeKey,
+                        'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
+                        'updated_time' => time(),
+                        'updated_by' => $userId
+                    ];
+                }
                 \think\Log::info('ProfitService::saveProfitConfigPrizes 写入奖品数据', [
                     'config_id' => $profitConfigId,
                     'prize_type' => $safeKey,
@@ -1173,13 +1214,16 @@ class ProfitService
             }
 
             // 更新分润配置
+            $newJson = json_encode($configData, JSON_UNESCAPED_UNICODE);
             $affected = Db::name('profit_config')->where('id', $profitConfigId)->update([
-                'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                'config_data' => $newJson,
                 'updatetime' => time()
             ]);
             \think\Log::info('ProfitService::saveProfitConfigPrizes 更新结果', [
                 'config_id' => $profitConfigId,
-                'affected_rows' => $affected
+                'affected_rows' => $affected,
+                'new_config_data_len' => strlen($newJson),
+                'new_config_data_truncated' => substr($newJson, 0, 1500)
             ]);
 
             Db::commit();
@@ -1196,9 +1240,21 @@ class ProfitService
 
         } catch (\Throwable $e) {
             Db::rollback();
-            \think\Log::error('保存分润配置奖品失败: ' . $e->getMessage());
+            // 恢复错误处理器（保证不影响后续请求）
+            restore_error_handler();
+            \think\Log::error('保存分润配置奖品失败', [
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+                'trace' => substr($e->getTraceAsString(), 0, 4000),
+                'profit_config_id' => $profitConfigId,
+                'prize_type' => isset($prizeTypeKey) ? $prizeTypeKey : $prizeType,
+                'sample_prizes' => is_array($prizes) ? array_slice($prizes, 0, 5) : null,
+            ]);
             return ['success' => false, 'message' => '保存失败: ' . $e->getMessage()];
         }
+        // 正常返回前也恢复错误处理器
+        restore_error_handler();
     }
 
     /**

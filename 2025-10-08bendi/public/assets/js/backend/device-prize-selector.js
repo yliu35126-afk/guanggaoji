@@ -6,6 +6,74 @@ var DevicePrizeSelector = {
         var self = this;
         options = options || {};
         
+        // 如果具备分润配置上下文但未传价池金额，先根据设备ID+配置ID查询对应价池金额
+        function fetchPoolAmountIfNeeded(opts, done){
+            try {
+                var needFetch = !!(opts && opts.deviceId && opts.profitConfigId && (opts.lotteryAmount == null || isNaN(parseFloat(opts.lotteryAmount))));
+                if (!needFetch) { return done && done(); }
+                var url = '/api/device/getLotteryAmounts?device_id=' + encodeURIComponent(opts.deviceId);
+                var xhrAmt = new XMLHttpRequest();
+                xhrAmt.open('GET', url, true);
+                xhrAmt.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                xhrAmt.onreadystatechange = function(){
+                    if (xhrAmt.readyState === 4) {
+                        try {
+                            if (xhrAmt.status === 200) {
+                                var resp = JSON.parse(xhrAmt.responseText);
+                                // 支持两种返回结构：{code:1,data:{list:[{profit_config_id,lottery_amount}]}} 或 {code:1,data:[...]}
+                                var list = null;
+                                if (resp && resp.code === 1) {
+                                    if (resp.data && Array.isArray(resp.data)) list = resp.data;
+                                    else if (resp.data && resp.data.list && Array.isArray(resp.data.list)) list = resp.data.list;
+                                }
+                                if (Array.isArray(list)) {
+                                    var cfgId = String(opts.profitConfigId);
+                                    var found = list.find(function(it){
+                                        var id = (it.profit_config_id != null ? it.profit_config_id : it.config_id);
+                                        return String(id) === cfgId;
+                                    });
+                                    if (found && found.lottery_amount != null) {
+                                        opts.lotteryAmount = parseFloat(found.lottery_amount);
+                                    }
+                                }
+                            }
+                        } catch(e) { /* 忽略解析错误 */ }
+                        return done && done();
+                    }
+                };
+                xhrAmt.send();
+            } catch(e) { return done && done(); }
+        }
+        
+        // 先确保金额上下文正确，再进入后续流程
+        return fetchPoolAmountIfNeeded(options, function(){
+        // 若未显式传入价池金额，尝试从当前点击的价池卡片中解析
+        try {
+            if (options.lotteryAmount == null) {
+                var ae = document.activeElement;
+                var isBtn = ae && ae.classList && ae.classList.contains('select-prize-btn');
+                var btn = isBtn ? ae : null;
+                if (!btn) {
+                    var btns = document.querySelectorAll('.lottery-amount-item .select-prize-btn');
+                    if (btns && btns.length === 1) { btn = btns[0]; }
+                }
+                if (btn && typeof btn.closest === 'function') {
+                    var wrap = btn.closest('.lottery-amount-item');
+                    var amtInput = wrap ? wrap.querySelector('input[name$="[amount]"]') : null;
+                    if (amtInput && amtInput.value) {
+                        options.lotteryAmount = parseFloat(amtInput.value);
+                    }
+                }
+            }
+        } catch(e) { /* 忽略DOM解析异常 */ }
+        // 若未传入价池上下文（profitConfigId + deviceId），给出明确提示，避免用户误以为是“当前价池”
+        try {
+            var hasPoolContext = options && options.profitConfigId && options.deviceId;
+            if (!hasPoolContext) {
+                Toastr.warning('未传价池上下文，已使用通用奖品列表');
+            }
+        } catch(e) { console.log('未传价池上下文，使用通用奖品列表'); }
+        
         // 缓存当前调用参数，供筛选与刷新复用
         self.currentSupplierUserIds = supplierUserIds;
         self.currentCallback = callback;
@@ -108,21 +176,83 @@ var DevicePrizeSelector = {
             }
         };
         xhr.send();
+        });
     },
     
     // 渲染奖品选择弹窗
     renderPrizeModal: function(data, callback, options, supplierUserIds) {
         var self = this;
         options = options || {};
+        // 统一获取当前价池金额：优先接口返回，其次由调用方/DOM传入
+        var lotteryAmount = null;
+        // 优先使用接口返回的金额，但必须是有效的正数
+        if (data && data.meta && data.meta.lottery_amount != null) {
+            var metaAmt = parseFloat(data.meta.lottery_amount);
+            if (!isNaN(metaAmt) && metaAmt > 0) {
+                lotteryAmount = metaAmt;
+            }
+        }
+        // 若接口未提供有效金额，则使用调用方传入的金额
+        if (lotteryAmount == null && options && options.lotteryAmount != null) {
+            var optAmt = parseFloat(options.lotteryAmount);
+            if (!isNaN(optAmt) && optAmt > 0) {
+                lotteryAmount = optAmt;
+            }
+        }
+        // 兜底：使用窗口最近的点击金额
+        if (lotteryAmount == null && typeof window !== 'undefined') {
+            if (window.currentLotteryAmount != null && !isNaN(parseFloat(window.currentLotteryAmount))) {
+                lotteryAmount = parseFloat(window.currentLotteryAmount);
+            } else if (window.lastClickedLotteryAmount != null && !isNaN(parseFloat(window.lastClickedLotteryAmount))) {
+                lotteryAmount = parseFloat(window.lastClickedLotteryAmount);
+            }
+        }
+        // 规范为两位小数，避免 39.9 与 39.90 比较误差
+        if (lotteryAmount != null && !isNaN(lotteryAmount)) {
+            lotteryAmount = __toFixed2(lotteryAmount);
+        }
+        if (typeof window !== 'undefined') { window.currentLotteryAmount = lotteryAmount; }
+        try { console.log('[弹窗] 解析到的扫码价(价池金额):', lotteryAmount); } catch(e) {}
+
+        // 兜底：若仍为空，再从当前点击的价池输入框解析一次
+        if (lotteryAmount == null || isNaN(lotteryAmount)) {
+            try {
+                var ae2 = document.activeElement;
+                var isBtn2 = ae2 && ae2.classList && ae2.classList.contains('select-prize-btn');
+                var btn2 = isBtn2 ? ae2 : null;
+                if (!btn2) {
+                    var btns2 = document.querySelectorAll('.lottery-amount-item .select-prize-btn');
+                    if (btns2 && btns2.length === 1) { btn2 = btns2[0]; }
+                }
+                if (btn2 && typeof btn2.closest === 'function') {
+                    var wrap2 = btn2.closest('.lottery-amount-item');
+                    var amtInput2 = wrap2 ? wrap2.querySelector('input[name$="[amount]"]') : null;
+                    if (amtInput2 && amtInput2.value) {
+                        var parsed = parseFloat(amtInput2.value);
+                        if (!isNaN(parsed)) {
+                            lotteryAmount = __toFixed2(parsed);
+                            if (typeof window !== 'undefined') { window.currentLotteryAmount = lotteryAmount; }
+                        }
+                    }
+                }
+            } catch(e) { /* ignore */ }
+            try { console.log('[弹窗] 兜底DOM解析到扫码价:', lotteryAmount); } catch(e) {}
+        }
         
         // 创建弹窗HTML
         var modalHtml = '<div class="modal fade" id="prizeModal" tabindex="-1" style="z-index: 999999;">';
         // 放大弹窗并避免覆盖左侧导航（假设左侧导航约240px）
         modalHtml += '<div class="modal-dialog modal-lg" style="width: calc(100vw - 280px); max-width: 1600px; margin-left: 240px;">';
         modalHtml += '<div class="modal-content">';
-        modalHtml += '<div class="modal-header">';
+        modalHtml += '<div class="modal-header" style="position:relative;">';
         modalHtml += '<button type="button" class="close" onclick="DevicePrizeSelector.closeModal()">&times;</button>';
         modalHtml += '<h4 class="modal-title"><i class="fa fa-gift"></i> 选择奖品</h4>';
+        // 右上角当前扫码价提示
+        var scanPriceText = (lotteryAmount != null && !isNaN(lotteryAmount))
+            ? ('<strong style="color:#28a745;">¥' + lotteryAmount.toFixed(2) + '</strong>')
+            : '<span class="text-muted">未知</span>';
+        modalHtml += '<div id="scanPriceHint" style="position:absolute; right:45px; top:12px; color:#666;">'
+            + '<i class="fa fa-qrcode"></i> 当前扫码价：' + scanPriceText + '</div>';
         modalHtml += '</div>';
         // 统一高亮样式与滚动区域
         modalHtml += '<style>\n#prizeModal tbody tr.active{background:#f5fbff;}\n#prizeModal .slot-cell{min-height:60px;}\n#prizeModal .slot-cell .slot-prize-name{font-size:10px;}\n@media (max-width: 1200px){#prizeModal .modal-dialog{margin-left:240px !important;width:calc(100vw - 280px) !important;}}\n</style>';
@@ -136,6 +266,8 @@ var DevicePrizeSelector = {
         modalHtml += '<button type="button" class="btn btn-default" id="btnClearAll"><i class="fa fa-square-o"></i> 取消全选</button>';
         modalHtml += '</div>';
         modalHtml += '<span id="selectedCountTip" style="margin-left:10px;color:#888;">已选 0/16</span>';
+        // 增加仅显示等额奖品开关
+        modalHtml += '<label class="checkbox-inline" style="margin-left:15px;"><input type="checkbox" id="toggleSamePriceOnly"> 仅显示等额奖品</label>';
         modalHtml += '</div>';
         modalHtml += '</div>';
         
@@ -160,15 +292,34 @@ var DevicePrizeSelector = {
             return raw;
         }
 
+        // 统一价格解析与比较，兼容“¥39.90”与“39.9”
+        function __toNumber(raw){
+            if (raw == null) return NaN;
+            if (typeof raw === 'number') return raw;
+            var s = String(raw).trim().replace(/[^0-9.\-]/g, '');
+            if (!s) return NaN;
+            return parseFloat(s);
+        }
+        function __toFixed2(num){
+            var n = __toNumber(num);
+            if (isNaN(n)) return NaN;
+            return parseFloat(n.toFixed(2));
+        }
+        function __pricesMatch(a, b){
+            var a2 = __toFixed2(a);
+            var b2 = __toFixed2(b);
+            if (isNaN(a2) || isNaN(b2)) return false;
+            return Math.abs(a2 - b2) <= 0.005;
+        }
+
         // 若为分润配置接口，直接渲染统一列表（含原价/活动价）
         if (data.list && Array.isArray(data.list) && data.list.length > 0) {
-            // 记录价池金额用于前端选择限制
-            var lotteryAmount = (data.meta && data.meta.lottery_amount != null) ? parseFloat(data.meta.lottery_amount) : null;
-            if (typeof window !== 'undefined') { window.currentLotteryAmount = lotteryAmount; }
             modalHtml += '<div class="panel panel-info">';
             modalHtml += '<div class="panel-heading">';
-            var subtitle = lotteryAmount != null ? '（价池金额：¥' + lotteryAmount.toFixed(2) + '）' : '';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-coins"></i> 分润配置奖品 (' + data.list.length + '个)' + subtitle + '</h5>';
+            var subtitle = lotteryAmount != null
+                ? ' 扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2)
+                : ' （仅允许活动价与扫码价相等的奖品）';
+            modalHtml += '<h5 class="panel-title"><i class="fa fa-coins"></i> 分润配置奖品 (' + data.list.length + '个) ' + subtitle + '</h5>';
             modalHtml += '</div>';
             modalHtml += '<div class="panel-body">';
             modalHtml += '<div class="table-responsive">';
@@ -181,12 +332,14 @@ var DevicePrizeSelector = {
                 var act = (prize.activity_price != null ? prize.activity_price : 0);
                 var img = resolveImg(prize);
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
-                var disabled = (lotteryAmount != null) && (parseFloat(act) > lotteryAmount);
+                // 体验区规则：仅允许选择“活动价与价池金额等额”的奖品（两位小数比较）
+                var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
+                var disabled = !sameZone; // 不同金额全部禁选
                 modalHtml += '<tr>';
-                modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? 'disabled title="超过价池金额，无法选择"' : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
                 modalHtml += '<td>' + name + '</td>';
                 modalHtml += '<td>¥' + orig + '</td>';
-                modalHtml += '<td><strong style="color:#d9534f;">¥' + act + '</strong></td>';
+                modalHtml += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + act + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                 modalHtml += '<td>' + stock + '</td>';
                 modalHtml += '<td>' + (img ? ('<img src="' + img + '" style="width:40px;height:40px;object-fit:cover;" alt="奖品图片" onerror="this.style.display=\'none\'">') : '<span class="text-muted">无图片</span>') + '</td>';
                 modalHtml += '</tr>';
@@ -198,7 +351,10 @@ var DevicePrizeSelector = {
         if ((!data.list || data.list.length === 0) && data.supplier_groups && data.supplier_groups.length > 0) {
             modalHtml += '<div class="panel panel-primary">';
             modalHtml += '<div class="panel-heading">';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-industry"></i> 供应商奖品 (' + data.total_supplier_prizes + '个)</h5>';
+            var sub2 = lotteryAmount != null
+                ? ' 扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2)
+                : ' （仅允许活动价与扫码价相等的奖品）';
+            modalHtml += '<h5 class="panel-title"><i class="fa fa-industry"></i> 供应商奖品 (' + data.total_supplier_prizes + '个) ' + sub2 + '</h5>';
             modalHtml += '</div>';
             modalHtml += '<div class="panel-body">';
             
@@ -234,11 +390,15 @@ var DevicePrizeSelector = {
                 modalHtml += '<tbody>';
                 
                 group.prizes.forEach(function(prize) {
+                    var act = (prize.activity_price != null ? prize.activity_price : 0);
+                    var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
+                    var disabled = !sameZone;
+                    try { console.log('[供应商分组] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
                     modalHtml += '<tr>';
-                    modalHtml += '<td><input type="checkbox" class="prize-checkbox" data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                    modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
                     modalHtml += '<td>' + (prize.prize_name || '') + '</td>';
                     modalHtml += '<td>¥' + (prize.original_price || 0) + '</td>';
-                    modalHtml += '<td><strong style="color: #d9534f;">¥' + (prize.activity_price || 0) + '</strong></td>';
+                    modalHtml += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                     var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
                     modalHtml += '<td>' + stock + '</td>';
                     modalHtml += '<td>';
@@ -267,7 +427,10 @@ var DevicePrizeSelector = {
         if ((!data.list || data.list.length === 0) && data.merchant_prizes && data.merchant_prizes.length > 0) {
             modalHtml += '<div class="panel panel-success">';
             modalHtml += '<div class="panel-heading">';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-store"></i> 商家奖品 (' + data.total_merchant_prizes + '个)</h5>';
+            var sub3 = lotteryAmount != null
+                ? '（扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2) + '）'
+                : '（仅允许活动价与扫码价相等的奖品）';
+            modalHtml += '<h5 class="panel-title"><i class="fa fa-store"></i> 商家奖品 (' + data.total_merchant_prizes + '个)' + sub3 + '</h5>';
             modalHtml += '</div>';
             modalHtml += '<div class="panel-body">';
             modalHtml += '<div class="table-responsive">';
@@ -285,11 +448,15 @@ var DevicePrizeSelector = {
             modalHtml += '<tbody>';
             
             data.merchant_prizes.forEach(function(prize) {
+                var act = (prize.activity_price != null ? prize.activity_price : 0);
+                var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
+                var disabled = !sameZone;
+                try { console.log('[商家列表] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
                 modalHtml += '<tr>';
-                modalHtml += '<td><input type="checkbox" class="prize-checkbox" data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
                 modalHtml += '<td>' + (prize.prize_name || '') + '</td>';
                 modalHtml += '<td>¥' + (prize.original_price || 0) + '</td>';
-                modalHtml += '<td><strong style="color: #d9534f;">¥' + (prize.activity_price || 0) + '</strong></td>';
+                modalHtml += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
                 modalHtml += '<td>' + stock + '</td>';
                 modalHtml += '<td>';
@@ -585,7 +752,10 @@ var DevicePrizeSelector = {
         var btnClearAll = document.getElementById('btnClearAll');
         if (btnSelectAll) {
             btnSelectAll.addEventListener('click', function() {
-                var allCheckboxes = Array.prototype.slice.call(document.querySelectorAll('.prize-checkbox'));
+                // 仅在当前可见的列表/标签页中执行全选
+                var allCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#prizeModal .prize-checkbox')).filter(function(cb){
+                    return cb.offsetParent !== null && !cb.disabled; // 仅可见且可选中
+                });
                 var alreadySelected = document.querySelectorAll('.prize-checkbox:checked').length;
                 var canSelect = 16 - alreadySelected;
                 if (canSelect <= 0) {
@@ -595,7 +765,6 @@ var DevicePrizeSelector = {
                 var selectedThisClick = 0;
                 for (var i = 0; i < allCheckboxes.length; i++) {
                     var checkbox = allCheckboxes[i];
-                    if (checkbox.disabled) { continue; }
                     if (!checkbox.checked) {
                         checkbox.checked = true;
                         var row = checkbox.closest('tr');
@@ -616,7 +785,10 @@ var DevicePrizeSelector = {
         }
         if (btnClearAll) {
             btnClearAll.addEventListener('click', function() {
-                var allCheckboxes = document.querySelectorAll('.prize-checkbox');
+                // 仅清除当前可见的列表/标签页中的选择
+                var allCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#prizeModal .prize-checkbox')).filter(function(cb){
+                    return cb.offsetParent !== null; // 仅可见
+                });
                 allCheckboxes.forEach(function(checkbox) {
                     checkbox.checked = false;
                     var row = checkbox.closest('tr');
@@ -677,9 +849,81 @@ var DevicePrizeSelector = {
                 updateSelectedCountTip();
             });
         });
+
+        // 仅显示等额奖品过滤
+        function filterRowsBySamePrice() {
+            // 价格解析与等额比较助手，避免 __pricesMatch 未定义
+            var __normalizePrice = function (val) {
+                if (val == null) return 0;
+                if (typeof val === 'number') return val;
+                if (typeof val === 'string') {
+                    var s = val.replace(/[^0-9.\-]/g, '');
+                    var n = parseFloat(s);
+                    return isNaN(n) ? 0 : n;
+                }
+                // 兼容对象形式 {amount: xxx}
+                try { if (val.amount != null) return parseFloat(val.amount) || 0; } catch(e) {}
+                return 0;
+            };
+            var __pricesMatch = function (a, b) {
+                var pa = __normalizePrice(a);
+                var pb = __normalizePrice(b);
+                // 容差 0.01，避免浮点误差
+                return Math.abs(pa - pb) <= 0.01;
+            };
+
+            var toggle = document.getElementById('toggleSamePriceOnly');
+            if (!toggle) return;
+            var onlySame = toggle.checked;
+            var rows = Array.prototype.slice.call(document.querySelectorAll('#prizeModal tbody tr'));
+            var currentAmt = (typeof window !== 'undefined' && window.currentLotteryAmount != null) ? window.currentLotteryAmount : lotteryAmount;
+            rows.forEach(function(row){
+                var cb = row.querySelector('.prize-checkbox');
+                if (!cb) return;
+                var pdata = {};
+                try { pdata = JSON.parse(cb.getAttribute('data-prize')) || {}; } catch(e) {}
+                var act = (pdata.activity_price != null ? pdata.activity_price : 0);
+                var match = (currentAmt != null) && __pricesMatch(act, currentAmt);
+                var isDisabled = !!cb.disabled;
+                // 开启“仅显示等额奖品”时，顺便隐藏被禁用（不等额）的行
+                row.style.display = (onlySame && (!match || isDisabled)) ? 'none' : '';
+            });
+        }
+        var toggleEl = document.getElementById('toggleSamePriceOnly');
+        if (toggleEl) {
+            toggleEl.addEventListener('change', function(){
+                filterRowsBySamePrice();
+                updateSelectedCountTip();
+            });
+            // 初始化一次过滤状态
+            filterRowsBySamePrice();
+        }
+
+        // 标签页切换后自动重新应用“仅显示等额奖品”过滤，确保开关在任何切换后都生效
+        try {
+            var tabLinks = Array.prototype.slice.call(document.querySelectorAll('#prizeModal .nav-tabs a'));
+            tabLinks.forEach(function(link){
+                // 兼容无jQuery环境：点击时在UI切换后执行过滤
+                link.addEventListener('click', function(){
+                    setTimeout(function(){
+                        filterRowsBySamePrice();
+                        updateSelectedCountTip();
+                    }, 0);
+                });
+            });
+            // 若存在jQuery与Bootstrap事件，则在真正显示完成后执行一次
+            if (typeof $ !== 'undefined') {
+                $('#prizeModal .nav-tabs a').on('shown.bs.tab', function(){
+                    filterRowsBySamePrice();
+                    updateSelectedCountTip();
+                });
+            }
+        } catch (e) { console.warn('绑定标签页切换过滤失败:', e); }
         
         // 绑定确认按钮事件（校验数量上限；不再要求“权重”填写）
-        document.getElementById('confirmPrizeSelection').addEventListener('click', function() {
+        var confirmBtnEl = document.getElementById('confirmPrizeSelection');
+        if (confirmBtnEl) {
+        confirmBtnEl.addEventListener('click', function() {
             var selectedCheckboxes = document.querySelectorAll('.prize-checkbox:checked');
             
             if (selectedCheckboxes.length === 0) {
@@ -694,6 +938,11 @@ var DevicePrizeSelector = {
             }
             
             var selectedPrizes = [];
+            // 交互反馈：立即提示正在提交，避免“没有反应”的感受
+            try {
+                var msgInfo = '正在提交所选奖品，共 ' + selectedCheckboxes.length + ' 个...';
+                if (typeof Toastr !== 'undefined') { Toastr.info(msgInfo); } else { console.log(msgInfo); }
+            } catch(e) {}
             selectedCheckboxes.forEach(function(checkbox) {
                 try {
                     var prizeData = JSON.parse(checkbox.getAttribute('data-prize')) || {};
@@ -752,7 +1001,12 @@ var DevicePrizeSelector = {
                             }
                         })
                         .catch(function(err){
-                            var msg = (err && err.msg) ? err.msg : '保存奖品失败，请稍后重试';
+                            var baseMsg = '保存奖品失败，请稍后重试';
+                            var detail = null;
+                            try {
+                                detail = (err && (err.detail || err.message || err.msg || (err.responseJSON && err.responseJSON.message) || err.responseText)) || null;
+                            } catch(e) {}
+                            var msg = detail ? (baseMsg + '：' + String(detail).slice(0, 200)) : baseMsg;
                             try { if (typeof Toastr !== 'undefined') { Toastr.error(msg); } else { alert(msg); } } catch(e) { alert(msg); }
                         });
                 }
@@ -768,6 +1022,23 @@ var DevicePrizeSelector = {
                 callback(selectedPrizes);
             }
         });
+        } else {
+            console.warn('未找到确认按钮#confirmPrizeSelection，事件未绑定');
+            // 兜底：使用事件委托捕获点击
+            try {
+                document.addEventListener('click', function(ev){
+                    var t = ev.target || ev.srcElement;
+                    if (t && t.id === 'confirmPrizeSelection') {
+                        ev.preventDefault();
+                        // 若首次进入此分支，重新初始化事件（避免重复绑定）
+                        var el = document.getElementById('confirmPrizeSelection');
+                        if (el) {
+                            el.click();
+                        }
+                    }
+                }, true);
+            } catch(e) {}
+        }
 
         // 已选数量提示
         function updateSelectedCountTip() {

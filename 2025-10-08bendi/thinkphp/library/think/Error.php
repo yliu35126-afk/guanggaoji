@@ -65,6 +65,45 @@ class Error
      */
     public static function appError($errno, $errstr, $errfile = '', $errline = 0)
     {
+        // 【独立追踪】捕获"Illegal offset type"错误并写入专用日志
+        if ($errno === E_WARNING && stripos($errstr, 'Illegal offset type') !== false) {
+            try {
+                $traceId = bin2hex(random_bytes(8));
+            } catch (\Throwable $e) {
+                $traceId = uniqid('trace_', true);
+            }
+            
+            $root = defined('ROOT_PATH') ? ROOT_PATH : dirname(dirname(dirname(__DIR__)));
+            $month = date('Ym');
+            $logDir = $root . '/runtime/log/' . $month;
+            if (!is_dir($logDir)) {
+                @mkdir($logDir, 0777, true);
+            }
+            $logFile = $logDir . '/illegal_offset_trace.log';
+            $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+            $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS);
+            $traceLines = [];
+            foreach ($trace as $i => $t) {
+                $func = isset($t['function']) ? $t['function'] : '';
+                $class = isset($t['class']) ? $t['class'] : '';
+                $file = isset($t['file']) ? $t['file'] : '';
+                $line = isset($t['line']) ? $t['line'] : '';
+                $traceLines[] = "#{$i} {$class}{$func} {$file}:{$line}";
+            }
+            $content = sprintf(
+                "[%s] trace_id=%s errno=%d errstr=%s file=%s line=%d uri=%s\n%s\n\n",
+                date('Y-m-d H:i:s'),
+                $traceId,
+                $errno,
+                $errstr,
+                $errfile,
+                $errline,
+                $uri,
+                implode("\n", $traceLines)
+            );
+            @file_put_contents($logFile, $content, FILE_APPEND);
+        }
+
         $exception = new ErrorException($errno, $errstr, $errfile, $errline);
 
         // 符合异常处理的则将错误信息托管至 think\exception\ErrorException
