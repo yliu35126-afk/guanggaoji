@@ -279,8 +279,19 @@ class Wechat extends Api
                 'email' => $user->email,
                 'bio' => $user->bio,
                 'birthday' => $user->birthday,
-                'createtime' => $user->createtime ? date('Y-m-d H:i:s', $user->createtime) : '',
-                'logintime' => $user->logintime ? date('Y-m-d H:i:s', $user->logintime) : ''
+                // 兼容数值/字符串时间，避免 non well formed numeric 警告
+                'createtime' => (function ($v) {
+                    if (empty($v)) return '';
+                    if (is_numeric($v)) return date('Y-m-d H:i:s', (int)$v);
+                    $ts = @strtotime($v);
+                    return $ts ? date('Y-m-d H:i:s', $ts) : '';
+                })($user->createtime),
+                'logintime' => (function ($v) {
+                    if (empty($v)) return '';
+                    if (is_numeric($v)) return date('Y-m-d H:i:s', (int)$v);
+                    $ts = @strtotime($v);
+                    return $ts ? date('Y-m-d H:i:s', $ts) : '';
+                })($user->logintime)
             ]);
 
         } catch (Exception $e) {
