@@ -325,9 +325,9 @@ class Device extends Backend
 
             if ($installDisplay === '') {
                 $ip = isset($row['install_ip']) ? $row['install_ip'] : (isset($row['last_ip']) ? $row['last_ip'] : '');
-                if ($ip && class_exists('\\app\\common\\service\\IpLocationService')) {
+                if ($ip && class_exists('\\app\\common\\library\\IpLocationService')) {
                     try {
-                        $geo = \app\common\service\IpLocationService::resolve($ip);
+                        $geo = \app\common\library\IpLocationService::resolve($ip);
                         if (is_array($geo)) {
                             $installDisplay = trim(implode(' ', array_filter([
                                 isset($geo['province']) ? $geo['province'] : '',

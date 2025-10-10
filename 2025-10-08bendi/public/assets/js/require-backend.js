@@ -52,6 +52,8 @@ require.config({
         'selectpage': '../libs/fastadmin-selectpage/selectpage',
         'citypicker': '../libs/fastadmin-citypicker/dist/js/city-picker.min',
         'citypicker-data': '../libs/fastadmin-citypicker/dist/js/city-picker.data',
+        // Socket.IO 客户端（使用CDN并提供本地回退，避免匿名define冲突）
+        'socket.io': ['https://cdn.socket.io/4.7.2/socket.io.min', '../libs/socket.io/socket.io.min'],
     },
     shim: {
         'addons': ['backend'],
@@ -114,6 +116,11 @@ require.config({
         'jstree': ['css!../libs/jstree/dist/themes/default/style.css'],
         'validator-lang': ['validator'],
         'citypicker': ['citypicker-data', 'css!../libs/fastadmin-citypicker/dist/css/city-picker.css']
+        ,
+        // 将 Socket.IO 作为非AMD模块，导出全局 io，避免匿名define导致的模块名称不匹配
+        'socket.io': {
+            exports: 'io'
+        }
     },
     baseUrl: requirejs.s.contexts._.config.config.site.cdnurl + '/assets/js/',
     map: { '*': { 'css': '../libs/require-css/css.min' } },

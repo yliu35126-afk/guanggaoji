@@ -417,15 +417,19 @@ class Orders extends Api
     private function getPrizeImage($prizeId)
     {
         if (empty($prizeId)) {
-            return '/assets/img/no_prize.png';
+            // 为空返回统一占位图（绝对HTTPS地址）
+            return cdnurl('/assets/img/no_prize.png', true);
         }
 
         $prize = Db::name('prize')->where(['id' => $prizeId])->find();
         if ($prize && !empty($prize['prize_image'])) {
-            return $prize['prize_image'];
+            // 相对路径补齐为完整HTTPS地址
+            $path = (string)$prize['prize_image'];
+            return preg_match('/^https?:\/\//i', $path) ? $path : cdnurl($path, true);
         }
 
-        return '/assets/img/default_prize.png';
+        // 缺省返回统一默认图（绝对HTTPS地址）
+        return cdnurl('/assets/img/default_prize.png', true);
     }
 
     /**

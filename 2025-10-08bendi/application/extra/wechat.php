@@ -39,6 +39,7 @@ return array (
   array (
     'jscode2session' => 'https://api.weixin.qq.com/sns/jscode2session',
     'access_token' => 'https://api.weixin.qq.com/cgi-bin/token',
+    'stable_access_token' => 'https://api.weixin.qq.com/cgi-bin/stable_token',
     'wxacode_unlimit' => 'https://api.weixin.qq.com/wxa/getwxacodeunlimit',
   ),
 );

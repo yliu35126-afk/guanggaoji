@@ -16,18 +16,25 @@ const config = {
   port: PORT,
   // API地址：优先使用环境变量，本地开发时回退到默认值
   apiBaseUrl: API_BASE_URL,
-  // 默认允许的来源，可通过 CORS_ORIGINS 覆盖或 EXTRA_CORS_ORIGIN 追加
+  // 默认允许的来源：生产仅允许正式域名与微信；开发允许本地与局域网
   corsOrigins: (() => {
-    let list = [
-      'https://yiqilishi.com.cn',
-      `http://localhost:${API_PORT}`,
-      `http://127.0.0.1:${API_PORT}`,
-      // 本地联调：允许通过局域网IP访问
-      `http://192.168.1.2:${API_PORT}`,
-      'http://192.168.1.2:3001',
-      // 微信小程序调试端的默认 Origin
-      'https://servicewechat.com'
-    ];
+    const isDev = (process.env.NODE_ENV === 'development');
+    let list = isDev
+      ? [
+          'https://yiqilishi.com.cn',
+          `http://localhost:${API_PORT}`,
+          `http://127.0.0.1:${API_PORT}`,
+          `http://127.0.0.1:3001`,
+          // 本地联调：允许通过局域网IP访问
+          `http://192.168.1.2:${API_PORT}`,
+          'http://192.168.1.2:3001',
+          // 微信小程序调试端的默认 Origin
+          'https://servicewechat.com'
+        ]
+      : [
+          'https://yiqilishi.com.cn',
+          'https://servicewechat.com'
+        ];
 
     if (CORS_ORIGINS_ENV) {
       list = CORS_ORIGINS_ENV.split(',').map(s => s.trim()).filter(Boolean);

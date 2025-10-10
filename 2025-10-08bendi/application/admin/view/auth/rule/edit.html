@@ -41,19 +41,19 @@
         </div>
     </div>
     <div class="form-group">
-        <label for="remark" class="control-label col-xs-12 col-sm-2">{:__('Condition')}:</label>
+        <label for="condition" class="control-label col-xs-12 col-sm-2">{:__('Condition')}:</label>
         <div class="col-xs-12 col-sm-8">
             <textarea class="form-control" id="condition" name="row[condition]">{$row.condition|htmlentities}</textarea>
         </div>
     </div>
     <div class="form-group" data-type="menu">
-        <label for="remark" class="control-label col-xs-12 col-sm-2">{:__('Menutype')}:</label>
+        <label class="control-label col-xs-12 col-sm-2">{:__('Menutype')}:</label>
         <div class="col-xs-12 col-sm-8">
             {:build_radios('row[menutype]', $menutypeList, $row['menutype'])}
         </div>
     </div>
     <div class="form-group" data-type="menu">
-        <label for="remark" class="control-label col-xs-12 col-sm-2">{:__('Extend')}:</label>
+        <label for="extend" class="control-label col-xs-12 col-sm-2">{:__('Extend')}:</label>
         <div class="col-xs-12 col-sm-8">
             <textarea class="form-control" id="extend" name="row[extend]">{$row.extend|htmlentities}</textarea>
         </div>

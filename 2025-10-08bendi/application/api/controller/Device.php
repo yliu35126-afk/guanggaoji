@@ -1133,28 +1133,41 @@ class Device extends Api
                 }
                 
                 if (!$targetConfig) {
-                    // 调试设备允许回退默认配置ID=5
-                    $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
-                    if ($isDebugDevice) {
-                        $fallback = \think\Db::name('profit_config')
-                            ->where('id', 5)
-                            ->where('status', 1)
-                            ->field('id, config_name, lottery_amount, config_data')
-                            ->find();
-                        if ($fallback) {
-                            $targetConfig = $fallback;
+                    // 严格等值模式：不做任何回退，未命中进入“待分类”
+                    // 返回设备已绑定的所有抽奖金额，便于前端给出引导
+                    $availableAmounts = [];
+                    if (!empty($device['profit_config_ids'])) {
+                        $profitConfigIds = json_decode($device['profit_config_ids'], true);
+                        if (is_array($profitConfigIds) && !empty($profitConfigIds)) {
+                            $profitConfigs = \think\Db::name('profit_config')
+                                ->where('id', 'in', $profitConfigIds)
+                                ->where('status', 1)
+                                ->field('lottery_amount')
+                                ->order('lottery_amount asc')
+                                ->select();
+                            foreach ($profitConfigs as $config) {
+                                $availableAmounts[] = floatval($config['lottery_amount']);
+                            }
                         }
                     }
-                    if (!$targetConfig) {
-                        return json([
-                            'code' => 0,
-                            'msg' => "设备未绑定抽奖金额为 {$lotteryAmount} 元的分润配置",
-                            'time' => time(),
-                            'data' => [
-                                'guide' => '请前往设备管理绑定对应分润配置；如为测试设备可指定 config_id=5'
-                            ]
-                        ]);
-                    }
+
+                    return json([
+                        'code' => 1,
+                        'msg' => '未匹配到对应抽奖金额的分润配置，已进入待分类',
+                        'time' => time(),
+                        'data' => [
+                            'classification' => 'pending',
+                            'category' => '待分类',
+                            'device_id' => $deviceId,
+                            'requested_amount' => floatval($lotteryAmount),
+                            'available_amounts' => $availableAmounts,
+                            'supplier_prizes' => [],
+                            'merchant_prizes' => [],
+                            'total_supplier_prizes' => 0,
+                            'total_merchant_prizes' => 0,
+                            'total_prizes' => 0
+                        ]
+                    ]);
                 }
             }
             
@@ -1776,6 +1789,10 @@ class Device extends Api
                 }
                 
                 // 计算每个奖品的实际概率并执行抽奖
+                // 安全保护：当总库存值为0时直接返回提示，避免 mt_rand(1,0)
+                if ($totalStockValue <= 0) {
+                    return json(['code' => 0, 'msg' => '当前奖池库存值为0，无法抽奖，请检查库存配置', 'data' => null]);
+                }
                 $randomValue = mt_rand(1, (int)($totalStockValue * 100)) / 100;
                 $currentSum = 0;
                 
@@ -1891,6 +1908,28 @@ class Device extends Api
                 
                 // 执行概率抽奖
                 $totalProbability = array_sum(array_column($adjustedPrizes, 'adjusted_probability'));
+                // 兜底：总概率为0时，改为均分权重进行抽取，避免直接失败
+                if ($totalProbability <= 0) {
+                    $fallbackAdjusted = [];
+                    foreach ($adjustedPrizes as $item) {
+                        // 使用均等权重1，保留统计信息与原始概率，标记兜底原因
+                        $fallbackAdjusted[] = [
+                            'prize' => $item['prize'],
+                            'adjusted_probability' => 1,
+                            'adjustment_reason' => ($item['adjustment_reason'] ?? '正常概率') . ' + 兜底均分',
+                            'original_probability' => $item['original_probability'] ?? 0,
+                            'today_win_count' => $item['today_win_count'] ?? 0,
+                            'actual_rate' => $item['actual_rate'] ?? 0,
+                            'expected_rate' => $item['expected_rate'] ?? 0,
+                        ];
+                    }
+                    // 若仍为空（理论上有库存奖品不应为空），返回库存提示
+                    if (empty($fallbackAdjusted)) {
+                        return json(['code' => 0, 'msg' => '当前没有库存充足的奖品，请联系管理员补货', 'data' => null]);
+                    }
+                    $adjustedPrizes = $fallbackAdjusted;
+                    $totalProbability = count($fallbackAdjusted);
+                }
                 $randomValue = mt_rand(1, (int)($totalProbability * 100)) / 100;
                 
                 $currentSum = 0;
@@ -2208,6 +2247,11 @@ class Device extends Api
             if ($totalQuota <= 0) {
                 return json(['code' => 0, 'msg' => '当前轮次配额已用完，请等待下一轮次', 'data' => null]);
             }
+            // 二次保护：避免并发下 $totalQuota 变为0
+            $totalQuota = (int)$totalQuota;
+            if ($totalQuota < 1) {
+                return json(['code' => 0, 'msg' => '当前轮次配额不足，稍后重试', 'data' => null]);
+            }
             
             $randomValue = mt_rand(1, $totalQuota);
             $currentSum = 0;
@@ -2403,6 +2447,10 @@ class Device extends Api
             $probabilities = $probabilityResult['data']['probabilities'];
             $totalWeight = $probabilityResult['data']['total_weight'];
             
+            // 安全保护：总权重为0时直接返回，避免 mt_rand(1,0)
+            if ($totalWeight <= 0) {
+                return json(['code' => 0, 'msg' => '当前奖池总权重为0，无法抽奖，请检查权重配置', 'data' => null]);
+            }
             $randomValue = mt_rand(1, (int)($totalWeight * 100)) / 100;
             $currentSum = 0;
             $selectedPrize = null;

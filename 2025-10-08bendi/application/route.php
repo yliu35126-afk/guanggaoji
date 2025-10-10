@@ -75,10 +75,40 @@ Route::group('device', function () {
     
     // 启动游戏
     Route::post('start_game', 'api/device/start_game');
+    
+    // 设备初始化
+    Route::get('init', 'Device/init');
+    
+    // 设备心跳
+    Route::post('heartbeat', 'Device/heartbeat');
+    
+    // 获取设备分润配置
+    Route::get('profitconfig', 'Device/profitconfig');
+    
+    // 获取设备分润配置详情
+    Route::get('profitconfigdetail', 'Device/profitconfigdetail');
+    
+    // 获取设备当前配置
+    Route::get('currentConfig', 'Device/currentConfig');
+    
+    // 获取设备分润奖品
+    Route::get('profitprizes', 'Device/profitprizes');
+    
+    // 智能抽奖
+    Route::post('smartLottery', 'Device/smartLottery');
+    
+    // 轮盘抽奖
+    Route::post('roundLottery', 'Device/roundLottery');
+    
+    // 随机抽奖
+    Route::post('randomLottery', 'Device/randomLottery');
 
     // 获取设备分享内容（朋友圈/好友分享文案与媒体）
     // 显式路由映射，修复 /api/device/shareContent 404
     Route::get('shareContent', 'Device/shareContent');
+    Route::get('sharecontent', 'Device/shareContent'); // 兼容小写
+    Route::get('share_content', 'Device/shareContent'); // 兼容下划线
+    Route::get('ShareContent', 'Device/shareContent'); // 兼容首字母大写
 });
 
 // 提现记录API路由

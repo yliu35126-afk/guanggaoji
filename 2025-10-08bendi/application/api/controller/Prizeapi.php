@@ -11,9 +11,9 @@ class Prizeapi extends Api
 {
 
     // 无需登录的接口
-    protected $noNeedLogin = ['test', 'list', 'detail', 'random', 'stats', 'list_fenrun'];
+    protected $noNeedLogin = ['test', 'list', 'detail', 'random', 'stats', 'list_fenrun', 'reset_stock'];
     // 无需鉴权的接口
-    protected $noNeedRight = ['test', 'list', 'detail', 'random', 'stats', 'list_fenrun'];
+    protected $noNeedRight = ['test', 'list', 'detail', 'random', 'stats', 'list_fenrun', 'reset_stock'];
 
     /**
      * 测试接口连通性
@@ -88,19 +88,23 @@ class Prizeapi extends Api
 
             // 解析配置中的奖品数据
             $configData = json_decode($profitConfig['config_data'], true);
-            $allPrizes = [];
+            $merchantPrizes = [];
+            $supplierPrizes = [];
             
             if (isset($configData['prizes'])) {
                 // 获取商家奖品
                 if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
-                    $allPrizes = array_merge($allPrizes, $configData['prizes']['merchant']['data']);
+                    $merchantPrizes = $configData['prizes']['merchant']['data'];
                 }
                 
                 // 获取供应商奖品
                 if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
-                    $allPrizes = array_merge($allPrizes, $configData['prizes']['supplier']['data']);
+                    $supplierPrizes = $configData['prizes']['supplier']['data'];
                 }
             }
+
+            // 使用统一的合并和排序工具类（包含去重逻辑）
+            $allPrizes = \app\common\library\PrizeSortHelper::mergeAndSortPrizes($supplierPrizes, $merchantPrizes);
 
             if (empty($allPrizes)) {
                 return json(['code' => 0, 'msg' => '指定分润配置中没有配置奖品', 'data' => null]);
@@ -113,9 +117,6 @@ class Prizeapi extends Api
                     return $status == 1; // 暂时认为分润配置中的奖品都是启用的
                 });
             }
-
-            // 使用统一的排序工具类对已合并的奖品进行排序
-            $allPrizes = \app\common\library\PrizeSortHelper::sortPrizesByPosition($allPrizes);
 
             // 分页处理
             $count = count($allPrizes);
@@ -150,9 +151,16 @@ class Prizeapi extends Api
                     if ($prizeId > 0) {
                         $detail = \think\Db::name('prize')
                             ->where('id', $prizeId)
-                            ->field('original_price,activity_price,stock_quantity,status')
+                            ->field('prize_name,prize_image,original_price,activity_price,stock_quantity,status')
                             ->find();
                         if ($detail) {
+                            // 名称与图片补齐
+                            if (!isset($item['name']) || trim((string)$item['name']) === '') {
+                                $item['name'] = isset($detail['prize_name']) ? (string)$detail['prize_name'] : '';
+                            }
+                            if ((empty($item['image']) && empty($item['pic_url']) && empty($item['prize_image'])) && !empty($detail['prize_image'])) {
+                                $item['image'] = (string)$detail['prize_image'];
+                            }
                             if (!isset($item['original_price']) || $item['original_price'] === '0.00') {
                                 $item['original_price'] = isset($detail['original_price']) ? (string)$detail['original_price'] : '0.00';
                             }
@@ -203,6 +211,48 @@ class Prizeapi extends Api
                 } catch (\Exception $e) {
                     // 忽略图片前缀补齐异常
                 }
+
+                // 统一 name 字段：兼容 prize_name 与 name，缺失时提供安全默认值
+                try {
+                    $name = '';
+                    if (isset($item['name']) && is_string($item['name']) && trim((string)$item['name']) !== '') {
+                        $name = (string)$item['name'];
+                    } elseif (isset($item['prize_name']) && is_string($item['prize_name']) && trim((string)$item['prize_name']) !== '') {
+                        $name = (string)$item['prize_name'];
+                    }
+                    if ($name === '') {
+                        $name = '未命名产品';
+                    }
+                    $item['name'] = $name;
+                } catch (\Exception $e) {
+                    $item['name'] = isset($item['prize_name']) ? (string)$item['prize_name'] : '未命名产品';
+                }
+
+                // 统一 supplier 字段为安全字符串（为空时给出默认值），减少前端兼容负担
+                try {
+                    if (!isset($item['supplier']) || $item['supplier'] === '' || $item['supplier'] === null) {
+                        $typeVal = isset($item['type']) ? (string)$item['type'] : '';
+                        $typeValLower = strtolower($typeVal);
+                        if ($typeValLower === 'supplier') {
+                            $item['supplier'] = '供应商';
+                        } else if ($typeValLower === 'merchant') {
+                            $item['supplier'] = '商家';
+                        } else {
+                            $item['supplier'] = '系统默认';
+                        }
+                    } else {
+                        $item['supplier'] = (string)$item['supplier'];
+                    }
+                } catch (\Exception $e) {
+                    $item['supplier'] = '系统默认';
+                }
+
+                // 统一 is_depleted 字段：库存<=0 视为耗尽（若缺失库存则给出默认充足库存）
+                $defaultStock = $this->request->param('default_stock', 999, 'intval');
+                if (!isset($item['stock_quantity']) || intval($item['stock_quantity']) < 0) {
+                    $item['stock_quantity'] = $defaultStock;
+                }
+                $item['is_depleted'] = (intval($item['stock_quantity']) <= 0) ? 1 : 0;
             }
             
             return json([
@@ -228,8 +278,9 @@ class Prizeapi extends Api
     public function list_fenrun()
     {
         // 获取参数
-        $page = $this->request->param('page', 1, 'intval');
-        $limit = $this->request->param('limit', 10, 'intval');
+        $page = 1; // 固定返回16个格子，无分页
+        $limit = 16; // 统一三端：只需要16个
+        $offset = ($page - 1) * $limit; // 用于计算排序与占位图种子
         $status = $this->request->param('status', null);
         $device_id = $this->request->param('device_id', ''); // 必需的设备ID参数
         $config_id = $this->request->param('config_id', 0, 'intval'); // 分润配置ID参数
@@ -287,6 +338,9 @@ class Prizeapi extends Api
             $configData = json_decode($profitConfig['config_data'], true);
             $supplierPrizes = [];
             $merchantPrizes = [];
+            // 记录价池金额与配置名称，供前端限制选择与展示
+            $lotteryAmount = isset($profitConfig['lottery_amount']) ? floatval($profitConfig['lottery_amount']) : 0.0;
+            $configName = isset($profitConfig['config_name']) ? (string)$profitConfig['config_name'] : '';
             
             if (isset($configData['prizes'])) {
                 // 获取商家奖品
@@ -300,8 +354,44 @@ class Prizeapi extends Api
                 }
             }
 
-            // 使用统一的排序工具类合并和排序奖品
-            $allPrizes = \app\common\library\PrizeSortHelper::mergeAndSortPrizes($supplierPrizes, $merchantPrizes);
+            // 根据来源优先级选择奖品：默认自动合并（不需要人为选择）
+            $source = $this->request->param('source', 'auto'); // 可选: merchant | supplier | auto（默认auto）
+            $allPrizes = [];
+            if ($source === 'merchant') {
+                $preferred = \app\common\library\PrizeSortHelper::sortPrizesByPosition($merchantPrizes);
+                $fallback = \app\common\library\PrizeSortHelper::sortPrizesByPosition($supplierPrizes);
+                $seen = [];
+                foreach ($preferred as $p) {
+                    $pid = isset($p['id']) ? intval($p['id']) : 0;
+                    if ($pid > 0 && !in_array($pid, $seen)) { $seen[] = $pid; $p['type'] = 'merchant'; $allPrizes[] = $p; }
+                    if (count($allPrizes) >= 16) break;
+                }
+                if (count($allPrizes) < 16) {
+                    foreach ($fallback as $p) {
+                        $pid = isset($p['id']) ? intval($p['id']) : 0;
+                        if ($pid > 0 && !in_array($pid, $seen)) { $seen[] = $pid; $p['type'] = 'supplier'; $allPrizes[] = $p; }
+                        if (count($allPrizes) >= 16) break;
+                    }
+                }
+            } elseif ($source === 'supplier') {
+                $preferred = \app\common\library\PrizeSortHelper::sortPrizesByPosition($supplierPrizes);
+                $fallback = \app\common\library\PrizeSortHelper::sortPrizesByPosition($merchantPrizes);
+                $seen = [];
+                foreach ($preferred as $p) {
+                    $pid = isset($p['id']) ? intval($p['id']) : 0;
+                    if ($pid > 0 && !in_array($pid, $seen)) { $seen[] = $pid; $p['type'] = 'supplier'; $allPrizes[] = $p; }
+                    if (count($allPrizes) >= 16) break;
+                }
+                if (count($allPrizes) < 16) {
+                    foreach ($fallback as $p) {
+                        $pid = isset($p['id']) ? intval($p['id']) : 0;
+                        if ($pid > 0 && !in_array($pid, $seen)) { $seen[] = $pid; $p['type'] = 'merchant'; $allPrizes[] = $p; }
+                        if (count($allPrizes) >= 16) break;
+                    }
+                }
+            } else { // auto：原合并逻辑
+                $allPrizes = \app\common\library\PrizeSortHelper::mergeAndSortPrizes($supplierPrizes, $merchantPrizes);
+            }
 
             if (empty($allPrizes)) {
                 return json(['code' => 0, 'msg' => '指定分润配置中没有配置奖品', 'data' => null]);
@@ -315,10 +405,32 @@ class Prizeapi extends Api
                 });
             }
 
-            // 分页处理
+            // 先对全部去重再限制为16个，避免切片后再去重导致不足16
             $count = count($allPrizes);
-            $offset = ($page - 1) * $limit;
-            $list = array_slice($allPrizes, $offset, $limit);
+            try {
+                $mapAll = [];
+                $uniqueAll = [];
+                foreach ($allPrizes as $row) {
+                    $key = '';
+                    if (isset($row['id'])) {
+                        $key = 'id_' . intval($row['id']);
+                    } else {
+                        $name = isset($row['prize_name']) ? (string)$row['prize_name'] : (isset($row['name']) ? (string)$row['name'] : '');
+                        $img = isset($row['image']) ? (string)$row['image'] : (isset($row['prize_image']) ? (string)$row['prize_image'] : '');
+                        $key = 'mix_' . md5($name . '|' . $img);
+                    }
+                    if (!isset($mapAll[$key])) {
+                        $mapAll[$key] = true;
+                        $uniqueAll[] = $row;
+                    }
+                }
+                $allPrizes = $uniqueAll;
+            } catch (\Exception $e) {
+                // 忽略去重异常，继续使用原列表
+            }
+
+            // 限制为16个格子（第一页，无分页），$offset仅用于后续sort/占位图计算
+            $list = array_slice($allPrizes, 0, $limit);
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {
@@ -328,7 +440,7 @@ class Prizeapi extends Api
                     if ($prizeId > 0) {
                         $detail = \think\Db::name('prize')
                             ->where('id', $prizeId)
-                            ->field('original_price,activity_price,stock_quantity,status')
+                            ->field('prize_name,prize_image,original_price,activity_price,stock_quantity,status')
                             ->find();
                         if ($detail) {
                             // 价格补齐
@@ -338,8 +450,8 @@ class Prizeapi extends Api
                             if (!isset($item['activity_price']) || $item['activity_price'] === '0.00') {
                                 $item['activity_price'] = isset($detail['activity_price']) ? (string)$detail['activity_price'] : '0.00';
                             }
-                            // 库存补齐
-                            $item['stock_quantity'] = isset($item['stock_quantity'])
+                            // 库存补齐：配置中的库存仅作为默认值，若为<=0则以数据库真实库存覆盖
+                            $item['stock_quantity'] = (isset($item['stock_quantity']) && intval($item['stock_quantity']) > 0)
                                 ? intval($item['stock_quantity'])
                                 : intval($detail['stock_quantity']);
                             // 状态补齐（后续可能用于过滤）
@@ -348,10 +460,51 @@ class Prizeapi extends Api
                                 $rawStatus = $detail['status'];
                                 $item['status'] = ($rawStatus === 1 || $rawStatus === 'normal') ? 1 : 0;
                             }
+                            // 名称与图片补齐
+                            if (!isset($item['name']) || trim((string)$item['name']) === '') {
+                                $item['name'] = isset($detail['prize_name']) ? (string)$detail['prize_name'] : '';
+                            }
+                            if ((empty($item['image']) && empty($item['pic_url']) && empty($item['prize_image'])) && !empty($detail['prize_image'])) {
+                                $item['image'] = (string)$detail['prize_image'];
+                            }
                         }
                     }
                 } catch (\Exception $e) {
                     // 忽略单项补齐异常，继续后续处理
+                }
+                // 兼容 supplier 字段：统一为字符串并提供安全默认值
+                try {
+                    if (!isset($item['supplier']) || $item['supplier'] === null || (is_string($item['supplier']) && trim((string)$item['supplier']) === '')) {
+                        $item['supplier'] = '系统默认';
+                    } elseif (is_array($item['supplier'])) {
+                        // 若为对象/数组结构，优先取 name 字段
+                        $item['supplier'] = isset($item['supplier']['name']) && trim((string)$item['supplier']['name']) !== ''
+                            ? (string)$item['supplier']['name']
+                            : '系统默认';
+                    }
+                } catch (\Exception $e) {
+                    // 忽略 supplier 字段处理异常，保持默认
+                    $item['supplier'] = '系统默认';
+                }
+
+                // 统一 name 字段：兼容 prize_name 与 name，缺失时提供安全默认值
+                try {
+                    $name = '';
+                    if (isset($item['name']) && is_string($item['name']) && trim((string)$item['name']) !== '') {
+                        $name = (string)$item['name'];
+                    } elseif (isset($item['prize_name']) && is_string($item['prize_name']) && trim((string)$item['prize_name']) !== '') {
+                        $name = (string)$item['prize_name'];
+                    }
+                    if ($name === '') {
+                        $name = '未命名产品';
+                    }
+                    $item['name'] = $name;
+                } catch (\Exception $e) {
+                    $item['name'] = isset($item['prize_name']) ? (string)$item['prize_name'] : '未命名产品';
+                }
+                // 确保库存字段最终存在（若上游补齐失败）
+                if (!isset($item['stock_quantity'])) {
+                    $item['stock_quantity'] = 0;
                 }
                 // 检查库存状态，添加is_depleted和status_text字段
                 $stockQuantity = isset($item['stock_quantity']) ? intval($item['stock_quantity']) : 0;
@@ -398,16 +551,33 @@ class Prizeapi extends Api
                 // 忽略去重异常
             }
 
-            // 统一图片URL与占位图（相对路径补齐，缺失则提供默认）
+            // 统一图片URL与占位图（相对路径补齐，绝对本机/局域网域名切换到当前域，缺失则默认）
             try {
+                $currentDomain = $this->request->domain();
                 foreach ($list as &$row) {
                     $fields = ['image', 'pic_url', 'prize_image'];
                     $hasImg = false;
                     foreach ($fields as $f) {
                         if (isset($row[$f]) && !empty($row[$f])) {
                             $hasImg = true;
-                            if (!preg_match('/^https?:\/\//i', (string)$row[$f])) {
-                                $row[$f] = cdnurl((string)$row[$f], true);
+                            $val = (string)$row[$f];
+                            if (!preg_match('/^https?:\/\//i', $val)) {
+                                // 相对路径补齐为绝对HTTPS
+                                $row[$f] = cdnurl($val, true);
+                            } else {
+                                // 绝对路径：处理 /uploads/ 重定向到当前资源域名，或替换本机/局域网域名
+                                $uploadsPos = strpos($val, '/uploads/');
+                                if ($uploadsPos !== false) {
+                                    $pathFromUploads = substr($val, $uploadsPos);
+                                    $row[$f] = cdnurl($pathFromUploads, true);
+                                } else {
+                                    // 替换本机/局域网域名为当前域
+                                    $row[$f] = preg_replace(
+                                        '/^https?:\/\/((10\.0\.2\.2)|(127\.0\.0\.1)|(localhost)|(192\.168\.[0-9]{1,3}\.[0-9]{1,3}))(\:[0-9]+)?/i',
+                                        rtrim($currentDomain, '/'),
+                                        $val
+                                    );
+                                }
                             }
                         }
                     }
@@ -427,12 +597,78 @@ class Prizeapi extends Api
                     'total' => $count,
                     'list' => $list,
                     'page' => $page,
-                    'limit' => $limit
+                    'limit' => $limit,
+                    // 补充分润配置元信息，便于前端进行金额上限校验
+                    'meta' => [
+                        'config_id' => intval($config_id),
+                        'config_name' => $configName,
+                        'lottery_amount' => $lotteryAmount
+                    ]
                 ]
             ]);
 
         } catch (\Exception $e) {
             return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 批量重置库存（联调/现场应急用）
+     * GET /api/prize/reset_stock?amount=999&status=1&ids=1,2,3&secret=reset999
+     * - amount: 重置为的库存数量，默认 999
+     * - status: 过滤奖品状态，默认 1（启用）
+     * - ids: 仅重置指定ID列表（逗号分隔），可选
+     * - secret: 简单防护密钥，默认要求 reset999
+     */
+    public function reset_stock()
+    {
+        $secret = $this->request->param('secret', '');
+        if ($secret !== 'reset999') {
+            return json(['code' => 0, 'msg' => '未授权的操作', 'data' => null]);
+        }
+
+        $amount = $this->request->param('amount', 999, 'intval');
+        $status = $this->request->param('status', 1, 'intval');
+        $idsStr = $this->request->param('ids', '');
+
+        try {
+            $query = \think\Db::name('prize');
+            if ($status !== null) {
+                $query = $query->where('status', intval($status));
+            }
+            $ids = [];
+            if (!empty($idsStr)) {
+                $ids = array_filter(array_map('intval', explode(',', $idsStr)));
+                if (!empty($ids)) {
+                    $query = $query->where('id', 'in', $ids);
+                }
+            }
+
+            // 统计符合条件的数量
+            $matched = $query->count();
+
+            // 重新构造更新查询（避免构造器状态复用产生副作用）
+            $updateQuery = \think\Db::name('prize');
+            if ($status !== null) {
+                $updateQuery = $updateQuery->where('status', intval($status));
+            }
+            if (!empty($ids)) {
+                $updateQuery = $updateQuery->where('id', 'in', $ids);
+            }
+
+            $updated = $updateQuery->update(['stock_quantity' => intval($amount)]);
+
+            return json([
+                'code' => 1,
+                'msg' => '库存已批量重置',
+                'data' => [
+                    'matched' => $matched,
+                    'updated' => $updated,
+                    'amount' => intval($amount)
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '重置失败：' . $e->getMessage(), 'data' => null]);
         }
     }
 

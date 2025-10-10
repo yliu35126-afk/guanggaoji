@@ -25,16 +25,6 @@
                             <a href="javascript:;" class="btn btn-success btn-add {:$auth->check('prize/add')?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
                         </div>
                         
-                        <!-- 编辑操作按钮组 -->
-                        <div class="btn-group" style="margin-right: 10px;">
-                            <a href="javascript:;" class="btn btn-info btn-edit btn-disabled disabled {:$auth->check('prize/edit')?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
-                            <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$auth->check('prize/del')?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
-                            <a href="javascript:;" class="btn btn-success btn-batch-add-to-my-products btn-disabled disabled {:$auth->check('prize/batchAddToMyProducts')?'':'hide'}" title="批量添加到我的产品"><i class="fa fa-plus-circle"></i> 添加到我的产品</a>
-                            <!-- 分润相关操作 -->
-                            <a href="javascript:;" class="btn btn-primary btn-profit-association {:$auth->check('prize/getProfitAssociation')?'':'hide'}" title="分润关联"><i class="fa fa-link"></i> 分润关联</a>
-                            <a href="javascript:;" class="btn btn-warning btn-batch-profit-manage {:$auth->check('prize/batchProfitManage')?'':'hide'}" title="批量分润管理"><i class="fa fa-sliders"></i> 批量分润</a>
-                        </div>
-                        
                         <!-- 分润配置筛选器 -->
                         <div class="form-group" style="display: inline-block; margin: 0 10px;">
                             <select id="profit-config-filter" class="form-control" style="width: 200px; display: inline-block;">
@@ -49,15 +39,7 @@
                             </label>
                         </div>
 
-                        <!-- 更多操作 -->
-                        <div class="dropdown btn-group {:$auth->check('prize/multi')?'':'hide'}" style="margin-right: 10px;">
-                            <a class="btn btn-warning btn-more dropdown-toggle btn-disabled disabled" data-toggle="dropdown"><i class="fa fa-cog"></i> {:__('More')}</a>
-                            <ul class="dropdown-menu text-left" role="menu">
-                                {foreach name="statusList" item="vo"}
-                                <li><a class="btn btn-link btn-multi btn-disabled disabled" href="javascript:" data-params="status={$key}">{:__('Set status to ' . $key)}</a></li>
-                                {/foreach}
-                            </ul>
-                        </div>
+                        
 
                         <!-- 产品统计信息 -->
                         <div class="pull-right" style="margin-left: 10px;">

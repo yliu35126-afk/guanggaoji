@@ -65,15 +65,30 @@ class PrizeSortHelper
     public static function mergeAndSortPrizes($supplierPrizes = [], $merchantPrizes = [])
     {
         $allPrizes = [];
+        $prizeIds = []; // 用于去重
         
         // 合并供应商奖品
         if (is_array($supplierPrizes)) {
-            $allPrizes = array_merge($allPrizes, $supplierPrizes);
+            foreach ($supplierPrizes as $prize) {
+                $prizeId = isset($prize['id']) ? intval($prize['id']) : 0;
+                if ($prizeId > 0 && !in_array($prizeId, $prizeIds)) {
+                    $prizeIds[] = $prizeId;
+                    $prize['type'] = 'supplier'; // 标记奖品类型
+                    $allPrizes[] = $prize;
+                }
+            }
         }
         
-        // 合并商家奖品
+        // 合并商家奖品（去重：如果prize_id已存在，则跳过）
         if (is_array($merchantPrizes)) {
-            $allPrizes = array_merge($allPrizes, $merchantPrizes);
+            foreach ($merchantPrizes as $prize) {
+                $prizeId = isset($prize['id']) ? intval($prize['id']) : 0;
+                if ($prizeId > 0 && !in_array($prizeId, $prizeIds)) {
+                    $prizeIds[] = $prizeId;
+                    $prize['type'] = 'merchant'; // 标记奖品类型
+                    $allPrizes[] = $prize;
+                }
+            }
         }
         
         // 统一排序

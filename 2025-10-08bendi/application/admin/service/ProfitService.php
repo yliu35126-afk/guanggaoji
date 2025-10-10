@@ -1072,13 +1072,59 @@ class ProfitService
         // 规范化输入奖品数据，补齐必要字段并统一排序
         $prizes = $this->normalizePrizes($prizes, $prizeTypeKey);
 
+        // 提前读取分润配置，避免使用未初始化变量导致金额为0
+        $profitConfig = \think\Db::name('profit_config')->where('id', $profitConfigId)->find();
+        if (!$profitConfig) {
+            return ['success' => false, 'message' => '分润配置不存在'];
+        }
+
+        // 校验（改为“软校验”）：当配置金额>0或存在价格区间时进行比对，但不阻断保存
+        $configAmount = isset($profitConfig['lottery_amount']) ? (float)$profitConfig['lottery_amount'] : 0.0;
+        $rangeMin = null; $rangeMax = null; $epsilon = 0.0001;
+        $cfgData = [];
+        if (!empty($profitConfig['config_data'])) {
+            try { $cfgData = json_decode($profitConfig['config_data'], true) ?: []; } catch (\Throwable $e) { $cfgData = []; }
+        }
+        if (isset($cfgData['price_range']) && is_array($cfgData['price_range'])) {
+            $rangeMin = isset($cfgData['price_range']['min']) ? (float)$cfgData['price_range']['min'] : null;
+            $rangeMax = isset($cfgData['price_range']['max']) ? (float)$cfgData['price_range']['max'] : null;
+        }
+
+        $shouldEnforce = ($configAmount > 0) || ($rangeMin !== null && $rangeMax !== null);
+        $invalid = [];
+        if ($shouldEnforce) {
+            foreach ($prizes as $idx => $p) {
+                $pPrice = 0.0;
+                if (isset($p['activity_price'])) { $pPrice = (float)$p['activity_price']; }
+                elseif (isset($p['price'])) { $pPrice = (float)$p['price']; }
+                elseif (isset($p['original_price'])) { $pPrice = (float)$p['original_price']; }
+
+                $ok = false;
+                if (abs($pPrice - $configAmount) < $epsilon) { $ok = true; }
+                elseif ($rangeMin !== null && $rangeMax !== null && $pPrice >= $rangeMin && $pPrice <= $rangeMax) { $ok = true; }
+
+                if (!$ok) {
+                    $invalid[] = [
+                        'id' => $p['id'] ?? 0,
+                        'name' => $p['name'] ?? '',
+                        'price' => $pPrice,
+                    ];
+                }
+            }
+            if (!empty($invalid)) {
+                $first = $invalid[0];
+                $msg = '存在与分润配置金额不匹配的奖品：例如【' . ($first['name'] ?: ('#'.$first['id'])) . '】价格¥' . number_format($first['price'],2) . '，配置金额¥' . number_format($configAmount,2);
+                if ($rangeMin !== null && $rangeMax !== null) {
+                    $msg .= '（允许区间：[' . number_format($rangeMin,2) . ', ' . number_format($rangeMax,2) . ']）';
+                }
+                $msg .= '。不匹配数量：' . count($invalid) . '（不再阻止保存，仅记录告警）';
+                \think\Log::warning($msg);
+            }
+        }
+
         Db::startTrans();
         try {
-            // 检查分润配置是否存在
-            $profitConfig = Db::name('profit_config')->where('id', $profitConfigId)->find();
-            if (!$profitConfig) {
-                return ['success' => false, 'message' => '分润配置不存在'];
-            }
+            // 此处 profitConfig 已提前读取并校验存在
 
             // 解析现有的配置数据
             $configData = [];

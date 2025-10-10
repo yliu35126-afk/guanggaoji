@@ -22,6 +22,8 @@ process.on('unhandledRejection', (reason, promise) => {
 
 const app = express();
 const server = http.createServer(app);
+// 线上通过 Nginx 反代，请信任代理头以正确获取客户端地址
+app.set('trust proxy', true);
 
 // MySQL数据库配置 - 从config.js获取
 const dbConfig = config.database;
@@ -57,6 +59,29 @@ const io = socketIo(server, {
 });
 
 app.use(express.json());
+
+// 线上常驻健康检查与状态接口（不依赖调试开关）
+app.get('/status', (req, res) => {
+    try {
+        res.json({
+            success: true,
+            server: 'TV Demo WebSocket Server',
+            timestamp: new Date().toISOString(),
+            connections: {
+                total: (devices?.size || 0) + (users?.size || 0),
+                devices: devices?.size || 0,
+                users: users?.size || 0
+            },
+            rooms: Array.from(deviceRooms.keys())
+        });
+    } catch (e) {
+        res.json({ success: true, timestamp: new Date().toISOString() });
+    }
+});
+
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', ts: new Date().toISOString() });
+});
 
 // 存储设备和用户连接信息
 const devices = new Map(); // 设备连接信息
@@ -1081,14 +1106,24 @@ io.on('connection', (socket) => {
             });
         }
 
-        // 广播给房间内所有用户（用于大屏显示）
-        socket.to(roomName).emit('lottery_broadcast', {
-            result,
-            prize_info,
-            device_id: device.device_id,
-            profit_info: profitRecords, // 包含分润信息
-            timestamp: new Date().toISOString()
-        });
+        // 广播给房间内其他用户（用于大屏显示），排除发起抽奖的用户，统一结构字段
+        try {
+            const broadcastPayload = {
+                result,
+                prize_info,
+                device_id: device.device_id,
+                order_id: data.order_id, // 与定向结果保持一致
+                lottery_record_id: lottery_record_id, // 统一去重标识
+                profit_info: profitRecords,
+                profit_summary: profitRecords.map(r => `${r.role}: ${r.amount}元`),
+                timestamp: new Date().toISOString()
+            };
+
+            // 使用 except 排除发起用户，避免其收到重复广播
+            io.to(roomName).except(user_id).emit('lottery_broadcast', broadcastPayload);
+        } catch (err) {
+            console.error('❌ 广播抽奖结果失败:', err && err.message ? err.message : err);
+        }
     });
 
     // 心跳检测（带节流与直连写库）
@@ -1240,20 +1275,6 @@ io.on('connection', (socket) => {
 // 默认关闭；仅当明确设置 ENABLE_DEBUG_ROUTES=true 时开启
 const ENABLE_DEBUG_ROUTES = process.env.ENABLE_DEBUG_ROUTES === 'true' || process.env.ENABLE_DEBUG_ROUTES === '1';
 if (ENABLE_DEBUG_ROUTES) {
-    app.get('/status', (req, res) => {
-        res.json({
-            success: true,
-            server: 'TV Demo WebSocket Server',
-            timestamp: new Date().toISOString(),
-            connections: {
-                total: devices.size + users.size,
-                devices: devices.size,
-                users: users.size
-            },
-            rooms: Array.from(deviceRooms.keys())
-        });
-    });
-
     app.get('/devices', (req, res) => {
         const deviceList = Array.from(devices.values()).map(device => ({
             device_id: device.device_id,
@@ -1365,7 +1386,7 @@ app.post('/task/bind', async (req, res) => {
 // HTTP API接口：接收PHP后端的抽奖指令
 app.post('/api/start-lottery', async (req, res) => {
     try {
-        const { device_id, order_id, user_id, openid, amount, timestamp } = req.body;
+        const { device_id, order_id, user_id, openid, amount, timestamp, config_id } = req.body;
         
         if (!device_id) {
             return res.status(400).json({ success: false, message: '缺少设备ID' });
@@ -1373,11 +1394,21 @@ app.post('/api/start-lottery', async (req, res) => {
 
         console.log(`🎯 收到PHP后端抽奖指令 - 设备: ${device_id}, 订单: ${order_id}`);
 
-        // 查找设备连接
-        const deviceSocket = devices.get(device_id);
-        if (!deviceSocket) {
-            console.log(`❌ 设备 ${device_id} 未连接，无法发送抽奖指令`);
-            return res.status(404).json({ success: false, message: '设备未连接' });
+        // 查找设备房间并按房间投递（修复按socket.id索引导致的未连接误判）
+        let roomName = deviceRooms.get(device_id);
+        if (!roomName) {
+            // 尝试回退到约定房间名 `device_${device_id}`，以兼容未写入 deviceRooms 的连接
+            const fallbackRoom = `device_${device_id}`;
+            const rooms = io && io.sockets && io.sockets.adapter && io.sockets.adapter.rooms;
+            const hasFallback = !!(rooms && (rooms.get ? rooms.get(fallbackRoom) : rooms[fallbackRoom]));
+
+            if (hasFallback) {
+                roomName = fallbackRoom;
+                console.log(`ℹ️ 未发现映射，使用回退房间 ${fallbackRoom} 发送抽奖指令`);
+            } else {
+                console.log(`❌ 设备 ${device_id} 未连接（未发现房间或回退房间无连接），无法发送抽奖指令`);
+                return res.status(404).json({ success: false, message: '设备未连接' });
+            }
         }
 
         // 构建抽奖数据
@@ -1387,12 +1418,20 @@ app.post('/api/start-lottery', async (req, res) => {
             user_id: user_id || 0,
             openid: openid || '',
             amount: parseFloat(amount) || 20.00,
+            // 兼容客户端字段：同时提供 order_amount 与 lottery_type
+            order_amount: parseFloat(amount) || 20.00,
+            lottery_type: 1,
+            // 设备端校验依赖的配置ID，缺省回退到系统兜底模板
+            config_id: (config_id && String(config_id)) || '5',
+            // 补充游戏类型，便于端上日志与分支判断
+            game_type: 'lottery',
+            user_name: '',
             timestamp: timestamp || Math.floor(Date.now() / 1000)
         };
 
-        // 通过WebSocket发送抽奖指令到设备
-        deviceSocket.emit('start_lottery', lotteryData);
-        console.log(`🎯 向设备 ${device_id} 发送抽奖指令成功`);
+        // 通过WebSocket向设备房间发送抽奖启动（对齐设备端监听的事件名）
+        io.to(roomName).emit('lottery_start', lotteryData);
+        console.log(`🎯 向设备房间 ${roomName} 发送抽奖指令成功`);
 
         res.json({ success: true, message: '抽奖指令发送成功' });
     } catch (error) {

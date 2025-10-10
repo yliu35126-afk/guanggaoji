@@ -940,6 +940,9 @@ function showPrizeModal(configId) {
 
     // 使用统一的奖品选择器弹窗，避免页面上不存在的#prizeModal导致报错
     if (typeof DevicePrizeSelector !== 'undefined') {
+        // 传入 deviceId 以启用分润接口（可返回价池金额用于前端限制）
+        var deviceIdInput = document.getElementById('c-device_id');
+        var deviceIdVal = deviceIdInput ? deviceIdInput.value : '';
         DevicePrizeSelector.showPrizeSelector(supplierIds, function(selected) {
             if (!selected || selected.length === 0) return;
 
@@ -956,7 +959,8 @@ function showPrizeModal(configId) {
             updateSelectedCount();
         }, {
             profitConfigId: configId,
-            merchantId: merchantId
+            merchantId: merchantId,
+            deviceId: deviceIdVal
         });
     } else {
         Toastr.error('奖品选择器未加载，请检查资源引入');

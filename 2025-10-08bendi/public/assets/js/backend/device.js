@@ -58,7 +58,9 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                         }},
                         // 备注列：关闭搜索，避免在无该字段时触发SQL错误
                         {field: 'remark', title: '备注', operate: false, formatter: function(value, row, index) {
-                            return value || '-';
+                            var safeText = (value && value.length) ? $('<div/>').text(value).html() : '-';
+                            var valAttr = (value || '').replace(/"/g, '&quot;');
+                            return '<span class="editable-remark" style="cursor:pointer;" data-id="' + row.id + '" data-index="' + index + '" data-value="' + valAttr + '">' + safeText + '</span>';
                         }},
                         {field: 'is_online', title: '在线状态', operate: false, formatter: function(value, row, index) {
                             if (row.is_online == 1) {
@@ -116,6 +118,36 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                     if (url && url.indexOf('device/detail') !== -1) {
                         $btn.data('area', ["2000px", "1000px"]);
                     }
+                });
+            });
+
+            // 备注行内编辑：点击备注单元格弹出输入框并保存（使用文档级委托，避免BootstrapTable包装导致事件不达）
+            $(document).off('click.edit.remark').on('click.edit.remark', '.editable-remark', function() {
+                var $target = $(this);
+                var id = parseInt($target.data('id'), 10) || 0;
+                var index = parseInt($target.data('index'), 10);
+                var oldVal = $target.data('value') || '';
+                if (!id) return;
+                Layer.prompt({ title: '编辑备注', formType: 2, value: oldVal }, function(val, idx){
+                    Layer.close(idx);
+                    // 使用编辑接口，仅更新 remark 字段
+                    Fast.api.ajax({
+                        url: Fast.api.fixurl('device/edit/ids/' + id),
+                        data: { 'row[remark]': val },
+                        method: 'post'
+                    }, function(){
+                        Toastr.success('备注已更新');
+                        // 更新当前行的显示值
+                        try {
+                            table.bootstrapTable('updateCell', { index: index, field: 'remark', value: val });
+                        } catch (e) {
+                            table.bootstrapTable('refresh');
+                        }
+                        return false;
+                    }, function(err){
+                        Toastr.error((err && err.msg) ? err.msg : '更新失败');
+                        return false;
+                    });
                 });
             });
             
@@ -484,21 +516,22 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                     return;
                 }
                 
-                // 动态加载socket.io客户端
-                if (typeof io === 'undefined') {
-                    var script = document.createElement('script');
-                    script.src = 'https://cdn.socket.io/4.7.2/socket.io.min.js';
-                    script.onload = function() {
+                // 通过 RequireJS 加载 Socket.IO，避免匿名define冲突与全局变量未定义
+                require(['socket.io'], function(ioClient){
+                    try {
+                        // 兼容：有的 UMD 版本会同时挂载到 window.io
+                        if (typeof window !== 'undefined' && typeof window.io === 'undefined' && ioClient) {
+                            window.io = ioClient;
+                        }
                         Controller.connectWebSocket();
-                    };
-                    script.onerror = function() {
-                        console.warn('无法加载Socket.IO客户端，将使用定时刷新');
+                    } catch (e) {
+                        console.warn('Socket.IO 初始化失败，使用定时刷新:', e);
                         Controller.startPolling();
-                    };
-                    document.head.appendChild(script);
-                } else {
-                    Controller.connectWebSocket();
-                }
+                    }
+                }, function(err){
+                    console.warn('无法加载Socket.IO客户端，将使用定时刷新', err);
+                    Controller.startPolling();
+                });
                 // 无论是否使用WebSocket，都保持每30秒一次的稳定刷新
                 Controller.startAlwaysRefresh();
             } catch (error) {
@@ -519,7 +552,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                 var endpoint = isLocal ? 'http://127.0.0.1:3001' : origin;
                 var socketPath = isLocal ? '/socket.io/' : '/im/socket.io/';
 
-                Controller.websocket = io(endpoint, {
+                Controller.websocket = (typeof io !== 'undefined' ? io : (window && window.io)) (endpoint, {
                     transports: ['websocket', 'polling'],
                     timeout: 5000,
                     reconnection: true,

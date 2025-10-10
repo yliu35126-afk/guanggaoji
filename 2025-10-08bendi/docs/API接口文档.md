@@ -1091,3 +1091,242 @@ HTTP 401 Unauthorized
 - 2024-01-01: 补充支付、订单、二维码生成等API接口
 - 2024-01-01: 添加移动端集成指南和最佳实践
 - 2024-01-01: 完善错误处理和安全注意事项
+ 
+---
+
+## 附录A：代码生成的 API 列表与分类（同步线上/本地差异）
+
+本附录基于当前代码路由自动汇总，来源于 `application/route.php` 与 `application/api/route.php`，用于避免文档与代码不一致导致的混淆。
+
+- 统计时间：以当前仓库版本为准
+- 路由总数：65（含条件/调试路由）
+
+**路径基准**
+- 本地 API：`http://127.0.0.1:8000/index.php/api/`
+- 线上 API：`https://yiqilishi.com.cn/index.php/api/`
+- 后台固定入口：`https://yiqilishi.com.cn/gWRGDVqZTd.php/index/login`（仅后台；请勿用于 API）
+
+**分类与接口（带计数）**
+- WeChat（2）
+  - `api/wechat/login` POST
+  - `api/wechat/userinfo` GET
+- MiniQrcode（5，含兼容/调试）
+  - `api/minicode/generate` POST（标准）
+  - `minicode/generate` POST（兼容，无前缀）
+  - `api/minicode/test` GET（调试，仅 `app_debug`）
+  - `minicode/test` GET（兼容+调试，仅 `app_debug`）
+  - `minicode/demo` POST（旧版演示，兼容保留）
+- Pay（4，含条件）
+  - `api/pay/create` POST
+  - `api/pay/query` POST
+  - `api/pay/notify` POST（无需Token）
+  - `api/pay/mockNotify` POST（条件：`pay.test_mode` 或 `app_debug`）
+- Debug（4，仅调试）
+  - `api/debug/profits` GET
+  - `api/debug/orders` GET
+  - `api/debug/createorder` POST
+  - `api/debug/ordercolumns` GET
+- QrBind（3）
+  - `api/qrbind/list` GET
+  - `api/qrbind/bind` POST
+  - `api/qrbind/unbind` POST
+- Agent（9，含兼容别名）
+  - 直达：`api/setAgent` POST，`api/getAgentInfo` GET，`api/verifyOrder` POST，`api/getVerificationRecords` GET
+  - 兼容：`api/agent/setAgent` POST，`api/agent/getAgentInfo` GET，`api/agent/verifyOrder` POST，`api/agent/getVerificationRecords` GET
+  - 管理员接口：`api/admin/bindwechat` POST
+- Orders（1，历史兼容）
+  - `api/orders/verify` POST（兼容 `/index.php/api/orders/verify`）
+- Device（18，含多别名）
+  - `api/device/register` POST
+  - `api/device/info/:device_id` GET
+  - `api/device/list` GET
+  - `api/device/start_game` POST
+  - `api/device/init` GET
+  - `api/device/heartbeat` POST
+  - `api/device/profitconfig` GET
+  - `api/device/profitconfigdetail` GET
+  - `api/device/currentConfig` GET
+  - `api/device/profitprizes` GET
+  - `api/device/smartLottery` POST
+  - `api/device/roundLottery` POST
+  - `api/device/randomLottery` POST
+  - 分享内容多别名（均映射至 `Device/shareContent`）：
+    - `api/device/shareContent` GET
+    - `api/device/sharecontent` GET
+    - `api/device/share_content` GET
+    - `api/device/ShareContent` GET
+- Withdraw（3）
+  - `api/withdraw/records` GET
+  - `api/withdraw/pending` GET
+  - `api/withdraw/updateStatus` POST
+- Transfer（3，含条件）
+  - `api/transfer/health` GET
+  - `api/transfertest/create` POST（条件：`pay.test_mode` 或 `app_debug`）
+  - `api/transfertest/query` POST（条件：`pay.test_mode` 或 `app_debug`）
+- Lottery（5）
+  - `api/lottery/scan` POST
+  - `api/lottery/result` GET
+  - `api/lottery/records` GET
+  - `api/lottery/stats` GET
+  - `api/lottery/recent` GET
+- Qrcode（4，含重复/别名）
+  - `api/Qrcode/generate` POST（api前缀）
+  - `api/Qrcode/getDeviceQr` GET（api前缀）
+  - `api/Qrcode/verify` GET（api前缀）
+  - `Qrcode/generate` POST（无前缀兼容，重复映射）
+- Prizeapi（5）
+  - `api/prizeapi/list` GET
+  - `api/prizeapi/list_fenrun` GET
+  - `api/prizeapi/detail` GET
+  - `api/prizeapi/random` GET
+  - `api/prizeapi/stats` GET
+- Jiangpin（1）
+  - `api/jiangpin/getJiangpinList` GET
+
+**别名/重复说明**
+- `agent/*` 与无前缀的 `setAgent/getAgentInfo/...` 为同功能兼容映射。
+- `minicode/generate` 与 `api/minicode/generate` 互为兼容；`minicode/test` 为调试专用。
+- `Qrcode/generate` 与 `api/Qrcode/generate` 为重复（兼容访问）；推荐使用 `api/` 版本。
+- `device/shareContent` 系列提供大小写/下划线兼容的多路由别名，均指向同一控制器方法。
+
+**访问规范（再次强调）**
+- 后台固定入口仅用于后台：`/gWRGDVqZTd.php/index/login`
+- API 必须走：`/index.php/api/...`（或经重写 `/api/...`）
+- 调试/测试接口仅在 `app_debug=true` 或 `pay.test_mode=true` 时开放。
+
+<!-- AUTO_GENERATED_API_START -->
+### 附录A（自动生成）API接口清单
+- 总数: 109（已根据参数隐藏调试/测试接口）
+- 生成时间: 2025-10-10 07:28:23
+
+- 分类 `admin`（admin）：共 2 个
+  - `POST` `admin/bindwechat` -> `Agent/bindwechat`
+  - `POST` `admin/bindwechat` -> `Agent/bindwechat`
+- 分类 `agent`（agent）：共 8 个
+  - `POST` `agent/setAgent` -> `Agent/setAgent`
+  - `GET` `agent/getAgentInfo` -> `Agent/getAgentInfo`
+  - `POST` `agent/verifyOrder` -> `Agent/verifyOrder`
+  - `GET` `agent/getVerificationRecords` -> `Agent/getVerificationRecords`
+  - `POST` `agent/setAgent` -> `Agent/setAgent`
+  - `GET` `agent/getAgentInfo` -> `Agent/getAgentInfo`
+  - `POST` `agent/verifyOrder` -> `Agent/verifyOrder`
+  - `GET` `agent/getVerificationRecords` -> `Agent/getVerificationRecords`
+- 分类 `api`（api）：共 1 个
+  - `POST` `api/minicode/generate` -> `api/MiniQrcode/generate`
+- 分类 `device`（device）：共 34 个
+  - `POST` `device/register` -> `device/register`
+  - `GET` `device/info/:device_id` -> `device/info`
+  - `GET` `device/list` -> `api/device/lists`
+  - `POST` `device/start_game` -> `api/device/start_game`
+  - `GET` `device/init` -> `Device/init`
+  - `POST` `device/heartbeat` -> `Device/heartbeat`
+  - `GET` `device/profitconfig` -> `Device/profitconfig`
+  - `GET` `device/profitconfigdetail` -> `Device/profitconfigdetail`
+  - `GET` `device/currentConfig` -> `Device/currentConfig`
+  - `GET` `device/profitprizes` -> `Device/profitprizes`
+  - `POST` `device/smartLottery` -> `Device/smartLottery`
+  - `POST` `device/roundLottery` -> `Device/roundLottery`
+  - `POST` `device/randomLottery` -> `Device/randomLottery`
+  - `GET` `device/shareContent` -> `Device/shareContent`
+  - `GET` `device/sharecontent` -> `Device/shareContent`
+  - `GET` `device/share_content` -> `Device/shareContent`
+  - `GET` `device/ShareContent` -> `Device/shareContent`
+  - `POST` `device/register` -> `device/register`
+  - `GET` `device/info/:device_id` -> `device/info`
+  - `GET` `device/list` -> `api/device/lists`
+  - `POST` `device/start_game` -> `api/device/start_game`
+  - `GET` `device/init` -> `Device/init`
+  - `POST` `device/heartbeat` -> `Device/heartbeat`
+  - `GET` `device/profitconfig` -> `Device/profitconfig`
+  - `GET` `device/profitconfigdetail` -> `Device/profitconfigdetail`
+  - `GET` `device/currentConfig` -> `Device/currentConfig`
+  - `GET` `device/profitprizes` -> `Device/profitprizes`
+  - `POST` `device/smartLottery` -> `Device/smartLottery`
+  - `POST` `device/roundLottery` -> `Device/roundLottery`
+  - `POST` `device/randomLottery` -> `Device/randomLottery`
+  - `GET` `device/shareContent` -> `Device/shareContent`
+  - `GET` `device/sharecontent` -> `Device/shareContent`
+  - `GET` `device/share_content` -> `Device/shareContent`
+  - `GET` `device/ShareContent` -> `Device/shareContent`
+- 分类 `getAgentInfo`（getAgentInfo）：共 2 个
+  - `GET` `getAgentInfo` -> `Agent/getAgentInfo`
+  - `GET` `getAgentInfo` -> `Agent/getAgentInfo`
+- 分类 `getVerificationRecords`（getVerificationRecords）：共 2 个
+  - `GET` `getVerificationRecords` -> `Agent/getVerificationRecords`
+  - `GET` `getVerificationRecords` -> `Agent/getVerificationRecords`
+- 分类 `jiangpin`（jiangpin）：共 1 个
+  - `GET` `jiangpin/getJiangpinList` -> `Jiangpin/getJiangpinList`
+- 分类 `lottery`（lottery）：共 10 个
+  - `POST` `lottery/scan` -> `Lottery/scan`
+  - `GET` `lottery/result` -> `Lottery/result`
+  - `GET` `lottery/records` -> `Lottery/records`
+  - `GET` `lottery/stats` -> `Lottery/stats`
+  - `GET` `lottery/recent` -> `Lottery/recent`
+  - `POST` `lottery/scan` -> `Lottery/scan`
+  - `GET` `lottery/result` -> `Lottery/result`
+  - `GET` `lottery/records` -> `Lottery/records`
+  - `GET` `lottery/stats` -> `Lottery/stats`
+  - `GET` `lottery/recent` -> `Lottery/recent`
+- 分类 `minicode`（minicode）：共 3 个
+  - `POST` `minicode/demo` -> `minicode/demo`
+  - `POST` `minicode/generate` -> `api/MiniQrcode/generate`
+  - `POST` `minicode/generate` -> `MiniQrcode/generate`
+- 分类 `orders`（orders）：共 2 个
+  - `POST` `orders/verify` -> `Orders/verify`
+  - `POST` `orders/verify` -> `Orders/verify`
+- 分类 `pay`（pay）：共 6 个
+  - `POST` `pay/create` -> `pay/create`
+  - `POST` `pay/query` -> `pay/query`
+  - `POST` `pay/notify` -> `pay/notify`
+  - `POST` `pay/create` -> `pay/create`
+  - `POST` `pay/query` -> `pay/query`
+  - `POST` `pay/notify` -> `pay/notify`
+- 分类 `prizeapi`（prizeapi）：共 10 个
+  - `GET` `prizeapi/list` -> `Prizeapi/list`
+  - `GET` `prizeapi/list_fenrun` -> `Prizeapi/list_fenrun`
+  - `GET` `prizeapi/detail` -> `Prizeapi/detail`
+  - `GET` `prizeapi/random` -> `Prizeapi/random`
+  - `GET` `prizeapi/stats` -> `Prizeapi/stats`
+  - `GET` `prizeapi/list` -> `Prizeapi/list`
+  - `GET` `prizeapi/list_fenrun` -> `Prizeapi/list_fenrun`
+  - `GET` `prizeapi/detail` -> `Prizeapi/detail`
+  - `GET` `prizeapi/random` -> `Prizeapi/random`
+  - `GET` `prizeapi/stats` -> `Prizeapi/stats`
+- 分类 `qrbind`（qrbind）：共 6 个
+  - `GET` `qrbind/list` -> `api/QrBind/listWechatUsers`
+  - `POST` `qrbind/bind` -> `api/QrBind/bindByAdminId`
+  - `POST` `qrbind/unbind` -> `api/QrBind/unbindByAdminId`
+  - `GET` `qrbind/list` -> `api/QrBind/listWechatUsers`
+  - `POST` `qrbind/bind` -> `api/QrBind/bindByAdminId`
+  - `POST` `qrbind/unbind` -> `api/QrBind/unbindByAdminId`
+- 分类 `qrcode`（qrcode）：共 8 个
+  - `POST` `qrcode/generate` -> `api/Qrcode/generate`
+  - `GET` `qrcode/getDeviceQr` -> `api/Qrcode/getDeviceQr`
+  - `POST` `qrcode/generate` -> `Qrcode/generate`
+  - `GET` `qrcode/verify` -> `Qrcode/verify`
+  - `POST` `qrcode/generate` -> `Qrcode/generate`
+  - `GET` `qrcode/getDeviceQr` -> `Qrcode/getDeviceQr`
+  - `POST` `qrcode/generate` -> `Qrcode/generate`
+  - `GET` `qrcode/verify` -> `Qrcode/verify`
+- 分类 `setAgent`（setAgent）：共 2 个
+  - `POST` `setAgent` -> `Agent/setAgent`
+  - `POST` `setAgent` -> `Agent/setAgent`
+- 分类 `transfer`（transfer）：共 2 个
+  - `GET` `transfer/health` -> `transferhealth/status`
+  - `GET` `transfer/health` -> `transferhealth/status`
+- 分类 `verifyOrder`（verifyOrder）：共 2 个
+  - `POST` `verifyOrder` -> `Agent/verifyOrder`
+  - `POST` `verifyOrder` -> `Agent/verifyOrder`
+- 分类 `wechat`（wechat）：共 4 个
+  - `POST` `wechat/login` -> `wechat/login`
+  - `GET` `wechat/userinfo` -> `wechat/userinfo`
+  - `POST` `wechat/login` -> `wechat/login`
+  - `GET` `wechat/userinfo` -> `wechat/userinfo`
+- 分类 `withdraw`（withdraw）：共 4 个
+  - `GET` `withdraw/records` -> `Withdraw/records`
+  - `GET` `withdraw/pending` -> `Withdraw/pending`
+  - `GET` `withdraw/records` -> `Withdraw/records`
+  - `GET` `withdraw/pending` -> `Withdraw/pending`
+
+> 说明：本清单由脚本自动生成。传入 \`--include-debug\` 可包含调试/测试接口。
+<!-- AUTO_GENERATED_API_END -->

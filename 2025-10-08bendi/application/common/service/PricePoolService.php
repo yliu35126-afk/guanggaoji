@@ -67,27 +67,9 @@ class PricePoolService
                 }
             }
 
-            // 3) 找最接近的抽奖金额（最近值），差值最小优先；如差值相同，优先 ID 较小的配置
-            $closestDiff = INF;
-            $closestId = null;
-            $closestAmount = null;
-            foreach ($rows as $row) {
-                $amount = isset($row['lottery_amount']) ? (float)$row['lottery_amount'] : 0.0;
-                $diff = abs($price - $amount);
-                if ($diff < $closestDiff || ($diff === $closestDiff && (int)$row['id'] < (int)$closestId)) {
-                    $closestDiff = $diff;
-                    $closestId = (int)$row['id'];
-                    $closestAmount = $amount;
-                }
-            }
-
-            if ($closestId !== null) {
-                \think\Log::info('PricePoolService::assignPricePool 最近匹配到配置ID: ' . $closestId . ' 金额: ' . $closestAmount . ' 与活动价差值: ' . $closestDiff);
-                return $closestId;
-            }
-
-            // 4) 如果仍然没有命中，归类为待分类
-            \think\Log::warning('PricePoolService::assignPricePool 未命中任何配置，归类为待分类');
+            // 3) 不再采用“最近值”兜底，避免 49.9 价池接收 50 元奖品、20 接收 0.01 等错配
+            //    若既未等值命中，也未命中显式区间，则直接归为“待分类”（返回 null）
+            \think\Log::warning('PricePoolService::assignPricePool 未命中等值或显式区间，归类为待分类');
             return null;
 
         } catch (\Throwable $e) {

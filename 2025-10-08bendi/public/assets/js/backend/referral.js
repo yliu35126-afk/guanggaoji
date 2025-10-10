@@ -203,50 +203,86 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             });
         },
         config: function () {
-            // 初始化配置表格
-            var table = $("#config-table");
+            // 页面载入时拉取当前启用的配置并回显到表单
+            Controller.loadActiveConfig();
 
-            // 统一：对齐订单页初始化（方便操作按钮复用）
-            Table.api.init({
-                extend: {
-                    // 显式使用子控制器路由，避免与Referral::config混淆
-                    index_url: 'referral/config/index' + location.search,
-                    add_url: 'referral/add',
-                    edit_url: 'referral/edit',
-                    del_url: 'referral/del',
-                    multi_url: 'referral/multi',
-                    import_url: 'referral/import',
-                    table: 'referral'
-                }
-            });
-
-            // 初始化表格（配置页可能不走操作列，保持接口直连）
-            table.bootstrapTable({
-                url: $.fn.bootstrapTable.defaults.extend.index_url,
-                pk: 'id',
-                sortName: 'id',
-                columns: [
-                    [
-                        {checkbox: true},
-                        {field: 'id', title: 'ID'},
-                        {field: 'name', title: '配置名称', operate: 'LIKE'},
-                        {field: 'reward_rate', title: '奖励比例(%)', operate: 'BETWEEN'},
-                        {field: 'min_profit_amount', title: '最小收益金额', operate: 'BETWEEN'},
-                        {field: 'max_reward_amount', title: '最大奖励金额', operate: 'BETWEEN'},
-                        {field: 'is_active', title: '是否启用', searchList: {"1":"启用","0":"禁用"}, formatter: Table.api.formatter.status},
-                        {field: 'description', title: '描述'},
-                        {field: 'createtime', title: '创建时间', operate:'RANGE', addclass:'datetimerange', formatter: Table.api.formatter.datetime},
-                        {field: 'operate', title: '操作', table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
-                    ]
-                ]
-            });
-
-            // 为表格绑定事件
-            Table.api.bindevent(table);
-
-            // 绑定配置表单提交事件
-            $(document).on('click', '.btn-save-config', function() {
+            // 绑定保存与重置按钮
+            $(document).on('click', '.btn-save-config', function () {
                 Controller.saveConfig();
+            });
+            $(document).on('click', '.btn-reset', function () {
+                var form = $('#config-form')[0];
+                if (form) form.reset();
+                Controller.loadActiveConfig();
+            });
+
+            // 绑定表单验证与事件
+            Controller.api.bindevent();
+        },
+        // 统一提取首行数据，兼容多种返回结构
+        pickFirstRow: function (resp) {
+            try {
+                // 先解析常见结构
+                if (resp && resp.rows && resp.rows.length) {
+                    return resp.rows[0];
+                }
+                if (resp && resp.data && resp.data.rows && resp.data.rows.length) {
+                    return resp.data.rows[0];
+                }
+                if (resp && resp.data && Array.isArray(resp.data) && resp.data.length) {
+                    return resp.data[0];
+                }
+                if (resp && Array.isArray(resp) && resp.length) {
+                    return resp[0];
+                }
+            } catch (e) {}
+            return null;
+        },
+        // 将配置项填充到表单
+        fillForm: function (row) {
+            if (!row) return;
+            $('#name').val(row.name || '');
+            $('#reward_rate').val(row.reward_rate != null ? row.reward_rate : '');
+            $('#min_profit_amount').val(row.min_profit_amount != null ? row.min_profit_amount : '');
+            $('#max_reward_amount').val(row.max_reward_amount != null ? row.max_reward_amount : '');
+            $('#description').val(row.description || '');
+            // 单选框：is_active
+            var active = (row.is_active == null) ? 1 : parseInt(row.is_active, 10);
+            $("input[name='is_active'][value='" + (active ? 1 : 0) + "']").prop('checked', true);
+        },
+        // 加载当前启用的配置（若无则回退为最新一条）
+        loadActiveConfig: function () {
+            var params = {
+                filter: JSON.stringify({ is_active: 1 }),
+                op: JSON.stringify({ is_active: '=' }),
+                limit: 1,
+                offset: 0,
+                sort: 'id',
+                order: 'desc'
+            };
+            Fast.api.ajax({
+                url: 'referral/config',
+                data: params,
+                type: 'GET',
+                loading: false,
+                success: function (data, ret) {
+                    var row = Controller.pickFirstRow(data || ret);
+                    if (row) {
+                        Controller.fillForm(row);
+                    } else {
+                        // 回退：取最新一条配置
+                        Fast.api.ajax({
+                            url: 'referral/config',
+                            data: { limit: 1, offset: 0, sort: 'id', order: 'desc' },
+                            type: 'GET',
+                            loading: false,
+                            success: function (data2, ret2) {
+                                var row2 = Controller.pickFirstRow(data2 || ret2);
+                                if (row2) Controller.fillForm(row2);
+                            }
+                        });
+                    }
+                }
             });
         },
         add: function () {
@@ -459,10 +495,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
                     if (code === 1) {
                         Toastr.success(msg || '保存成功');
-                        // 如果存在配置表格则刷新
-                        if ($('#config-table').length > 0) {
-                            $('#config-table').bootstrapTable('refresh');
-                        }
+                        // 回显最新启用配置
+                        Controller.loadActiveConfig();
                     } else {
                         Toastr.error(msg || '保存失败');
                     }

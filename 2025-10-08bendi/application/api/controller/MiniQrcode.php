@@ -84,14 +84,35 @@ class MiniQrcode extends Api
             $this->error('请求微信接口失败');
         }
 
-        // 3) 判断返回是否为错误JSON还是PNG二进制
+        // 3) 判断返回是否为错误JSON还是PNG二进制；如遇凭证问题，自动刷新并重试一次
         $isJson = false; $json = null;
         if (strlen($raw) > 0 && ($raw[0] === '{' || $raw[0] === '[')) {
             $json = json_decode($raw, true);
             $isJson = is_array($json);
         }
         if ($isJson && isset($json['errcode']) && $json['errcode'] != 0) {
-            // 微信错误时也回退到演示二维码，避免前端阻塞
+            $errcode = intval($json['errcode']);
+            $errmsg = $json['errmsg'] ?? '';
+            $shouldRetry = ($errcode === 40001) || stripos($errmsg, 'invalid credential') !== false;
+            if ($shouldRetry) {
+                // 强制刷新稳定版 access_token 并重试一次
+                $newToken = $this->getAccessToken(true);
+                if ($newToken) {
+                    $wxUrl2 = (config('wechat.api')['wxacode_unlimit'] ?? 'https://api.weixin.qq.com/wxa/getwxacodeunlimit') . '?access_token=' . $newToken;
+                    $raw2 = $this->httpPostJson($wxUrl2, json_encode($payload, JSON_UNESCAPED_UNICODE));
+                    if (!($raw2 === false || $raw2 === null)) {
+                        $raw = $raw2;
+                        $isJson = false; $json = null;
+                        if (strlen($raw) > 0 && ($raw[0] === '{' || $raw[0] === '[')) {
+                            $json = json_decode($raw, true);
+                            $isJson = is_array($json);
+                        }
+                    }
+                }
+            }
+        }
+        if ($isJson && isset($json['errcode']) && $json['errcode'] != 0) {
+            // 仍失败则回退演示二维码
             $demoUrl = rtrim(request()->domain(), '/') . '/assets/img/demo_qrcode.png';
             $errmsg = $json['errmsg'] ?? '生成小程序码失败';
             $this->success('小程序码生成成功（演示回退）', [
@@ -102,8 +123,8 @@ class MiniQrcode extends Api
                 'is_demo' => true,
                 'tips' => [
                     '微信接口错误：' . $errmsg,
-                    '已回退为演示二维码，前端可正常展示',
-                    '请检查微信小程序AppID、Secret与服务器网络'
+                    '系统已自动尝试刷新access_token并重试一次',
+                    '请检查微信小程序AppID、Secret、IP白名单与服务器网络'
                 ],
                 'timestamp' => time()
             ]);
@@ -139,16 +160,19 @@ class MiniQrcode extends Api
     /**
      * 获取微信access_token（缓存7200秒）
      */
-    private function getAccessToken()
+    private function getAccessToken($forceRefresh = false)
     {
-        // 优先从缓存获取
-        try {
-            $cached = \think\Cache::get('wx_access_token_cache');
-            if ($cached && isset($cached['token']) && isset($cached['expire_time']) && $cached['expire_time'] > time()) {
-                return $cached['token'];
-            }
-        } catch (\Throwable $e) { /* ignore */ }
+        // 1) 读取缓存（除非强制刷新）
+        if (!$forceRefresh) {
+            try {
+                $cached = \think\Cache::get('wx_access_token_cache');
+                if ($cached && isset($cached['token']) && isset($cached['expire_time']) && $cached['expire_time'] > time()) {
+                    return $cached['token'];
+                }
+            } catch (\Throwable $e) { /* ignore */ }
+        }
 
+        // 2) 基本配置校验
         $conf = config('wechat.miniprogram');
         $appid = $conf['appid'] ?? '';
         $secret = $conf['secret'] ?? '';
@@ -156,21 +180,37 @@ class MiniQrcode extends Api
             return null;
         }
 
-        $url = (config('wechat.api')['access_token'] ?? 'https://api.weixin.qq.com/cgi-bin/token') . '?grant_type=client_credential&appid=' . $appid . '&secret=' . $secret;
-        $resp = @file_get_contents($url);
-        if (!$resp) {
-            return null;
+        // 3) 优先使用稳定版 access_token 接口（POST JSON）
+        $stableUrl = config('wechat.api')['stable_access_token'] ?? 'https://api.weixin.qq.com/cgi-bin/stable_token';
+        $payload = json_encode([
+            'grant_type' => 'client_credential',
+            'appid' => $appid,
+            'secret' => $secret,
+            'force_refresh' => (bool)$forceRefresh
+        ], JSON_UNESCAPED_UNICODE);
+
+        $resp = $this->httpPostJson($stableUrl, $payload);
+        $data = $resp ? json_decode($resp, true) : null;
+
+        // 4) 如稳定版失败，回退普通 access_token 接口（GET）
+        if (!$data || isset($data['errcode'])) {
+            $url = (config('wechat.api')['access_token'] ?? 'https://api.weixin.qq.com/cgi-bin/token')
+                . '?grant_type=client_credential&appid=' . $appid . '&secret=' . $secret;
+            $resp2 = @file_get_contents($url);
+            $data = $resp2 ? json_decode($resp2, true) : null;
         }
-        $data = json_decode($resp, true);
+
         if (!$data || isset($data['errcode'])) {
             return null;
         }
+
         $token = $data['access_token'] ?? '';
         $expiresIn = intval($data['expires_in'] ?? 7200);
         if (!$token) {
             return null;
         }
-        // 写入缓存（稍微提前过期，避免边界问题）
+
+        // 5) 写入缓存（提前过期，避免边界）
         $expire = time() + max(600, $expiresIn - 60);
         try {
             \think\Cache::set('wx_access_token_cache', [
@@ -178,6 +218,7 @@ class MiniQrcode extends Api
                 'expire_time' => $expire
             ], $expiresIn);
         } catch (\Throwable $e) { /* ignore */ }
+
         return $token;
     }
 

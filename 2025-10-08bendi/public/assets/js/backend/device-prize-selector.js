@@ -162,9 +162,13 @@ var DevicePrizeSelector = {
 
         // 若为分润配置接口，直接渲染统一列表（含原价/活动价）
         if (data.list && Array.isArray(data.list) && data.list.length > 0) {
+            // 记录价池金额用于前端选择限制
+            var lotteryAmount = (data.meta && data.meta.lottery_amount != null) ? parseFloat(data.meta.lottery_amount) : null;
+            if (typeof window !== 'undefined') { window.currentLotteryAmount = lotteryAmount; }
             modalHtml += '<div class="panel panel-info">';
             modalHtml += '<div class="panel-heading">';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-coins"></i> 分润配置奖品 (' + data.list.length + '个)</h5>';
+            var subtitle = lotteryAmount != null ? '（价池金额：¥' + lotteryAmount.toFixed(2) + '）' : '';
+            modalHtml += '<h5 class="panel-title"><i class="fa fa-coins"></i> 分润配置奖品 (' + data.list.length + '个)' + subtitle + '</h5>';
             modalHtml += '</div>';
             modalHtml += '<div class="panel-body">';
             modalHtml += '<div class="table-responsive">';
@@ -177,8 +181,9 @@ var DevicePrizeSelector = {
                 var act = (prize.activity_price != null ? prize.activity_price : 0);
                 var img = resolveImg(prize);
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
+                var disabled = (lotteryAmount != null) && (parseFloat(act) > lotteryAmount);
                 modalHtml += '<tr>';
-                modalHtml += '<td><input type="checkbox" class="prize-checkbox" data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? 'disabled title="超过价池金额，无法选择"' : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
                 modalHtml += '<td>' + name + '</td>';
                 modalHtml += '<td>¥' + orig + '</td>';
                 modalHtml += '<td><strong style="color:#d9534f;">¥' + act + '</strong></td>';
@@ -590,6 +595,7 @@ var DevicePrizeSelector = {
                 var selectedThisClick = 0;
                 for (var i = 0; i < allCheckboxes.length; i++) {
                     var checkbox = allCheckboxes[i];
+                    if (checkbox.disabled) { continue; }
                     if (!checkbox.checked) {
                         checkbox.checked = true;
                         var row = checkbox.closest('tr');
@@ -633,6 +639,7 @@ var DevicePrizeSelector = {
         tableRows.forEach(function(row) {
             row.addEventListener('click', function() {
                 var checkbox = this.querySelector('.prize-checkbox');
+                if (checkbox && checkbox.disabled) { return; }
                 var willCheck = !checkbox.checked;
                 if (willCheck) {
                     var currentCount = document.querySelectorAll('.prize-checkbox:checked').length;
@@ -653,6 +660,7 @@ var DevicePrizeSelector = {
         checkboxes.forEach(function(checkbox) {
             checkbox.addEventListener('click', function(e) {
                 e.stopPropagation();
+                if (this.disabled) { return; }
                 if (this.checked) {
                     var currentCount = document.querySelectorAll('.prize-checkbox:checked').length;
                     if (currentCount > 16) {

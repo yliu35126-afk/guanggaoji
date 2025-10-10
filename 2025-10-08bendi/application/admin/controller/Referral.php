@@ -34,9 +34,20 @@ class Referral extends Backend
     public function index()
     {
         if ($this->request->isAjax()) {
-            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit, $this->auth->id);
-            return json($result);
+            try {
+                list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+                \think\Log::record('[Referral.index] buildparams where=' . json_encode($where, JSON_UNESCAPED_UNICODE) .
+                    ' sort=' . $sort . ' order=' . $order . ' offset=' . $offset . ' limit=' . $limit .
+                    ' admin_id=' . ($this->auth ? $this->auth->id : 0) .
+                    ' ip=' . $this->request->ip() . ' referer=' . ($this->request->header('referer') ?: '') .
+                    ' url=' . $this->request->url(), 'info');
+                $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit);
+                return json($result);
+            } catch (\Throwable $e) {
+                // 保证表格拿到可解析的JSON，避免“未知的数据格式”
+                \think\Log::error('[Referral.index] ' . $e->getMessage());
+                return json(["total" => 0, "rows" => []]);
+            }
         }
         return $this->view->fetch();
     }
@@ -47,9 +58,19 @@ class Referral extends Backend
     public function referral()
     {
         if ($this->request->isAjax()) {
-            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit, $this->auth->id);
-            return json($result);
+            try {
+                list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+                \think\Log::record('[Referral.referral] buildparams where=' . json_encode($where, JSON_UNESCAPED_UNICODE) .
+                    ' sort=' . $sort . ' order=' . $order . ' offset=' . $offset . ' limit=' . $limit .
+                    ' admin_id=' . ($this->auth ? $this->auth->id : 0) .
+                    ' ip=' . $this->request->ip() . ' referer=' . ($this->request->header('referer') ?: '') .
+                    ' url=' . $this->request->url(), 'info');
+                $result = ReferralService::getReferralRelationsList($where, $sort, $order, $limit);
+                return json($result);
+            } catch (\Throwable $e) {
+                \think\Log::error('[Referral.referral] ' . $e->getMessage());
+                return json(["total" => 0, "rows" => []]);
+            }
         }
         return $this->view->fetch();
     }
@@ -60,9 +81,19 @@ class Referral extends Backend
     public function reward()
     {
         if ($this->request->isAjax()) {
-            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
-            $result = ReferralService::getReferralRewardsList($where, $sort, $order, $limit, $this->auth->id);
-            return json($result);
+            try {
+                list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+                \think\Log::record('[Referral.reward] buildparams where=' . json_encode($where, JSON_UNESCAPED_UNICODE) .
+                    ' sort=' . $sort . ' order=' . $order . ' offset=' . $offset . ' limit=' . $limit .
+                    ' admin_id=' . ($this->auth ? $this->auth->id : 0) .
+                    ' ip=' . $this->request->ip() . ' referer=' . ($this->request->header('referer') ?: '') .
+                    ' url=' . $this->request->url(), 'info');
+                $result = ReferralService::getReferralRewardsList($where, $sort, $order, $limit);
+                return json($result);
+            } catch (\Throwable $e) {
+                \think\Log::error('[Referral.reward] ' . $e->getMessage());
+                return json(["total" => 0, "rows" => []]);
+            }
         }
         return $this->view->fetch();
     }
@@ -74,6 +105,9 @@ class Referral extends Backend
     {
         if ($this->request->isAjax()) {
             $referrerId = $this->request->param('referrer_id');
+            \think\Log::record('[Referral.stats] referrer_id=' . ($referrerId ?: 0) . ' admin_id=' . ($this->auth ? $this->auth->id : 0) .
+                ' ip=' . $this->request->ip() . ' referer=' . ($this->request->header('referer') ?: '') .
+                ' url=' . $this->request->url(), 'info');
             
             if ($referrerId) {
                 // 获取指定推荐人的统计
@@ -108,13 +142,25 @@ class Referral extends Backend
     {
         if ($this->request->isPost()) {
             $params = $this->request->post();
+            \think\Log::record('[Referral.config] POST params=' . json_encode($params, JSON_UNESCAPED_UNICODE) .
+                ' admin_id=' . ($this->auth ? $this->auth->id : 0) . ' ip=' . $this->request->ip(), 'info');
             $resp = ReferralService::saveReferralConfig($params);
             return json($resp);
         }
         
         if ($this->request->isAjax()) {
-            $list = ReferralService::getReferralConfigList();
-            return json(['code' => 1, 'msg' => '获取成功', 'data' => $list]);
+            try {
+                list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+                \think\Log::record('[Referral.config] buildparams where=' . json_encode($where, JSON_UNESCAPED_UNICODE) .
+                    ' sort=' . $sort . ' order=' . $order . ' offset=' . $offset . ' limit=' . $limit .
+                    ' admin_id=' . ($this->auth ? $this->auth->id : 0) . ' url=' . $this->request->url(), 'info');
+                $query = Db::name('referral_config')->where($where)->order($sort, $order);
+                $list = $query->paginate($limit);
+                return json(['total' => $list->total(), 'rows' => $list->items()]);
+            } catch (\Throwable $e) {
+                \think\Log::error('[Referral.config] ' . $e->getMessage());
+                return json(['total' => 0, 'rows' => []]);
+            }
         }
         
         return $this->view->fetch();
@@ -127,10 +173,12 @@ class Referral extends Backend
     {
         if ($this->request->isPost()) {
             $userId = intval($this->request->param('user_id'));
+            \think\Log::record('[Referral.generateCode] user_id=' . $userId . ' admin_id=' . ($this->auth ? $this->auth->id : 0) . ' ip=' . $this->request->ip(), 'info');
             if (!$userId) {
                 return json(['code' => 0, 'msg' => '用户ID不能为空']);
             }
             $resp = ReferralService::assignReferralCode($userId);
+            \think\Log::record('[Referral.generateCode] resp=' . json_encode($resp, JSON_UNESCAPED_UNICODE), 'info');
             return json($resp);
         }
         
@@ -159,6 +207,8 @@ class Referral extends Backend
             $referralCode = $params['referral_code'] ?? '';
             $refereeId = $params['referee_id'] ?? 0;
             $deviceId = $params['device_id'] ?? '';
+            \think\Log::record('[Referral.createRelation] referral_code=' . $referralCode . ' referee_id=' . $refereeId . ' device_id=' . $deviceId .
+                ' admin_id=' . ($this->auth ? $this->auth->id : 0) . ' ip=' . $this->request->ip(), 'info');
             
             if (empty($referralCode) || !$refereeId) {
                 return json(['code' => 0, 'msg' => '推荐码和被推荐人ID不能为空']);
@@ -180,11 +230,14 @@ class Referral extends Backend
                 );
                 
                 if ($result) {
+                    \think\Log::record('[Referral.createRelation] 建立成功', 'info');
                     return json(['code' => 1, 'msg' => '推荐关系建立成功']);
                 } else {
+                    \think\Log::record('[Referral.createRelation] 建立失败', 'warning');
                     return json(['code' => 0, 'msg' => '推荐关系建立失败']);
                 }
             } catch (Exception $e) {
+                \think\Log::record('[Referral.createRelation] 异常：' . $e->getMessage(), 'error');
                 return json(['code' => 0, 'msg' => $e->getMessage()]);
             }
         }
@@ -195,6 +248,53 @@ class Referral extends Backend
         }
         
         return json(['code' => 0, 'msg' => '请求方式错误']);
+    }
+
+    /**
+     * 扫码后确认绑定（仅登录后台用户可见）
+     * GET: 展示确认页；POST: 执行绑定
+     */
+    public function confirmbind()
+    {
+        if ($this->request->isPost()) {
+            $referralCode = $this->request->post('referral', $this->request->post('referral_code', ''));
+            $deviceId = $this->request->post('device_id', '');
+            $refereeId = $this->auth ? intval($this->auth->id) : 0;
+            \think\Log::record('[Referral.confirmbind] referral_code=' . $referralCode . ' referee_id=' . $refereeId . ' device_id=' . $deviceId . ' ip=' . $this->request->ip(), 'info');
+
+            if (!$refereeId) {
+                return json(['code' => 0, 'msg' => '未登录或无效的后台用户']);
+            }
+            if (!$referralCode) {
+                return json(['code' => 0, 'msg' => '缺少推荐码']);
+            }
+
+            try {
+                $referrer = ReferralService::validateReferralCode($referralCode);
+                if (!$referrer) {
+                    return json(['code' => 0, 'msg' => '推荐码无效']);
+                }
+                if ($referrer['id'] == $refereeId) {
+                    return json(['code' => 0, 'msg' => '不能推荐自己']);
+                }
+
+                $ok = ReferralService::createReferralRelation($referrer['id'], $refereeId, $referralCode, $deviceId);
+                if ($ok) {
+                    \think\Log::record('[Referral.confirmbind] 绑定成功', 'info');
+                    return json(['code' => 1, 'msg' => '绑定成功']);
+                }
+                \think\Log::record('[Referral.confirmbind] 绑定失败', 'warning');
+                return json(['code' => 0, 'msg' => '绑定失败']);
+            } catch (\Throwable $e) {
+                \think\Log::record('[Referral.confirmbind] 异常：' . $e->getMessage(), 'error');
+                return json(['code' => 0, 'msg' => $e->getMessage()]);
+            }
+        }
+
+        // 展示确认绑定页面
+        $referralCode = $this->request->get('referral', $this->request->get('referral_code', ''));
+        $this->view->assign('referral', $referralCode);
+        return $this->view->fetch('confirmbind');
     }
 
     /**
@@ -257,12 +357,15 @@ class Referral extends Backend
             $referralCode = trim(strtoupper($this->request->post('referral_code', '')));
             $userId = intval($this->request->post('user_id', 0));
             $page = trim($this->request->post('page', 'pages/index/index'));
+            \think\Log::record('[Referral.qrcode] referral_code=' . $referralCode . ' user_id=' . $userId . ' page=' . $page .
+                ' admin_id=' . ($this->auth ? $this->auth->id : 0) . ' ip=' . $this->request->ip(), 'info');
 
             if (!$referralCode && !$userId) {
                 return json(['code' => 0, 'msg' => '推荐码或用户ID必须提供其一']);
             }
 
             $resp = ReferralService::generateReferralQrcode($referralCode, $userId, $page);
+            \think\Log::record('[Referral.qrcode] resp=' . json_encode($resp, JSON_UNESCAPED_UNICODE), 'info');
             return json($resp);
         }
 

@@ -13,6 +13,7 @@
                         <a class="btn btn-primary btn-refresh" title="刷新" ><i class="fa fa-refresh"></i> </a>
                         <a class="btn btn-success" href="javascript:;" onclick="Fast.api.open('{:url(\'referral/createRelation\')}?ref=dialog', '建立推荐关系', { area: ['900px', '600px'] });"><i class="fa fa-plus"></i> 建立推荐关系</a>
                         <a class="btn btn-info" href="javascript:;" onclick="Fast.api.open('{:url(\'referral/generateCode\')}?ref=dialog', '生成推荐码', { area: ['900px', '600px'] });"><i class="fa fa-code"></i> 生成推荐码</a>
+                        <a class="btn btn-info" href="javascript:;" onclick="Fast.api.open('{:url(\'referral/confirmbind\')}?ref=dialog', '扫码后确认绑定', { area: ['700px', '500px'] });"><i class="fa fa-qrcode"></i> 扫码后确认绑定</a>
                     </div>
                     <table id="table" class="table table-striped table-bordered table-hover table-nowrap" 
                            data-operate-edit="{:$auth->check('referral/edit')}" 

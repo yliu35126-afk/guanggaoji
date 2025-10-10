@@ -83,22 +83,27 @@ class Jiangpin extends Api
             $supplierPrizes = [];
             $merchantPrizes = [];
             
-            foreach ($list as $prize) {
-                $prizeData = [
-                    'id' => $prize['id'],
-                    'name' => $prize['prize_name'],
-                    'prize_name' => $prize['prize_name'],
-                    'original_price' => $prize['original_price'],
-                    'activity_price' => $prize['activity_price'],
-                    'stock_quantity' => isset($prize['stock_quantity']) ? (int)$prize['stock_quantity'] : 0,
-                    'price' => $prize['original_price'], // 前端统一显示原价
-                    'image' => $prize['prize_image'],
-                    'supplier_user_id' => $prize['supplier_user_id'],
-                    'type' => 'supplier' // 标记为供应商奖品
-                ];
-                
-                $supplierPrizes[] = $prizeData;
-            }
+                foreach ($list as $prize) {
+                    // 统一图片URL为绝对HTTPS
+                    $img = isset($prize['prize_image']) ? (string)$prize['prize_image'] : '';
+                    if (!preg_match('/^https?:\/\//i', $img)) {
+                        $img = $img ? cdnurl($img, true) : cdnurl('/assets/img/default_prize.png', true);
+                    }
+                    $prizeData = [
+                        'id' => $prize['id'],
+                        'name' => $prize['prize_name'],
+                        'prize_name' => $prize['prize_name'],
+                        'original_price' => $prize['original_price'],
+                        'activity_price' => $prize['activity_price'],
+                        'stock_quantity' => isset($prize['stock_quantity']) ? (int)$prize['stock_quantity'] : 0,
+                        'price' => $prize['original_price'], // 前端统一显示原价
+                        'image' => $img,
+                        'supplier_user_id' => $prize['supplier_user_id'],
+                        'type' => 'supplier' // 标记为供应商奖品
+                    ];
+
+                    $supplierPrizes[] = $prizeData;
+                }
             
             // 如果指定了商家ID，获取商家奖品（从fa_prize表中查询merchant_user_id字段）
             if ($merchantId) {
@@ -119,6 +124,11 @@ class Jiangpin extends Api
                     ->select();
                 
                 foreach ($merchantList as $prize) {
+                    // 统一图片URL为绝对HTTPS
+                    $mimg = isset($prize['prize_image']) ? (string)$prize['prize_image'] : '';
+                    if (!preg_match('/^https?:\/\//i', $mimg)) {
+                        $mimg = $mimg ? cdnurl($mimg, true) : cdnurl('/assets/img/default_prize.png', true);
+                    }
                     $prizeData = [
                         'id' => $prize['id'],
                         'name' => $prize['prize_name'],
@@ -127,11 +137,11 @@ class Jiangpin extends Api
                         'activity_price' => $prize['activity_price'],
                         'stock_quantity' => isset($prize['stock_quantity']) ? (int)$prize['stock_quantity'] : 0,
                         'price' => $prize['original_price'], // 前端统一显示原价
-                        'image' => $prize['prize_image'],
+                        'image' => $mimg,
                         'merchant_user_id' => $prize['merchant_user_id'],
                         'type' => 'merchant' // 标记为商家奖品
                     ];
-                    
+
                     $merchantPrizes[] = $prizeData;
                 }
             }
