@@ -1,0 +1,203 @@
+<form id="add-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+
+    {if condition="$Think.session.admin.id"}
+        {php}
+            // 使用统一的权限服务检查用户角色
+            $userId = session('admin.id');
+            $isSupplier = \app\common\library\PermissionService::isSupplier($userId);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($userId);
+            $isAdmin = \app\common\library\PermissionService::isAdmin($userId);
+            $currentUser = \app\admin\model\Admin::get($userId);
+            $currentUserName = $currentUser ? ($currentUser['nickname'] ?: $currentUser['username']) : '';
+            $isMultiRole = $isSupplier && $isMerchant; // 判断是否为多角色用户
+        {/php}
+        
+        <!-- 多角色用户的发布身份选择 -->
+        {if condition="$isMultiRole"}
+        <div class="form-group">
+            <label class="control-label col-xs-12 col-sm-2">发布身份:</label>
+            <div class="col-xs-12 col-sm-8">
+                <div class="radio">
+                    <label class="radio-inline">
+                        <input type="radio" name="row[role_context]" value="supplier" checked> 
+                        <i class="fa fa-truck text-primary"></i> 奖品供应商
+                    </label>
+                    <label class="radio-inline">
+                        <input type="radio" name="row[role_context]" value="merchant"> 
+                        <i class="fa fa-store text-success"></i> 实体商家
+                    </label>
+                </div>
+                <span class="help-block text-info">
+                    <i class="fa fa-info-circle"></i> 您同时具有供应商和商家身份，请选择以哪种身份发布此奖品
+                </span>
+            </div>
+        </div>
+        {/if}
+        
+        <!-- 奖品供应商字段：多角色用户不显示，单角色按原逻辑 -->
+        {if condition="!$isMultiRole && !$isMerchant"}
+        <div class="form-group">
+            <label class="control-label col-xs-12 col-sm-2">奖品供应商:</label>
+            <div class="col-xs-12 col-sm-8">
+                {if condition="$isSupplier"}
+                    <!-- 如果是供应商，显示当前用户名，不可修改 -->
+                    <input type="text" class="form-control" value="{$currentUserName}" readonly style="background-color: #f5f5f5;">
+                    <input type="hidden" name="row[supplier_user_id]" value="{$Think.session.admin.id}">
+                    <span class="help-block text-info"><i class="fa fa-info-circle"></i> 作为奖品供应商，您只能为自己添加奖品</span>
+                {else /}
+                    <!-- 如果是管理员，显示下拉选择 -->
+                    <select id="c-supplier_user_id" class="form-control selectpicker" name="row[supplier_user_id]" data-live-search="true">
+                        <option value="">请选择奖品供应商</option>
+                        {volist name="supplierList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </select>
+                    <span class="help-block">选择奖品所属的供应商</span>
+                {/if}
+            </div>
+        </div>
+        {/if}
+        
+        <!-- 实体商家字段：多角色用户不显示，单角色按原逻辑 -->
+        {if condition="!$isMultiRole && !$isSupplier"}
+        <div class="form-group">
+            <label class="control-label col-xs-12 col-sm-2">实体商家:</label>
+            <div class="col-xs-12 col-sm-8">
+                {if condition="$isMerchant"}
+                    <!-- 如果是实体商家，显示当前用户名，不可修改 -->
+                    <input type="text" class="form-control" value="{$currentUserName}" readonly style="background-color: #f5f5f5;">
+                    <input type="hidden" name="row[merchant_user_id]" value="{$Think.session.admin.id}">
+                    <span class="help-block text-info"><i class="fa fa-info-circle"></i> 作为实体商家，您只能为自己添加奖品</span>
+                {else /}
+                    <!-- 如果是管理员，显示下拉选择 -->
+                    <select id="c-merchant_user_id" class="form-control selectpicker" name="row[merchant_user_id]" data-live-search="true">
+                        <option value="">请选择实体商家</option>
+                        {volist name="merchantList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </select>
+                    <span class="help-block">选择奖品所属的实体商家</span>
+                {/if}
+            </div>
+        </div>
+        {/if}
+    {/if}
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Prize_name')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-prize_name" data-rule="required" class="form-control" name="row[prize_name]" type="text" value="">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">奖品原价:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-original_price" class="form-control" name="row[original_price]" type="number" step="0.01" min="0" value="0.00" placeholder="请输入奖品原价">
+                <div class="input-group-addon">元</div>
+            </div>
+            <span class="help-block">奖品原价是抽奖页面展示给用户的价格</span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">奖品活动价:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-activity_price" class="form-control" name="row[activity_price]" type="number" step="0.01" min="0" value="0.00" placeholder="请输入奖品活动价">
+                <div class="input-group-addon">元</div>
+            </div>
+            <span class="help-block">奖品的活动价格是对应奖池的数额</span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">库存量:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-stock_quantity" class="form-control" name="row[stock_quantity]" type="number" min="0" max="99999" value="0" placeholder="请输入库存数量（0-99999）">
+                <div class="input-group-addon">个</div>
+            </div>
+            <span class="help-block">
+                <i class="fa fa-info-circle text-info"></i> 
+                <strong>库存概率模式和轮次模式必填</strong>，随机概率模式可选。取值范围：0-99999个
+            </span>
+        </div>
+    </div>
+    
+    <!-- 轮次模式配额设置 -->
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">轮次配额:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-round_quota" class="form-control" name="row[round_quota]" type="number" min="1" max="1000" value="10" placeholder="请输入每轮次配额（1-1000）">
+                <div class="input-group-addon">个/轮</div>
+            </div>
+            <span class="help-block">
+                <i class="fa fa-refresh text-warning"></i> 
+                <strong>轮次模式专用</strong>：每个轮次该奖品的最大中奖数量。取值范围：1-1000个/轮
+            </span>
+        </div>
+    </div>
+    
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">库存概率值:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-stock_probability" class="form-control" name="row[stock_probability]" type="number" step="0.01" min="0.01" max="100" value="50.00" placeholder="请输入库存概率值（0.01-100）">
+                <div class="input-group-addon">数值</div>
+            </div>
+            <span class="help-block">
+                <i class="fa fa-cubes text-success"></i> 
+                <strong>库存概率模式专用</strong>：有库存时的中奖概率数值。取值范围：0.01-100（数值越大中奖概率越高）
+            </span>
+        </div>
+    </div>
+    
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">随机概率:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-random_probability" class="form-control" name="row[random_probability]" type="number" step="0.01" min="0.01" max="100" value="50.00" placeholder="请输入随机概率（0.01-100）">
+                <div class="input-group-addon">数值</div>
+            </div>
+            <span class="help-block">
+                <i class="fa fa-random text-primary"></i> 
+                <strong>随机概率模式专用</strong>：不考虑库存的固定中奖概率数值。取值范围：0.01-100（数值越大中奖概率越高）
+            </span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Prize_image')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-prize_image" data-rule="required" class="form-control" size="50" name="row[prize_image]" type="text" value="">
+                <div class="input-group-addon no-border no-padding">
+                    <span><button type="button" id="faupload-prize_image" class="btn btn-danger faupload" data-input-id="c-prize_image" data-mimetype="image/gif,image/jpeg,image/png,image/jpg,image/bmp,image/webp" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-upload"></i> {:__('Upload')}</button></span>
+            <span><button type="button" id="fachoose-prize_image" class="btn btn-primary fachoose" data-input-id="c-prize_image" data-mimetype="image/*" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-list"></i> {:__('Choose')}</button></span>
+                </div>
+                <span class="msg-box n-right" for="c-prize_image"></span>
+            </div>
+            <ul class="row list-inline faupload-preview" id="p-prize_image"></ul>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Status')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            
+            <input  id="c-status" name="row[status]" type="hidden" value="1">
+            <a href="javascript:;" data-toggle="switcher" class="btn-switcher" data-input-id="c-status" data-yes="1" data-no="0" >
+                <i class="fa fa-toggle-on text-success  fa-2x"></i>
+            </a>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Sort')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-sort" data-rule="required" class="form-control" name="row[sort]" type="number" value="0">
+        </div>
+    </div>
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed">{:__('OK')}</button>
+        </div>
+    </div>
+</form>

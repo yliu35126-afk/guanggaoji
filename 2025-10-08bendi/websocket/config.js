@@ -1,62 +1,70 @@
 // 加载环境变量配置
 require('dotenv').config();
 
-// 🎯 线上环境配置 - 三端统一
-const PORT = parseInt(process.env.PORT || '3001', 10);
+// 环境模式（local/test/prod），默认为 local
+const ENV_MODE = (process.env.ENV_MODE || 'local').trim();
+
+// 🎯 本地/线上环境配置 - 三端统一
+// 优先使用 WS_PORT，避免与其他进程使用的通用 PORT 变量（如 [cache] 的 6379）发生冲突
+const WS_PORT = parseInt(process.env.WS_PORT || process.env.PORT || (ENV_MODE === 'local' ? '3001' : '2025'), 10);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const API_PORT = process.env.API_PORT || '8000';
-const API_BASE_URL = process.env.API_BASE_URL || `http://${API_HOST}:${API_PORT}/api`;
+// 统一使用 index.php/api，避免错误的 /api 入口；非local默认走线上域名
+const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/index.php/api` : 'https://3.yiqilishi.com.cn/api.php');
 
 // 允许通过环境变量追加或覆盖 CORS Origin，用于联调/测试
 const EXTRA_ORIGIN = (process.env.EXTRA_CORS_ORIGIN || '').trim();
 const CORS_ORIGINS_ENV = (process.env.CORS_ORIGINS || '').trim(); // 逗号分隔覆盖
 
-// 线上环境统一配置
+// 统一配置
 const config = {
-  port: PORT,
+  port: WS_PORT,
   // API地址：优先使用环境变量，本地开发时回退到默认值
   apiBaseUrl: API_BASE_URL,
-  // 默认允许的来源：生产仅允许正式域名与微信；开发允许本地与局域网
+  // 默认允许的来源：本地模式仅允许本机与局域网；可用环境变量覆盖
   corsOrigins: (() => {
-    const isDev = (process.env.NODE_ENV === 'development');
-    let list = isDev
-      ? [
-          'https://yiqilishi.com.cn',
-          `http://localhost:${API_PORT}`,
-          `http://127.0.0.1:${API_PORT}`,
-          `http://127.0.0.1:3001`,
-          // 本地联调：允许通过局域网IP访问
-          `http://192.168.1.2:${API_PORT}`,
-          'http://192.168.1.2:3001',
-          // 微信小程序调试端的默认 Origin
-          'https://servicewechat.com'
-        ]
-      : [
-          'https://yiqilishi.com.cn',
-          'https://servicewechat.com'
-        ];
-
+    // 如果通过环境变量明确指定，则完全覆盖
     if (CORS_ORIGINS_ENV) {
-      list = CORS_ORIGINS_ENV.split(',').map(s => s.trim()).filter(Boolean);
+      return Array.from(new Set(CORS_ORIGINS_ENV.split(',').map(s => s.trim()).filter(Boolean)));
+    }
+    let list;
+    if (ENV_MODE === 'local') {
+      list = [
+        `http://localhost:${API_PORT}`,
+        `http://127.0.0.1:${API_PORT}`,
+        'http://127.0.0.1:3001',
+        // 局域网联调默认IP
+        `http://192.168.1.2:${API_PORT}`,
+        'http://192.168.1.2:3001',
+        // 微信小程序调试端的默认 Origin
+        'https://servicewechat.com'
+      ];
+    } else {
+      // 非local模式：允许 3 子域与主域，兼容 http/https
+      list = [
+        'https://3.yiqilishi.com.cn',
+        'http://3.yiqilishi.com.cn',
+        'https://yiqilishi.com.cn',
+        'https://servicewechat.com'
+      ];
     }
     if (EXTRA_ORIGIN) {
       list.push(EXTRA_ORIGIN);
     }
-    // 去重
     return Array.from(new Set(list));
   })(),
   database: {
     host: process.env.DB_HOST || '127.0.0.1',
-    user: process.env.DB_USER || '202510042239',
-    password: process.env.DB_PASSWORD || '202510042239',
-    // 数据库名：优先使用环境变量，本地开发时回退到默认值
-    database: process.env.DB_NAME || '202510042239'
+    user: process.env.DB_USER || '20251013',
+    password: process.env.DB_PASSWORD || '20251013',
+    // 数据库名：优先使用环境变量，本地开发时回退到默认值（线上默认20251013）
+    database: process.env.DB_NAME || '20251013'
   },
   // Socket.IO 稳定性参数（可用环境变量覆盖）
   socketOptions: {
     pingInterval: parseInt(process.env.PING_INTERVAL_MS || '25000', 10),
     pingTimeout: parseInt(process.env.PING_TIMEOUT_MS || '120000', 10),
-    transports: ['websocket', 'polling'],
+    transports: ['websocket'],
     allowEIO3: true,
     perMessageDeflate: false,
     connectionStateRecovery: {
@@ -86,12 +94,12 @@ const config = {
     process.env.HEARTBEAT_ENFORCE_DISCONNECT === '1' ||
     (
       (typeof process.env.HEARTBEAT_ENFORCE_DISCONNECT === 'undefined' || process.env.HEARTBEAT_ENFORCE_DISCONNECT === '') &&
-      (process.env.NODE_ENV && process.env.NODE_ENV !== 'development')
+      (ENV_MODE !== 'local')
     )
   )
 };
 
-console.log('🌍 WebSocket服务器环境: 线上');
+console.log(`🌍 WebSocket服务器环境: ${ENV_MODE}`);
 console.log(`🚀 端口: ${config.port}`);
 console.log(`🔗 API地址: ${config.apiBaseUrl}`);
 console.log(`✅ 允许的Origin: ${config.corsOrigins.join(', ')}`);

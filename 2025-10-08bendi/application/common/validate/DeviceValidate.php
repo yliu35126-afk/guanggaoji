@@ -147,23 +147,79 @@ class DeviceValidate extends Validate
     }
 
     /**
-     * 验证设备状态
-     * @param array $device 设备信息
+     * 验证设备状态（兼容传入 device_id 或设备数组）
+     * - 优先使用 is_online 与 last_heartbeat_time 判定
+     * - 回退使用 updatetime（5分钟阈值）
+     * @param mixed $deviceOrId 设备数组或设备ID
      * @return array
      */
-    public function validateDeviceStatus($device)
+    public function validateDeviceStatus($deviceOrId)
     {
+        // 允许直接传入 device_id
+        if (is_string($deviceOrId) || is_numeric($deviceOrId)) {
+            $deviceId = (string)$deviceOrId;
+            $device = \think\Db::name('device')
+                ->where('device_id', $deviceId)
+                ->field('id,device_id,status,is_online,updatetime,last_heartbeat_time,last_online_time,lottery_mode,profit_config_ids')
+                ->find();
+        } else {
+            $device = $deviceOrId;
+        }
+
         if (empty($device)) {
             return ['code' => 0, 'msg' => '设备不存在', 'data' => null];
         }
 
-        if (!isset($device['status']) || $device['status'] != 1) {
+        if (!isset($device['status']) || intval($device['status']) != 1) {
             return ['code' => 0, 'msg' => '设备已禁用', 'data' => null];
         }
 
-        // 检查设备是否在线（5分钟内有更新）
-        $lastUpdate = isset($device['updatetime']) ? $device['updatetime'] : 0;
-        if (time() - $lastUpdate > 300) {
+        // 统一离线阈值（秒），与WS默认配置保持一致（300s）
+        $timeout = 300;
+
+        // 解析心跳时间戳
+        $lastHeartbeatTs = 0;
+        if (!empty($device['last_heartbeat_time'])) {
+            $v = $device['last_heartbeat_time'];
+            if (is_numeric($v)) {
+                $lastHeartbeatTs = intval($v);
+                // 兼容毫秒级时间戳
+                if ($lastHeartbeatTs > 2000000000) {
+                    $lastHeartbeatTs = intval($lastHeartbeatTs / 1000);
+                }
+            } else {
+                $lastHeartbeatTs = strtotime((string)$v) ?: 0;
+            }
+        } elseif (!empty($device['last_online_time'])) {
+            $v = $device['last_online_time'];
+            if (is_numeric($v)) {
+                $lastHeartbeatTs = intval($v);
+                if ($lastHeartbeatTs > 2000000000) {
+                    $lastHeartbeatTs = intval($lastHeartbeatTs / 1000);
+                }
+            } else {
+                $lastHeartbeatTs = strtotime((string)$v) ?: 0;
+            }
+        } else {
+            // 回退：使用 updatetime
+            $lastHeartbeatTs = isset($device['updatetime']) ? intval($device['updatetime']) : 0;
+        }
+
+        $now = time();
+        $isOnlineFlag = isset($device['is_online']) ? intval($device['is_online']) : null;
+
+        // 判定在线：is_online 为1 或者 心跳时间在阈值内
+        $online = false;
+        if ($isOnlineFlag !== null) {
+            $online = ($isOnlineFlag === 1);
+            if (!$online && $lastHeartbeatTs > 0 && ($now - $lastHeartbeatTs) <= $timeout) {
+                $online = true;
+            }
+        } else {
+            $online = ($lastHeartbeatTs > 0 && ($now - $lastHeartbeatTs) <= $timeout);
+        }
+
+        if (!$online) {
             return ['code' => 0, 'msg' => '设备离线', 'data' => null];
         }
 

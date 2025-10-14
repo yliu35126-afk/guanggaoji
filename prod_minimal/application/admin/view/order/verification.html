@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>核销码验证</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="__ADMIN__/css/fastadmin.css">
+    <style>
+        .verification-container {
+            max-width: 400px;
+            margin: 100px auto;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background: #fff;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        .form-control {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .btn {
+            width: 100%;
+            padding: 10px;
+            background: #5cb85c;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .btn:hover {
+            background: #449d44;
+        }
+        .result {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            display: none;
+        }
+        .result.success {
+            background: #dff0d8;
+            border: 1px solid #d6e9c6;
+            color: #3c763d;
+        }
+        .result.error {
+            background: #f2dede;
+            border: 1px solid #ebccd1;
+            color: #a94442;
+        }
+    </style>
+</head>
+<body>
+    <div class="verification-container">
+        <h3 style="text-align: center; margin-bottom: 30px;">核销码验证</h3>
+        <form id="verificationForm">
+            <div class="form-group">
+                <label>核销码:</label>
+                <input type="text" id="verification_code" class="form-control" placeholder="请输入核销码" required>
+            </div>
+            <button type="submit" class="btn">验证并核销</button>
+        </form>
+        <div id="result" class="result"></div>
+    </div>
+
+    <script src="__ADMIN__/js/require.js"></script>
+    <script>
+        document.getElementById('verificationForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            var code = document.getElementById('verification_code').value.trim();
+            if (!code) {
+                showResult('请输入核销码', 'error');
+                return;
+            }
+            
+            // 发送AJAX请求
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '{:url("order/verify")}', true);
+            xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+            
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        try {
+                            var response = JSON.parse(xhr.responseText);
+                            if (response.code === 1) {
+                                showResult(response.msg, 'success');
+                                document.getElementById('verification_code').value = '';
+                            } else {
+                                showResult(response.msg, 'error');
+                            }
+                        } catch (e) {
+                            showResult('请求失败，请重试', 'error');
+                        }
+                    } else {
+                        showResult('网络错误，请重试', 'error');
+                    }
+                }
+            };
+            
+            xhr.send('verification_code=' + encodeURIComponent(code));
+        });
+        
+        function showResult(message, type) {
+            var resultDiv = document.getElementById('result');
+            resultDiv.textContent = message;
+            resultDiv.className = 'result ' + type;
+            resultDiv.style.display = 'block';
+            
+            // 3秒后隐藏成功消息
+            if (type === 'success') {
+                setTimeout(function() {
+                    resultDiv.style.display = 'none';
+                }, 3000);
+            }
+        }
+    </script>
+</body>
+</html>

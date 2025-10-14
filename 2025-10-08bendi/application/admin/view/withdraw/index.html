@@ -23,8 +23,9 @@
                         <a href="javascript:;" class="btn btn-success btn-edit btn-disabled disabled {:$auth->check('withdraw/edit')?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
                         <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$auth->check('withdraw/del')?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
                         <div class="btn-group" style="margin-left:10px;">
-                            <button type="button" class="btn btn-default btn-filter btn-filter-withdrawable"><i class="fa fa-filter"></i> 仅看“可提现”</button>
-                            <button type="button" class="btn btn-default btn-filter btn-filter-pending"><i class="fa fa-hourglass-half"></i> 仅看“待提现”</button>
+                            <button type="button" class="btn btn-default btn-filter btn-filter-withdrawable"><i class="fa fa-filter"></i> 仅看"可提现"</button>
+                            <button type="button" class="btn btn-default btn-filter btn-filter-pending"><i class="fa fa-hourglass-half"></i> 仅看"待提现"</button>
+                            <button type="button" class="btn btn-default btn-filter btn-filter-waiting"><i class="fa fa-user-clock"></i> 等待确认</button>
                             <button type="button" class="btn btn-default btn-filter btn-filter-all"><i class="fa fa-list"></i> 全部</button>
                         </div>
                     </div>

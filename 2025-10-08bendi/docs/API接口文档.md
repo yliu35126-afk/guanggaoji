@@ -347,9 +347,9 @@ Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...
     "time": 1640995200,
     "data": {
         "device_id": "DEV_D10CC325258AF761",
-        "lottery_amount": 20,
+        "lottery_amount": 0.01,
         "config_id": 1,
-        "config_name": "20元档位",
+        "config_name": "0.01元档位",
         "prizes": [
             {
                 "id": 1,
@@ -1042,7 +1042,7 @@ class WebSocketManager {
 // 业务逻辑错误
 {
     "code": 0,
-    "msg": "该设备未绑定默认分润配置（20元专区活动），无法获取奖品",
+    "msg": "该设备未绑定默认分润配置（0.01元专区），无法获取奖品",
     "data": null
 }
 

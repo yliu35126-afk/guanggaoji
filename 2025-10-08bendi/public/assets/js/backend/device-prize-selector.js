@@ -86,9 +86,16 @@ var DevicePrizeSelector = {
         // 若传入了分润配置与设备ID，则按分润配置的价池拉取奖品
         var useProfitApi = options && options.profitConfigId && options.deviceId;
         if (useProfitApi) {
-            url = '/api/prizeapi/list_fenrun?device_id=' + encodeURIComponent(options.deviceId) +
+            // 构造参数，优先携带扫码价（lottery_amount），用于后端严格过滤
+            var urlParams = 'device_id=' + encodeURIComponent(options.deviceId) +
                 '&config_id=' + encodeURIComponent(options.profitConfigId) +
                 '&limit=100&page=1';
+            if (options.lotteryAmount != null && !isNaN(parseFloat(options.lotteryAmount))) {
+                try { console.log('[list_fenrun] 传入扫码价:', options.lotteryAmount); } catch(e) {}
+                var la = parseFloat(options.lotteryAmount);
+                urlParams += '&lottery_amount=' + encodeURIComponent(la.toFixed(2));
+            }
+            url = '/api/prizeapi/list_fenrun?' + urlParams;
         } else {
             url = '/api/jiangpin/getJiangpinList';
         }
@@ -120,12 +127,12 @@ var DevicePrizeSelector = {
             if (xhr.readyState === 4) {
                 if (xhr.status === 200) {
                     var response = JSON.parse(xhr.responseText);
-                    if (response.code === 1 && response.data) {
+                    if (response.code === 1 && response.data && ((response.data.list && response.data.list.length > 0) || (response.data.merchant_prizes && response.data.merchant_prizes.length > 0) || (response.data.supplier_groups && response.data.supplier_groups.length > 0))) {
                         self.renderPrizeModal(response.data, callback, options, supplierUserIds);
                     } else {
-                        // 当使用分润接口但设备未绑定该配置时，自动降级到通用奖品列表
+                        // 当使用分润接口但设备未绑定该配置或返回数据为空时，自动降级到通用奖品列表
                         if (useProfitApi) {
-                            try { Toastr.info('当前设备未绑定价池或价池不可用，已降级为通用奖品列表'); } catch (e) { console.log('已降级为通用奖品列表'); }
+                            try { Toastr.info('价池不可用或返回为空，已自动降级为通用奖品列表'); } catch (e) { console.log('已降级为通用奖品列表'); }
                             var fallbackUrl = '/api/jiangpin/getJiangpinList';
                             var fallbackParams = [];
                             if (supplierUserIds && supplierUserIds.length > 0) {
@@ -558,7 +565,7 @@ var DevicePrizeSelector = {
                     modalHtml += '<div class="slot-cell" data-position="' + position + '" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor=\'#e3f2fd\'" onmouseout="this.style.backgroundColor=\'white\'">';
                     modalHtml += '<div style="text-align: center;">';
                     modalHtml += '<div style="font-weight: bold; color: #007bff;">' + displayNumber + '</div>';
-                    modalHtml += '<div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>';
+                    modalHtml += '<div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>';
                     modalHtml += '</div></div>';
                 }
             }
@@ -719,7 +726,7 @@ var DevicePrizeSelector = {
                 var displayNumber = (parseInt(position, 10) - 1);
                 cell.innerHTML = '<div style="text-align: center;">' +
                     '<div style="font-weight: bold; color: #666;">' + displayNumber + '</div>' +
-                    '<div class="slot-prize-name" style="font-size: 10px; color: #999;">空位</div>' +
+                    '<div class="slot-prize-name" style="font-size: 10px; color: #999;"></div>' +
                     '</div>';
                 cell.style.backgroundColor = 'white';
             });
@@ -799,7 +806,7 @@ var DevicePrizeSelector = {
                     } catch (e) {}
                 });
                 setTimeout(function(){
-                    updateWeightSection();
+                    // 移除无效的 updateWeightSection 调用，避免报错中断后续逻辑
                     updateSlotMachine();
                     updateSelectedCountTip();
                 }, 0);
@@ -974,14 +981,55 @@ var DevicePrizeSelector = {
                                     url: Fast.api.fixurl('device/savePrizes'),
                                     type: 'POST',
                                     data: { profit_config_id: cfgId, prize_type: type, prizes: JSON.stringify(arr) }
-                                }, function(data){ resolve(data); }, function(err){ console && console.warn && console.warn('保存奖品失败(Fast.api.ajax selector):', err); reject(err); });
+                                }, function(data){
+                                    try {
+                                        var infoMsgParts = [];
+                                        var removed = (data && data.data && data.data.removed_invalid_ids) ? data.data.removed_invalid_ids : [];
+                                        if (data && data.msg) { infoMsgParts.push(String(data.msg)); }
+                                        if (removed && removed.length > 0) { infoMsgParts.push('已移除无效/已删除的奖品ID：' + removed.join(',')); }
+                                        if (infoMsgParts.length) {
+                                            try { Toastr.info(infoMsgParts.join('；')); } catch(e) { console.log(infoMsgParts.join('；')); }
+                                        }
+                                    } catch(e) {}
+                                    resolve(data);
+                                }, function(err){ console && console.warn && console.warn('保存奖品失败(Fast.api.ajax selector):', err); 
+                                    var msg = '保存奖品失败';
+                                    try {
+                                        if (err && err.msg) { msg = err.msg; }
+                                        var removed = (err && err.data && err.data.removed_invalid_ids) ? err.data.removed_invalid_ids : [];
+                                        if (removed && removed.length > 0) { msg += '；已移除无效/已删除的奖品ID：' + removed.join(','); }
+                                    } catch(e) {}
+                                    try { Toastr.error(msg); } catch(e) { alert(msg); }
+                                    reject(err); });
                             } else if (typeof $ !== 'undefined' && $.ajax) {
                                 $.ajax({
                                     url: (typeof Fast !== 'undefined' && Fast.api && Fast.api.fixurl) ? Fast.api.fixurl('device/savePrizes') : 'device/savePrizes',
                                     method: 'POST',
                                     data: { profit_config_id: cfgId, prize_type: type, prizes: JSON.stringify(arr) },
-                                    success: function(resp){ resolve(resp); },
-                                    error: function(xhr){ console && console.warn && console.warn('保存奖品失败($.ajax selector):', xhr && xhr.responseText); reject({msg: '保存失败', detail: xhr && xhr.responseText}); }
+                                    success: function(resp){
+                                        try {
+                                            var infoMsgParts = [];
+                                            var removed = (resp && resp.data && resp.data.removed_invalid_ids) ? resp.data.removed_invalid_ids : [];
+                                            if (resp && resp.msg) { infoMsgParts.push(String(resp.msg)); }
+                                            if (removed && removed.length > 0) { infoMsgParts.push('已移除无效/已删除的奖品ID：' + removed.join(',')); }
+                                            if (infoMsgParts.length) {
+                                                try { Toastr.info(infoMsgParts.join('；')); } catch(e) { console.log(infoMsgParts.join('；')); }
+                                            }
+                                        } catch(e) {}
+                                        resolve(resp);
+                                    },
+                                    error: function(xhr){ 
+                                        console && console.warn && console.warn('保存奖品失败($.ajax selector):', xhr && xhr.responseText);
+                                        var msg = '保存失败';
+                                        try {
+                                            var resp = (xhr && xhr.responseJSON) ? xhr.responseJSON : {};
+                                            if (resp && resp.msg) { msg = resp.msg; }
+                                            var removed = (resp && resp.data && resp.data.removed_invalid_ids) ? resp.data.removed_invalid_ids : [];
+                                            if (removed && removed.length > 0) { msg += '；已移除无效/已删除的奖品ID：' + removed.join(','); }
+                                        } catch(e) {}
+                                        try { Toastr.error(msg); } catch(e) { alert(msg); }
+                                        reject({msg: msg, detail: xhr && xhr.responseText}); 
+                                    }
                                 });
                             } else {
                                 // 环境不支持Ajax时直接跳过（仍写入缓存）

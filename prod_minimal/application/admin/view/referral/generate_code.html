@@ -1,0 +1,31 @@
+<form id="generate-code-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="{:url('referral/generateCode')}">
+
+<style>
+/* 调整弹窗尺寸，保持与分润配置弹窗一致 */
+.layui-layer-iframe {
+    width: 900px !important;
+    height: 600px !important;
+}
+</style>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">选择用户:</label>
+        <div class="col-xs-12 col-sm-8">
+            <select class="form-control selectpicker" name="user_id" id="user_id" required>
+                <option value="">请选择用户</option>
+                {volist name="users" id="user"}
+                <option value="{$user.id}">{$user.username} ({$user.nickname})</option>
+                {/volist}
+            </select>
+            <span class="help-block">选择要生成推荐码的用户</span>
+        </div>
+    </div>
+
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-success btn-embossed">{:__('OK')}</button>
+            <button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button>
+        </div>
+    </div>
+</form>

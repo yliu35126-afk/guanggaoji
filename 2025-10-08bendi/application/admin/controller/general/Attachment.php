@@ -123,7 +123,21 @@ class Attachment extends Backend
         }
         $ids = $ids ? $ids : $this->request->post("ids");
         if ($ids) {
+            // 兜底目录保护：禁止删除 fallback_prizes 下的附件记录与文件
+            $attachmentlist = $this->model->where('id', 'in', $ids)->select();
+            foreach ($attachmentlist as $attachment) {
+                $urlLower = strtolower($attachment['url']);
+                if (strpos($urlLower, '/assets/fallback_prizes/') !== false || strpos($urlLower, '\\assets\\fallback_prizes\\') !== false) {
+                    $this->error('系统兜底图片禁止删除');
+                }
+            }
+
             \think\Hook::add('upload_delete', function ($params) {
+                // 兜底保护：如果是 fallback_prizes 目录，则不删除文件
+                $urlLower = strtolower($params['url']);
+                if (strpos($urlLower, '/assets/fallback_prizes/') !== false || strpos($urlLower, '\\assets\\fallback_prizes\\') !== false) {
+                    return; // 跳过删除
+                }
                 if ($params['storage'] == 'local') {
                     $attachmentFile = ROOT_PATH . '/public' . $params['url'];
                     if (is_file($attachmentFile)) {
@@ -131,7 +145,7 @@ class Attachment extends Backend
                     }
                 }
             });
-            $attachmentlist = $this->model->where('id', 'in', $ids)->select();
+
             foreach ($attachmentlist as $attachment) {
                 \think\Hook::listen("upload_delete", $attachment);
                 $attachment->delete();

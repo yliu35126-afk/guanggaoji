@@ -5,7 +5,7 @@ define('APP_PATH', __DIR__ . '/../application/');
 define('BIND_MODULE', 'admin');
 
 // 若未安装则跳转安装页面（与 index.php 保持一致）
-if (!is_file(APP_PATH . 'admin/command/Install/install.lock')) {
+if (!is_file(__DIR__ . '/install.lock')) {
     header("location:./install.php");
     exit;
 }

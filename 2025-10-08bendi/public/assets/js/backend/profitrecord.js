@@ -16,6 +16,9 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             var tablePending = $("#table-pending");
             var tableAvailable = $("#table-available");
 
+            // 修复：构建带查询参数的URL，避免在无查询字符串时使用'&'导致请求返回HTML而非JSON
+            var baseIndexUrl = $.fn.bootstrapTable.defaults.extend.index_url;
+            var querySep = baseIndexUrl.indexOf('?') !== -1 ? '&' : '?';
             // 初始化表格
             table.bootstrapTable({
                 url: $.fn.bootstrapTable.defaults.extend.index_url,
@@ -61,7 +64,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
             // 初始化待提现表格
             tablePending.bootstrapTable({
-                url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=pending',
+                url: baseIndexUrl + querySep + 'withdraw_status=pending',
                 pk: 'id',
                 sortName: 'id',
                 toolbar: '#toolbar-pending',
@@ -98,7 +101,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
             // 初始化可提现表格
             tableAvailable.bootstrapTable({
-                url: $.fn.bootstrapTable.defaults.extend.index_url + '&withdraw_status=available',
+                url: baseIndexUrl + querySep + 'withdraw_status=available',
                 pk: 'id',
                 sortName: 'id',
                 toolbar: '#toolbar-available',

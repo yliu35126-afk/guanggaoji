@@ -313,7 +313,7 @@
                                     </div>
                                     
                                     <button type="button" class="btn btn-xs btn-success" onclick="event.stopPropagation(); showPrizeModal('{$config.id}');" style="margin-top: 2px;">
-                                        管理奖品
+                                        奖品管理
                                     </button>
                                 </div>
 
@@ -365,13 +365,23 @@ function loadCities(provinceCode) {
             }
         }
         $('#c-city_code').html(html);
+        // 若仅有一个城市，自动选择该城市并写入中文名
+        if (data && data.length === 1) {
+            $('#c-city_code').val(data[0].code);
+            $('#c-city_name').val(data[0].name);
+        } else {
+            $('#c-city_name').val('');
+        }
         $('#c-city_code').selectpicker('refresh');
         
-        // 清空区县
-        $('#c-district_code').html('<option value="">请选择区县</option>');
+        // 清空区县并根据当前城市自动加载区县
+        $('#c-district_code').html('<option value="请选择区县</option>');
         $('#c-district_code').selectpicker('refresh');
-        $('#c-city_name').val('');
         $('#c-district_name').val('');
+        var cityCodeForDistrict = $('#c-city_code').val();
+        if (cityCodeForDistrict) {
+            loadDistricts(cityCodeForDistrict);
+        }
     });
 }
 
@@ -428,6 +438,20 @@ function updateDistrictName(districtCode) {
     var districtName = $('#c-district_code option:selected').text();
     $('#c-district_name').val(districtName);
 }
+
+// 页面初始化：若已识别到省份但城市为空，自动加载城市；若已识别到城市但区县为空，自动加载区县
+$(function(){
+    var provinceCode = $('#c-province_code').val();
+    var cityCode = $('#c-city_code').val();
+    var districtCode = $('#c-district_code').val();
+    if (provinceCode && (!cityCode || $('#c-city_code option').length <= 1)) {
+        loadCities(provinceCode);
+    }
+    var cityCodeAfter = $('#c-city_code').val();
+    if (cityCodeAfter && (!districtCode || $('#c-district_code option').length <= 1)) {
+        loadDistricts(cityCodeAfter);
+    }
+});
 </script>
 
 <!-- 奖品选择模态框 -->
@@ -493,25 +517,25 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="1" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">0</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="2" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">1</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="3" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">2</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="4" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">3</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -520,7 +544,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="16" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">15</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -538,7 +562,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="5" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">4</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -547,7 +571,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="15" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">14</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -563,7 +587,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="6" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">5</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -572,7 +596,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="14" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">13</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -588,7 +612,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="7" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">6</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -597,7 +621,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="13" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">12</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -615,7 +639,7 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="8" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">7</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -624,25 +648,25 @@ function updateDistrictName(districtCode) {
                                         <div class="slot-cell" data-position="12" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">9</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="11" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">10</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="10" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">11</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="9" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">8</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -1103,7 +1127,7 @@ function updateSlotMachine() {
     slotCells.forEach(function(cell, index) {
         cell.innerHTML = '<div style="text-align: center;">' +
             '<div style="font-weight: bold; color: #007bff;">' + index + '</div>' +
-            '<div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>' +
+            '\x3Cdiv class="slot-prize-name" style="font-size: 8px; color: #999;"\x3E\x3C/div\x3E' +
             '</div>';
         cell.style.backgroundColor = 'white';
         cell.style.borderColor = '#007bff';
@@ -1338,7 +1362,7 @@ function renderProfitConfigEntries() {
         html += '<div title="' + configName.replace(/"/g,'&quot;') + '" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:70%;">' + configName + '</div>';
         html += '<div class="btn-group btn-group-xs" role="group">';
         html += '<button type="button" class="btn btn-default" onclick="addProfitConfig()" title="新增价格">+</button>';
-        html += '<button type="button" class="btn btn-default" onclick="showPrizeModal(\'' + configId + '\')">管理奖品</button>';
+        html += '<button type="button" class="btn btn-default" onclick="showPrizeModal(\'' + configId + '\')">奖品管理</button>';
         html += '<button type="button" class="btn btn-default" onclick="removeProfitConfig(\'' + configId + '\')">删除</button>';
         html += '</div>';
         html += '</div>';

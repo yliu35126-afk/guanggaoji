@@ -28,13 +28,9 @@ class Admin extends Model
             }
         });
         
-        // 管理员创建后自动创建代理记录
-        self::afterInsert(function ($row) {
-            $agentSyncService = new \app\admin\service\AgentSyncService();
-            $agentSyncService->createAgentForAdmin($row->toArray());
-        });
+        // 关闭“管理员创建后自动创建代理”的隐式行为，代理创建改由控制器在分组保存后显式触发
         
-        // 管理员更新后同步更新代理记录
+        // 管理员更新后同步更新代理记录（保留）
         self::afterUpdate(function ($row) {
             $changed = $row->getChangedData();
             if (!empty($changed)) {
@@ -43,7 +39,7 @@ class Admin extends Model
             }
         });
         
-        // 管理员删除前处理代理记录
+        // 管理员删除前处理代理记录（保留）
         self::beforeDelete(function ($row) {
             $agentSyncService = new \app\admin\service\AgentSyncService();
             $agentSyncService->deleteAgentForAdmin($row->id);

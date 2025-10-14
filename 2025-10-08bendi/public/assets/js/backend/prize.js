@@ -234,6 +234,108 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 table.bootstrapTable('refresh');
             });
             
+            // 管理员批量添加按钮事件绑定
+            $(document).on('click', '.btn-batch-add', function() {
+                try {
+                    var role = window.CURRENT_ROLE || '';
+                    if (role !== 'admin') {
+                        Toastr.error('仅管理员可用');
+                        return;
+                    }
+                } catch (e) {}
+            
+                var html = [
+                    '<div class="form-horizontal" style="padding:15px 15px 5px 15px;">',
+                    '  <div class="form-group">',
+                    '    <label class="col-xs-4 control-label">数量</label>',
+                    '    <div class="col-xs-8">',
+                    '      <input type="number" min="1" max="200" id="batch-add-count" class="form-control" value="16" placeholder="批量创建数量（默认16）" />',
+                    '    </div>',
+                    '  </div>',
+                    '  <div class="form-group">',
+                    '    <label class="col-xs-4 control-label">活动价(元)</label>',
+                    '    <div class="col-xs-8">',
+                    '      <input type="number" step="0.01" min="0" id="batch-add-price" class="form-control" value="39.9" placeholder="活动价（默认39.9）" />',
+                    '    </div>',
+                    '  </div>',
+                    '  <div class="form-group">',
+                    '    <label class="col-xs-4 control-label">使用占位图片</label>',
+                    '    <div class="col-xs-8">',
+                    '      <div class="checkbox" style="margin:0;">',
+                    '        <label><input type="checkbox" id="batch-use-fallback-images" /> 复用16张占位图片（/assets/fallback_prizes）</label>',
+                    '      </div>',
+                    '    </div>',
+                    '  </div>',
+                    '  <div class="form-group">',
+                    '    <label class="col-xs-4 control-label">固定供应商</label>',
+                    '    <div class="col-xs-8">',
+                    '      <select id="batch-supplier-id" class="form-control">',
+                    '        <option value="">不固定（按奇偶分配）</option>',
+                    '      </select>',
+                    '    </div>',
+                    '  </div>',
+                    '  <div class="form-group">',
+                    '    <label class="col-xs-4 control-label">固定商家</label>',
+                    '    <div class="col-xs-8">',
+                    '      <select id="batch-merchant-id" class="form-control">',
+                    '        <option value="">不固定（按奇偶分配）</option>',
+                    '      </select>',
+                    '    </div>',
+                    '  </div>',
+                    '</div>'
+                ].join('');
+            
+                Layer.open({
+                    type: 1,
+                    area: ['520px', '420px'],
+                    title: '批量添加产品',
+                    content: html,
+                    btn: ['确定', '取消'],
+                    success: function(layero){
+                        try {
+                            // 注入供应商/商家选项
+                            var supOptHtml = $('#supplier-list-data').html() || '';
+                            var merOptHtml = $('#merchant-list-data').html() || '';
+                            if (supOptHtml) { $('#batch-supplier-id', layero).append(supOptHtml); }
+                            if (merOptHtml) { $('#batch-merchant-id', layero).append(merOptHtml); }
+                        } catch (e) { console.warn('inject options failed:', e); }
+                    },
+                    yes: function(index) {
+                        var count = parseInt($('#batch-add-count').val(), 10);
+                        var price = parseFloat($('#batch-add-price').val());
+                        if (!count || count <= 0) count = 16;
+                        // 修复：无效活动价不再回落到39.9，提示用户并中止
+                        if (isNaN(price) || price <= 0) {
+                            Toastr.warning('请输入有效的活动价（> 0 且为数字）');
+                            return;
+                        }
+                        var supplierId = parseInt($('#batch-supplier-id').val(), 10) || 0;
+                        var merchantId = parseInt($('#batch-merchant-id').val(), 10) || 0;
+                        var useFallback = $('#batch-use-fallback-images').is(':checked') ? 1 : 0;
+            
+                        Fast.api.ajax({
+                            url: Fast.api.fixurl('devtools/seedProducts16'),
+                            data: {
+                                count: count,
+                                price: price,
+                                supplier_id: supplierId,
+                                merchant_id: merchantId,
+                                use_fallback_images: useFallback
+                            },
+                            type: 'GET'
+                        }, function(data, ret) {
+                            Toastr.success(ret.msg || '批量添加成功');
+                            try { table.bootstrapTable('refresh'); } catch (e) {}
+                            Layer.close(index);
+                            return false;
+                        }, function(ret) {
+                            Toastr.error(ret.msg || '批量添加失败');
+                            return false;
+                        });
+                    }
+                });
+            });
+            
             // 绑定批量添加到我的产品事件
             $(document).on('click', '.btn-batch-add-to-my-products', function() {
                 var ids = Table.api.selectedids(table);
@@ -283,6 +385,78 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     return;
                 }
                 Controller.api.showBatchProfitManageModal(ids);
+            });
+
+            // 绑定数据一致性检查事件
+            $(document).on('click', '.btn-check-consistency', function() {
+                Layer.confirm('确定要执行数据一致性检查吗？此操作会检查所有配置的数据一致性并尝试自动修复问题。', {
+                    icon: 3,
+                    title: '数据一致性检查'
+                }, function(index) {
+                    Layer.close(index);
+                    
+                    // 显示加载提示
+                    var loadingIndex = Layer.load(1, {
+                        shade: [0.3, '#000']
+                    });
+                    
+                    // 发送检查请求
+                    Fast.api.ajax({
+                        url: Fast.api.fixurl('prize/checkConsistency'),
+                        type: 'POST'
+                    }, function(data, ret) {
+                        Layer.close(loadingIndex);
+                        
+                        if (ret.code === 1) {
+                            var message = ret.msg;
+                            var resultData = ret.data || {};
+                            
+                            // 构建详细信息
+                            var detailHtml = '<div style="max-height: 400px; overflow-y: auto;">';
+                            detailHtml += '<p><strong>' + message + '</strong></p>';
+                            
+                            if (resultData.issues && resultData.issues.length > 0) {
+                                detailHtml += '<h4>发现的问题：</h4><ul>';
+                                resultData.issues.forEach(function(issue) {
+                                    detailHtml += '<li>' + issue + '</li>';
+                                });
+                                detailHtml += '</ul>';
+                            }
+                            
+                            if (resultData.fixed && resultData.fixed.length > 0) {
+                                detailHtml += '<h4>已修复的问题：</h4><ul>';
+                                resultData.fixed.forEach(function(fix) {
+                                    detailHtml += '<li style="color: green;">' + fix + '</li>';
+                                });
+                                detailHtml += '</ul>';
+                            }
+                            
+                            if (resultData.summary && Object.keys(resultData.summary).length > 0) {
+                                detailHtml += '<h4>检查摘要：</h4><ul>';
+                                Object.keys(resultData.summary).forEach(function(key) {
+                                    detailHtml += '<li>' + key + ': ' + resultData.summary[key] + '</li>';
+                                });
+                                detailHtml += '</ul>';
+                            }
+                            
+                            detailHtml += '</div>';
+                            
+                            Layer.alert(detailHtml, {
+                                title: '数据一致性检查结果',
+                                area: ['600px', '500px'],
+                                btn: ['确定']
+                            });
+                            
+                            // 刷新表格
+                            table.bootstrapTable('refresh');
+                        } else {
+                            Toastr.error(ret.msg || '数据一致性检查失败');
+                        }
+                    }, function(data, ret) {
+                        Layer.close(loadingIndex);
+                        Toastr.error(ret.msg || '数据一致性检查请求失败');
+                    });
+                });
             });
             
             // 加载产品分类统计（已停用低/中/高视图）

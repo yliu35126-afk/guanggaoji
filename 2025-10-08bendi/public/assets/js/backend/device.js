@@ -1,3 +1,4 @@
+// Cache cleared at: 2025-10-12 18:33:09
 define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize-selector'], function ($, undefined, Backend, Table, Form, DevicePrizeSelector) {
 
     var Controller = {
@@ -507,8 +508,24 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                                                 prizes: JSON.stringify(arr)
                                             }
                                         }, function(data){
+                                            try {
+                                                var infoMsgParts = [];
+                                                var removed = (data && data.data && data.data.removed_invalid_ids) ? data.data.removed_invalid_ids : [];
+                                                if (data && data.msg) { infoMsgParts.push(String(data.msg)); }
+                                                if (removed && removed.length > 0) { infoMsgParts.push('已移除无效/已删除的奖品ID：' + removed.join(',')); }
+                                                if (infoMsgParts.length) {
+                                                    try { Toastr.info(infoMsgParts.join('；')); } catch(e) { console.log(infoMsgParts.join('；')); }
+                                                }
+                                            } catch(e) {}
                                             resolve(data);
                                         }, function(err){
+                                            var msg = '保存奖品失败';
+                                            try {
+                                                if (err && err.msg) { msg = err.msg; }
+                                                var removed = (err && err.data && err.data.removed_invalid_ids) ? err.data.removed_invalid_ids : [];
+                                                if (removed && removed.length > 0) { msg += '；已移除无效/已删除的奖品ID：' + removed.join(','); }
+                                            } catch(e) {}
+                                            try { Toastr.error(msg); } catch(e) { alert(msg); }
                                             console && console.warn && console.warn('保存奖品失败(Fast.api.ajax):', err);
                                             reject(err);
                                         });
@@ -517,8 +534,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
 
                                 // 依次保存两类，保证顺序与提示清晰
                                 saveByType('supplier', supplierArr)
-                                    .then(function(){ return saveByType('merchant', merchantArr); })
-                                    .then(function(){
+                                    .then(function(res1){ return saveByType('merchant', merchantArr).then(function(res2){ return [res1, res2]; }); })
+                                    .then(function(results){
                                         try { Toastr.success('奖品已保存到分润配置'); } catch(e) { console.log('奖品已保存到分润配置'); }
                                         // 刷新右侧预览缓存并界面
                                         if (typeof window.configPrizes === 'object') {
@@ -530,6 +547,10 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/device-prize
                                     })
                                     .catch(function(err){
                                         var msg = (err && err.msg) ? err.msg : '保存奖品失败';
+                                        try {
+                                            var removed = (err && err.data && err.data.removed_invalid_ids) ? err.data.removed_invalid_ids : [];
+                                            if (removed && removed.length > 0) { msg += '；已移除无效/已删除的奖品ID：' + removed.join(','); }
+                                        } catch(e) {}
                                         try { Toastr.error(msg); } catch(e) { alert(msg); }
                                     });
                             }

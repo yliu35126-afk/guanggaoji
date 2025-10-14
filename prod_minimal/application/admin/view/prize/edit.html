@@ -1,0 +1,177 @@
+<form id="edit-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="">
+
+    {php}
+        // 使用统一的权限服务检查用户角色
+        $userId = session('admin.id');
+        $isSupplier = \app\common\library\PermissionService::isSupplier($userId);
+        $isMerchant = \app\common\library\PermissionService::isMerchant($userId);
+        $isAdmin = \app\common\library\PermissionService::isAdmin($userId);
+    {/php}
+    
+    <!-- 奖品供应商字段：只有当用户不是实体商家时才显示 -->
+    {if condition="!$isMerchant"}
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">奖品供应商:</label>
+        <div class="col-xs-12 col-sm-8">
+            {php}
+                // 获取当前奖品绑定的供应商信息
+                $currentSupplierName = '';
+                if (!empty($row['supplier_user_id'])) {
+                    $supplier = \app\admin\model\Admin::get($row['supplier_user_id']);
+                    $currentSupplierName = $supplier ? ($supplier['nickname'] ?: $supplier['username']) : '供应商ID: ' . $row['supplier_user_id'];
+                } else {
+                    $currentSupplierName = '未绑定供应商';
+                }
+            {/php}
+            
+            <input type="text" class="form-control" value="{$currentSupplierName}" readonly style="background-color: #f5f5f5; cursor: not-allowed;">
+            <input type="hidden" name="row[supplier_user_id]" value="{$row.supplier_user_id}">
+            <span class="help-block text-muted"><i class="fa fa-lock"></i> 奖品供应商不可修改</span>
+        </div>
+    </div>
+    {/if}
+    
+    <!-- 实体商家字段：只有当用户不是奖品供应商时才显示 -->
+    {if condition="!$isSupplier"}
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">实体商家:</label>
+        <div class="col-xs-12 col-sm-8">
+            {php}
+                // 获取当前奖品绑定的实体商家信息
+                $currentMerchantName = '';
+                if (!empty($row['merchant_user_id'])) {
+                    $merchant = \app\admin\model\Admin::get($row['merchant_user_id']);
+                    $currentMerchantName = $merchant ? ($merchant['nickname'] ?: $merchant['username']) : '商家ID: ' . $row['merchant_user_id'];
+                } else {
+                    $currentMerchantName = '未绑定商家';
+                }
+            {/php}
+            
+            <input type="text" class="form-control" value="{$currentMerchantName}" readonly style="background-color: #f5f5f5; cursor: not-allowed;">
+            <input type="hidden" name="row[merchant_user_id]" value="{$row.merchant_user_id}">
+            <span class="help-block text-muted"><i class="fa fa-lock"></i> 实体商家不可修改</span>
+        </div>
+    </div>
+    {/if}
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Prize_name')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-prize_name" data-rule="required" class="form-control" name="row[prize_name]" type="text" value="{$row.prize_name|htmlentities}">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">奖品原价:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-original_price" class="form-control" name="row[original_price]" type="number" step="0.01" min="0" value="{$row.original_price|default='0.00'}" placeholder="请输入奖品原价">
+                <div class="input-group-addon">元</div>
+            </div>
+            <span class="help-block">奖品原价是抽奖页面展示给用户的价格</span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">奖品活动价:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-activity_price" class="form-control" name="row[activity_price]" type="number" step="0.01" min="0" value="{$row.activity_price|default='0.00'}" placeholder="请输入奖品活动价">
+                <div class="input-group-addon">元</div>
+            </div>
+            <span class="help-block">奖品的活动价格是对应奖池的数额</span>
+        </div>
+    </div>
+    
+    <!-- 价格归类字段 -->
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">价格归类:</label>
+        <div class="col-xs-12 col-sm-8">
+            {php}
+                // 获取当前奖品的价格归类信息
+                $currentProfitConfigName = '';
+                if (!empty($row['profit_config_id'])) {
+                    $profitConfig = \app\admin\model\Profitconfig::get($row['profit_config_id']);
+                    $currentProfitConfigName = $profitConfig ? $profitConfig['config_name'] : '配置ID: ' . $row['profit_config_id'];
+                } else {
+                    $currentProfitConfigName = '未设置价格归类';
+                }
+            {/php}
+            
+            <input type="text" class="form-control" value="{$currentProfitConfigName}" readonly style="background-color: #f5f5f5; cursor: not-allowed;">
+            <input type="hidden" name="row[profit_config_id]" value="{$row.profit_config_id}">
+            <span class="help-block text-muted"><i class="fa fa-lock"></i> 价格归类不可修改</span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">库存量:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-stock_quantity" class="form-control" name="row[stock_quantity]" type="number" min="0" value="{$row.stock_quantity|default='0'}" placeholder="请输入库存数量">
+                <div class="input-group-addon">个</div>
+            </div>
+            <span class="help-block">奖品的库存数量</span>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">库存概率值:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-stock_probability" class="form-control" name="row[stock_probability]" type="number" step="0.01" min="0.01" max="100" data-rule="required;number;range(0.01~100)" value="{$row.stock_probability|default='50.00'}" placeholder="请输入库存概率值（0.01-100）">
+                <div class="input-group-addon">数值</div>
+                <span class="msg-box n-bottom" for="c-stock_probability"></span>
+            </div>
+            <a href="javascript:void(0)" class="help-toggle" data-toggle="collapse" data-target="#stockProbabilityHelp"><i class="fa fa-info-circle"></i> 说明</a>
+            <div id="stockProbabilityHelp" class="collapse">
+                <span class="help-block">库存概率为数值，范围 0.01 - 100，数值越大中奖几率越高</span>
+            </div>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">随机概率:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-random_probability" class="form-control" name="row[random_probability]" type="number" step="0.01" min="0.01" max="100" data-rule="number;range(0.01~100)" value="{$row.random_probability|default='50.00'}" placeholder="请输入随机概率（0.01-100）">
+                <div class="input-group-addon">数值</div>
+                <span class="msg-box n-bottom" for="c-random_probability"></span>
+            </div>
+            <a href="javascript:void(0)" class="help-toggle" data-toggle="collapse" data-target="#randomProbabilityHelp"><i class="fa fa-info-circle"></i> 说明</a>
+            <div id="randomProbabilityHelp" class="collapse">
+                <span class="help-block">随机概率为数值，范围 0.01 - 100，数值越大中奖几率越高</span>
+            </div>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Prize_image')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-prize_image" data-rule="required" class="form-control" size="50" name="row[prize_image]" type="text" value="{$row.prize_image|htmlentities}">
+                <div class="input-group-addon no-border no-padding">
+                    <span><button type="button" id="faupload-prize_image" class="btn btn-danger faupload" data-input-id="c-prize_image" data-mimetype="image/gif,image/jpeg,image/png,image/jpg,image/bmp,image/webp" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-upload"></i> {:__('Upload')}</button></span>
+            <span><button type="button" id="fachoose-prize_image" class="btn btn-primary fachoose" data-input-id="c-prize_image" data-mimetype="image/*" data-multiple="false" data-preview-id="p-prize_image"><i class="fa fa-list"></i> {:__('Choose')}</button></span>
+                </div>
+                <span class="msg-box n-right" for="c-prize_image"></span>
+            </div>
+            <ul class="row list-inline faupload-preview" id="p-prize_image"></ul>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Status')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            
+            <input  id="c-status" name="row[status]" type="hidden" value="{$row.status}">
+            <a href="javascript:;" data-toggle="switcher" class="btn-switcher" data-input-id="c-status" data-yes="1" data-no="0" >
+                <i class="fa fa-toggle-on text-success {eq name="$row.status" value="0"}fa-flip-horizontal text-gray{/eq} fa-2x"></i>
+            </a>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Sort')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-sort" data-rule="required" class="form-control" name="row[sort]" type="number" value="{$row.sort|htmlentities}">
+        </div>
+    </div>
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed">{:__('OK')}</button>
+        </div>
+    </div>
+</form>

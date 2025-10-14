@@ -53,6 +53,8 @@ class MiniQrcode extends Api
         if (!$accessToken) {
             // 本地/未配置环境下回退到演示二维码，便于开发联调
             $demoUrl = rtrim(request()->domain(), '/') . '/assets/img/demo_qrcode.png';
+            // 持久化演示二维码，确保后台页面也可直接显示
+            \think\Db::name('device')->where('device_id', $device_code)->update(['qrcode_url' => $demoUrl, 'updatetime' => time()]);
             $this->success('小程序码生成成功（本地演示）', [
                 'device_code' => $device_code,
                 'scene' => $scene,
@@ -115,6 +117,8 @@ class MiniQrcode extends Api
             // 仍失败则回退演示二维码
             $demoUrl = rtrim(request()->domain(), '/') . '/assets/img/demo_qrcode.png';
             $errmsg = $json['errmsg'] ?? '生成小程序码失败';
+            // 持久化演示二维码
+            \think\Db::name('device')->where('device_id', $device_code)->update(['qrcode_url' => $demoUrl, 'updatetime' => time()]);
             $this->success('小程序码生成成功（演示回退）', [
                 'device_code' => $device_code,
                 'scene' => $scene,
@@ -147,6 +151,9 @@ class MiniQrcode extends Api
         // 5) 构造返回URL与Base64
         $qrcodeUrl = request()->domain() . '/uploads/minicode/' . $filename;
         $base64 = 'data:image/png;base64,' . base64_encode($raw);
+
+        // 持久化真实小程序码
+        \think\Db::name('device')->where('device_id', $device_code)->update(['qrcode_url' => $qrcodeUrl, 'updatetime' => time()]);
 
         $this->success('小程序码生成成功', [
             'device_code' => $device_code,

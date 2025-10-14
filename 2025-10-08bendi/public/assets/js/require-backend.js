@@ -7,11 +7,12 @@ require.config({
     }],
     include: ['css', 'layer', 'toastr', 'fast', 'backend', 'backend-init', 'table', 'form', 'dragsort', 'addtabs', 'selectpage', 'bootstrap-daterangepicker'],
     paths: {
-        // 语言包路径：后台管理系统使用 /admin 模块
+        // 语言包路径：后台管理系统使用 admin 模块的 Ajax::lang（PATH_INFO，不加 /admin 前缀）
         'lang': (function(){
             var cfg = requirejs.s.contexts._.config.config;
             var base = (cfg.moduleurl && cfg.moduleurl !== '/') ? cfg.moduleurl : '/gWRGDVqZTd.php';
-            return base + '?s=ajax/lang&callback=define&controllername=' + cfg.controllername + '&lang=' + cfg.language;
+            // 正确的 PATH_INFO：/gWRGDVqZTd.php/ajax/lang
+            return base + '/ajax/lang?callback=define&controllername=' + cfg.controllername + '&lang=' + cfg.language;
         })(),
         'fast': 'fast',
         'form': 'require-form',
@@ -142,9 +143,9 @@ require(['jquery', 'bootstrap'], function ($, undefined) {
     var Config = requirejs.s.contexts._.config.config;
     window.Config = Config;
     var paths = {};
-    // 修复语言包请求路径，使用正确的admin模块路径格式
-    var base = Config.moduleurl || '';
-    paths['lang'] = base + '?s=admin/ajax/lang&callback=define&controllername=' + Config.controllername + '&lang=' + Config.language;
+    // 修复语言包请求路径：/gWRGDVqZTd.php/ajax/lang
+    var base = Config.moduleurl || '/gWRGDVqZTd.php';
+    paths['lang'] = base + '/ajax/lang?callback=define&controllername=' + Config.controllername + '&lang=' + Config.language;
     paths['backend/'] = 'backend/';
     require.config({paths: paths});
 

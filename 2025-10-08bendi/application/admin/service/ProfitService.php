@@ -1188,73 +1188,127 @@ class ProfitService
                 // 保存奖品数据，按类型区分
                 // 再次确保键类型安全
                 $safeKey = is_string($prizeTypeKey) ? $prizeTypeKey : strval($prizeTypeKey);
-                try {
-                    $configData['prizes'][$safeKey] = [
-                        'type' => $prizeTypeKey,
-                        // 使用统一排序后的奖品集合
-                        'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
-                        'updated_time' => time(),
-                        'updated_by' => $userId
-                    ];
-                } catch (\Throwable $e) {
-                    // 若仍出现非法偏移，强制重建结构后重试
-                    $configData['prizes'] = [];
-                    $configData['prizes'][$safeKey] = [
-                        'type' => $prizeTypeKey,
-                        'data' => \app\common\library\PrizeSortHelper::sortPrizesByPosition($prizes),
-                        'updated_time' => time(),
-                        'updated_by' => $userId
+
+                // 先对现有配置中的供应商/商家奖品做全面清理，移除已删除或禁用的奖品，或不属于此分润配置的奖品
+                $sanitizeList = function($list) use ($profitConfigId) {
+                    $out = [];
+                    foreach ((array)$list as $item) {
+                        $pid = intval($item['id'] ?? 0);
+                        if ($pid <= 0) { continue; }
+                        $row = \think\Db::name('prize')->where('id', $pid)->where('status', 1)->find();
+                        if (!$row) { continue; }
+                        if (!empty($row['profit_config_id']) && intval($row['profit_config_id']) !== intval($profitConfigId)) { continue; }
+                        $out[] = $item;
+                    }
+                    return $out;
+                };
+                if (isset($configData['prizes']['supplier']['data']) && is_array($configData['prizes']['supplier']['data'])) {
+                    $configData['prizes']['supplier']['data'] = $sanitizeList($configData['prizes']['supplier']['data']);
+                }
+                if (isset($configData['prizes']['merchant']['data']) && is_array($configData['prizes']['merchant']['data'])) {
+                    $configData['prizes']['merchant']['data'] = $sanitizeList($configData['prizes']['merchant']['data']);
+                }
+
+                // 对本次提交的奖品做校验：仅保留存在且启用、并且属于当前分润配置的奖品
+                $inputPrizes = is_array($prizes) ? $prizes : [];
+                $validPrizes = [];
+                $invalidIds = [];
+                foreach ($inputPrizes as $it) {
+                    $pid = intval($it['id'] ?? 0);
+                    if ($pid <= 0) { continue; }
+                    $row = \think\Db::name('prize')->where('id', $pid)->where('status', 1)->find();
+                    if (!$row) { $invalidIds[] = $pid; continue; }
+                    if (!empty($row['profit_config_id']) && intval($row['profit_config_id']) !== intval($profitConfigId)) { $invalidIds[] = $pid; continue; }
+                    // 合并必要字段，保证名称与价格不乱码且为最新
+                    $validPrizes[] = [
+                        'id' => $pid,
+                        'name' => (string)($row['prize_name'] ?? ($it['prize_name'] ?? ($it['name'] ?? ''))),
+                        'prize_name' => (string)($row['prize_name'] ?? ($it['prize_name'] ?? ($it['name'] ?? ''))),
+                        'activity_price' => isset($row['activity_price']) ? floatval($row['activity_price']) : floatval($it['activity_price'] ?? 0),
+                        // 保留其他字段（权重、库存、图片等）
+                        'weight' => isset($it['weight']) ? floatval($it['weight']) : floatval($row['weight'] ?? 0),
+                        'inventory' => intval($it['inventory'] ?? ($row['inventory'] ?? 0)),
+                        'image' => (string)($row['prize_image'] ?? ($it['prize_image'] ?? ($it['image'] ?? ''))),
+                        'prize_image' => (string)($row['prize_image'] ?? ($it['prize_image'] ?? ($it['image'] ?? ''))),
+                        'round_quota' => intval($it['round_quota'] ?? 0),
                     ];
                 }
-                \think\Log::info('ProfitService::saveProfitConfigPrizes 写入奖品数据', [
+
+                if (empty($validPrizes)) {
+                    // 若提交的奖品全部无效，则移除该类型，避免脏数据导致后续抽奖/展示失败
+                    unset($configData['prizes'][$safeKey]);
+                    \think\Log::warning('ProfitService::saveProfitConfigPrizes 全部无效奖品已剔除', [
+                        'config_id' => $profitConfigId,
+                        'prize_type' => $safeKey,
+                        'invalid_ids' => $invalidIds,
+                    ]);
+
+                    // 立即写回配置，保持一致性
+                    \think\Db::name('profit_config')->where('id', $profitConfigId)->update([
+                        'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                        'updatetime' => time(),
+                    ]);
+
+                    restore_error_handler();
+                    return [
+                        'success' => true,
+                        'message' => '保存成功（已剔除全部无效奖品）',
+                        'data' => ['removed_invalid_ids' => $invalidIds, 'saved_count' => 0],
+                    ];
+                }
+
+                $configData['prizes'][$safeKey] = [
+                    'type' => $safeKey,
+                    'data' => $validPrizes,
+                ];
+
+                // 写回配置
+                \think\Db::name('profit_config')->where('id', $profitConfigId)->update([
+                    'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                    'updatetime' => time(),
+                ]);
+
+                \think\Log::info('ProfitService::saveProfitConfigPrizes 已保存并清理无效奖品', [
                     'config_id' => $profitConfigId,
                     'prize_type' => $safeKey,
-                    'prize_count' => count($prizes)
+                    'saved_count' => count($validPrizes),
+                    'removed_invalid_ids' => $invalidIds,
                 ]);
+
+                restore_error_handler();
+                return [
+                    'success' => true,
+                    'message' => '保存成功',
+                    'data' => ['removed_invalid_ids' => $invalidIds, 'saved_count' => count($validPrizes)],
+                ];
             }
-
-            // 更新分润配置
-            $newJson = json_encode($configData, JSON_UNESCAPED_UNICODE);
-            $affected = Db::name('profit_config')->where('id', $profitConfigId)->update([
-                'config_data' => $newJson,
-                'updatetime' => time()
-            ]);
-            \think\Log::info('ProfitService::saveProfitConfigPrizes 更新结果', [
-                'config_id' => $profitConfigId,
-                'affected_rows' => $affected,
-                'new_config_data_len' => strlen($newJson),
-                'new_config_data_truncated' => substr($newJson, 0, 1500)
-            ]);
-
-            Db::commit();
-
-            return [
-                'success' => true,
-                'message' => '保存成功',
-                'data' => [
-                    'config_id' => $profitConfigId,
-                    'prize_type' => $prizeTypeKey,
-                    'prize_count' => count($prizes)
-                ]
-            ];
-
-        } catch (\Throwable $e) {
+            try { $cfgData = json_decode($profitConfig['config_data'], true) ?: []; } catch (\Throwable $e) { $cfgData = []; }
+        } catch (\Exception $e) {
             Db::rollback();
-            // 恢复错误处理器（保证不影响后续请求）
-            restore_error_handler();
-            \think\Log::error('保存分润配置奖品失败', [
-                'message' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-                'trace' => substr($e->getTraceAsString(), 0, 4000),
-                'profit_config_id' => $profitConfigId,
-                'prize_type' => isset($prizeTypeKey) ? $prizeTypeKey : $prizeType,
-                'sample_prizes' => is_array($prizes) ? array_slice($prizes, 0, 5) : null,
+            \think\Log::error('ProfitService::saveProfitConfigPrizes 异常', [
+                'error' => $e->getMessage(),
+                'config_id' => $profitConfigId,
+                'prize_type' => $prizeTypeKey
             ]);
-            return ['success' => false, 'message' => '保存失败: ' . $e->getMessage()];
+            return [
+                'success' => false,
+                'message' => '保存失败：' . $e->getMessage(),
+                'data' => null
+            ];
         }
-        // 正常返回前也恢复错误处理器
-        restore_error_handler();
+
+        Db::commit();
+
+        return [
+            'success' => true,
+            'message' => '保存成功',
+            'data' => [
+                'config_id' => $profitConfigId,
+                'prize_type' => $prizeTypeKey,
+                'prize_count' => count($prizes)
+            ]
+        ];
+
     }
 
     /**
@@ -1308,7 +1362,7 @@ class ProfitService
     }
 
     /**
-     * 获取分润配置奖品
+     * 获取分润配置奖品（带清理）
      */
     public function getProfitConfigPrizes($profitConfigId)
     {
@@ -1346,13 +1400,41 @@ class ProfitService
                         $merchantPrizes = $configData['prizes']['merchant']['data'];
                     }
 
-                    // 使用统一的排序工具类合并并排序所有奖品
+                    // 清理无效奖品：剔除已删除/禁用或不属于当前分润配置的奖品，并同步名称/图片
+                    $sanitize = function($list) use ($profitConfigId) {
+                        $out = [];
+                        foreach ((array)$list as $it) {
+                            $pid = intval($it['id'] ?? 0);
+                            if ($pid <= 0) { continue; }
+                            $row = Db::name('prize')->where('id', $pid)->field('id,status,profit_config_id,prize_name,prize_image,activity_price,original_price,position')->find();
+                            if (!$row) { continue; }
+                            if (intval($row['status']) !== 1) { continue; }
+                            if (!empty($row['profit_config_id']) && intval($row['profit_config_id']) !== intval($profitConfigId)) { continue; }
+                            $out[] = [
+                                'id' => $pid,
+                                'name' => (string)($row['prize_name'] ?? ($it['name'] ?? '')),
+                                'prize_name' => (string)($row['prize_name'] ?? ($it['prize_name'] ?? ($it['name'] ?? ''))),
+                                'image' => (string)($row['prize_image'] ?? ($it['image'] ?? '')),
+                                'prize_image' => (string)($row['prize_image'] ?? ($it['prize_image'] ?? ($it['image'] ?? ''))),
+                                'activity_price' => isset($row['activity_price']) ? (string)$row['activity_price'] : (isset($it['activity_price']) ? (string)$it['activity_price'] : '0.00'),
+                                'original_price' => isset($row['original_price']) ? (string)$row['original_price'] : (isset($it['original_price']) ? (string)$it['original_price'] : '0.00'),
+                                'position' => isset($row['position']) ? intval($row['position']) : (isset($it['position']) ? intval($it['position']) : null),
+                                'type' => isset($it['type']) ? $it['type'] : null,
+                            ];
+                        }
+                        return $out;
+                    };
+
+                    $supplierPrizes = $sanitize($supplierPrizes);
+                    $merchantPrizes = $sanitize($merchantPrizes);
+
+                    // 使用统一的排序工具类合并并排序所有奖品，并保持分类结构排序
                     if (class_exists('\app\common\library\PrizeSortHelper')) {
                         $allPrizes = \app\common\library\PrizeSortHelper::mergeAndSortPrizes($supplierPrizes, $merchantPrizes);
-                        // 同时保持原有的分类结构（兼容现有前端）
+                        $configData['prizes']['supplier']['data'] = \app\common\library\PrizeSortHelper::sortPrizesByPosition($supplierPrizes);
+                        $configData['prizes']['merchant']['data'] = \app\common\library\PrizeSortHelper::sortPrizesByPosition($merchantPrizes);
                         $configData = \app\common\library\PrizeSortHelper::sortConfigPrizes($configData);
                     } else {
-                        // 如果工具类不存在，使用简单合并
                         $allPrizes = array_merge($supplierPrizes, $merchantPrizes);
                     }
                 }
@@ -1366,7 +1448,7 @@ class ProfitService
                     'config_name' => $profitConfig['config_name'],
                     'supplier_prizes' => isset($configData['prizes']['supplier']) ? $configData['prizes']['supplier'] : null,
                     'merchant_prizes' => isset($configData['prizes']['merchant']) ? $configData['prizes']['merchant'] : null,
-                    'all_prizes' => $allPrizes // 统一排序后的所有奖品
+                    'all_prizes' => $allPrizes
                 ]
             ];
 

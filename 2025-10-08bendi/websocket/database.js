@@ -2,7 +2,14 @@ const mysql = require('mysql2/promise');
 const config = require('./config');
 
 // 创建数据库连接池
-const pool = mysql.createPool(config.database);
+const pool = mysql.createPool({
+    host: config.database.host,
+    user: config.database.user,
+    password: config.database.password,
+    database: config.database.database,
+    // 明确字符集，避免乱码（遵守天条：导入导出不允许乱码）
+    charset: 'utf8'
+});
 
 // 数据库操作函数
 async function saveOrderToDB(orderData) {

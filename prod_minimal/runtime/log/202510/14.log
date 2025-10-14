@@ -1,0 +1,77 @@
+---------------------------------------------------------------
+[ 2025-10-14T13:37:34+08:00 ] 127.0.0.1 GET 127.0.0.1:8082/?ide_webview_request_time=1760420254585
+[运行时间：0.032652s] [吞吐率：30.63req/s] [内存消耗：2,448.08kb] [文件加载：50]
+[ info ] [ BEHAVIOR ] Run app\common\behavior\Common @app_init [ RunTime:0.001098s ]
+[ info ] [ LANG ] F:\fuwuqi09-26\extracted\backend\prod_minimal\thinkphp\lang\zh-cn.php
+[ info ] [ BEHAVIOR ] Run app\common\behavior\Common @app_dispatch [ RunTime:0.000038s ]
+[ info ] [ ROUTE ] array (
+  'type' => 'module',
+  'module' => 
+  array (
+    0 => '',
+    1 => NULL,
+    2 => NULL,
+  ),
+)
+[ info ] [ HEADER ] array (
+  'host' => '127.0.0.1:8082',
+  'connection' => 'keep-alive',
+  'upgrade-insecure-requests' => '1',
+  'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Trae/1.100.3 Chrome/132.0.6834.210 Electron/34.5.1 Safari/537.36',
+  'accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+  'sec-fetch-site' => 'none',
+  'sec-fetch-mode' => 'navigate',
+  'sec-fetch-user' => '?1',
+  'sec-fetch-dest' => 'document',
+  'accept-encoding' => 'gzip, deflate, br, zstd',
+  'accept-language' => 'zh-CN',
+  'cookie' => 'PHPSESSID=45ld4j9en3i92oh6bqt7kj0geb; think_var=zh-cn',
+)
+[ info ] [ PARAM ] array (
+  'ide_webview_request_time' => '1760420254585',
+)
+[ info ] [ LANG ] F:\fuwuqi09-26\extracted\backend\prod_minimal\public/../application/index\lang\zh-cn.php
+[ info ] [ BEHAVIOR ] Run app\common\behavior\Common @module_init [ RunTime:0.001461s ]
+[ info ] [ LANG ] F:\fuwuqi09-26\extracted\backend\prod_minimal\public/../application/index/lang/zh-cn/index.php
+[ info ] [ RUN ] app\index\controller\Index->index[ F:\fuwuqi09-26\extracted\backend\prod_minimal\application\index\controller\Index.php ]
+[ info ] [ VIEW ] F:\fuwuqi09-26\extracted\backend\prod_minimal\public/../application/index\view\index\index.html [ array (
+  0 => 'user',
+  1 => 'site',
+  2 => 'config',
+) ]
+[ info ] [ LOG ] INIT File
+---------------------------------------------------------------
+[ 2025-10-14T13:37:34+08:00 ] 127.0.0.1 GET 127.0.0.1:8082/@vite/client
+[运行时间：0.013880s] [吞吐率：72.05req/s] [内存消耗：1,280.32kb] [文件加载：34]
+[ info ] [ BEHAVIOR ] Run app\common\behavior\Common @app_init [ RunTime:0.000540s ]
+[ info ] [ LANG ] F:\fuwuqi09-26\extracted\backend\prod_minimal\thinkphp\lang\zh-cn.php
+[ info ] [ BEHAVIOR ] Run app\common\behavior\Common @app_dispatch [ RunTime:0.000019s ]
+[ info ] [ ROUTE ] array (
+  'type' => 'module',
+  'module' => 
+  array (
+    0 => '@vite',
+    1 => 'client',
+    2 => NULL,
+  ),
+)
+[ info ] [ HEADER ] array (
+  'host' => '127.0.0.1:8082',
+  'connection' => 'keep-alive',
+  'origin' => 'http://127.0.0.1:8082',
+  'sec-ch-ua-platform' => '"Windows"',
+  'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Trae/1.100.3 Chrome/132.0.6834.210 Electron/34.5.1 Safari/537.36',
+  'sec-ch-ua' => '"Not A(Brand";v="8", "Chromium";v="132"',
+  'sec-ch-ua-mobile' => '?0',
+  'accept' => '*/*',
+  'sec-fetch-site' => 'same-origin',
+  'sec-fetch-mode' => 'cors',
+  'sec-fetch-dest' => 'script',
+  'referer' => 'http://127.0.0.1:8082/?ide_webview_request_time=1760420254585',
+  'accept-encoding' => 'gzip, deflate, br, zstd',
+  'accept-language' => 'zh-CN',
+  'cookie' => 'PHPSESSID=45ld4j9en3i92oh6bqt7kj0geb; think_var=zh-cn',
+)
+[ info ] [ PARAM ] array (
+)
+[ info ] [ LOG ] INIT File

@@ -3,6 +3,7 @@
 namespace app\admin\controller;
 
 use app\common\controller\Backend;
+use app\common\library\DataConsistencyService;
 use think\Db;
 use Exception;
 
@@ -165,6 +166,26 @@ class Profitconfig extends Backend
         if (!$row) {
             $this->error(__('No Results were found'));
         }
+        
+        // 系统兜底保护：名称或被兜底设备引用的模板不可编辑
+        try {
+            $fallbackIds = [];
+            $fallback = \think\Db::name('device')
+                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->field('profit_config_ids')
+                ->find();
+            if ($fallback && !empty($fallback['profit_config_ids'])) {
+                $arr = json_decode($fallback['profit_config_ids'], true);
+                if (is_array($arr)) {
+                    $fallbackIds = array_map('intval', $arr);
+                }
+            }
+            $isFallbackName = (stripos($row['config_name'], '兜底') !== false) || (stripos($row['config_name'], '系统兜底') !== false) || (stripos($row['config_name'], 'fallback') !== false);
+            $isReferencedByFallback = in_array(intval($row['id']), $fallbackIds, true);
+            if ($isFallbackName || $isReferencedByFallback) {
+                $this->error('系统兜底模板不可编辑');
+            }
+        } catch (\Throwable $ignore) { /* noop */ }
         
         if ($this->request->isPost()) {
             $params = $this->request->post();
@@ -331,5 +352,319 @@ class Profitconfig extends Backend
         $this->success("删除成功" . $count . "条");
     }
 
+
+    /**
+     * 查看（隐藏系统兜底模板）
+     */
+    public function index()
+    {
+        if ($this->request->isAjax()) {
+            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+            $model = $this->model;
+            
+            // 隐藏系统兜底模板：名称包含“兜底/系统兜底/fallback”的不展示
+            $model = $model->where(function($q) {
+                $q->where('config_name', 'not like', '%兜底%')
+                  ->where('config_name', 'not like', '%系统兜底%')
+                  ->where('config_name', 'not like', '%fallback%');
+            });
+            
+            // 隐藏被系统兜底设备 DEV_TEST_DEFAULT 引用的模板
+            try {
+                $fallback = \think\Db::name('device')
+                    ->where('device_id', 'DEV_TEST_DEFAULT')
+                    ->field('profit_config_ids')
+                    ->find();
+                if ($fallback && !empty($fallback['profit_config_ids'])) {
+                    $arr = json_decode($fallback['profit_config_ids'], true);
+                    if (is_array($arr) && !empty($arr)) {
+                        $ids = array_map('intval', $arr);
+                        $model = $model->where('id', 'not in', $ids);
+                    }
+                }
+            } catch (\Throwable $ignore) { /* noop */ }
+            
+            $list = $model->where($where)->order($sort, $order)->paginate($limit);
+            $items = $list->items();
+            // 新增：为每个配置添加产品数量统计（仅统计启用状态的奖品）
+            foreach ($items as &$row) {
+                $idVal = 0;
+                if (is_array($row)) {
+                    $idVal = isset($row['id']) ? intval($row['id']) : 0;
+                } elseif (is_object($row)) {
+                    $idVal = isset($row->id) ? intval($row->id) : 0;
+                }
+                try {
+                    $row['prize_count'] = (int)\think\Db::name('prize')
+                        ->where('profit_config_id', $idVal)
+                        ->where('status', 1)
+                        ->count();
+                } catch (\Throwable $e) {
+                    $row['prize_count'] = 0;
+                }
+            }
+            $result = array('total' => $list->total(), 'rows' => $items);
+            return json($result);
+        }
+        return $this->view->fetch();
+    }
+
+    /**
+     * 设为默认（同价位仅允许一个默认，其他清除 isDefault 标记）
+     */
+    public function setdefault($ids = null)
+    {
+        // 权限检查：只有管理员可以操作
+        if (!\app\common\library\PermissionService::isAdmin($this->auth->id)) {
+            return json(['code' => 0, 'msg' => '只有管理员可以执行此操作', 'data' => null]);
+        }
+        $id = intval($ids);
+        $row = $this->model->get($id);
+        if (!$row) {
+            return json(['code' => 0, 'msg' => '配置不存在', 'data' => null]);
+        }
+        try {
+            $lotteryAmount = isset($row['lottery_amount']) ? $row['lottery_amount'] : null;
+            // 将当前配置标记为默认
+            $cfgData = [];
+            if (!empty($row['config_data'])) {
+                try { $cfgData = json_decode($row['config_data'], true) ?: []; } catch (\Throwable $e) { $cfgData = []; }
+            }
+            $cfgData['isDefault'] = true;
+            \think\Db::name('profit_config')->where('id', $id)->update([
+                'config_data' => json_encode($cfgData, JSON_UNESCAPED_UNICODE),
+                'updatetime' => time(),
+                'status' => 1, // 设为默认时自动启用
+            ]);
+            // 清除同价位其他配置的默认标记
+            if ($lotteryAmount !== null) {
+                $others = \think\Db::name('profit_config')
+                    ->where('id', 'neq', $id)
+                    ->where('lottery_amount', $lotteryAmount)
+                    ->field('id, config_data')
+                    ->select();
+                foreach ($others as $o) {
+                    $data = [];
+                    if (!empty($o['config_data'])) {
+                        try { $data = json_decode($o['config_data'], true) ?: []; } catch (\Throwable $e) { $data = []; }
+                    }
+                    if (isset($data['isDefault'])) {
+                        unset($data['isDefault']);
+                        \think\Db::name('profit_config')->where('id', intval($o['id']))->update([
+                            'config_data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+                            'updatetime' => time(),
+                        ]);
+                    }
+                }
+            }
+            return json(['code' => 1, 'msg' => '已设为默认', 'data' => ['id' => $id]]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '设为默认失败: ' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 下架（禁用配置）
+     */
+    public function disable($ids = null)
+    {
+        // 禁用/启用功能已移除，统一返回提示
+        return json(['code' => 0, 'msg' => '禁用功能已移除', 'data' => null]);
+    }
+
+    /**
+     * 启用配置
+     */
+    public function enable($ids = null)
+    {
+        // 禁用/启用功能已移除，统一返回提示
+        return json(['code' => 0, 'msg' => '启用功能已移除', 'data' => null]);
+    }
+
+    /**
+     * 完整性检查：返回启用奖品数量是否满足16个
+     */
+    public function checkintegrity($ids = null)
+    {
+        // 权限检查：管理员、供应商、商家均可查看
+        $id = intval($ids);
+        if ($id <= 0) {
+            return json(['code' => 0, 'msg' => '参数错误', 'data' => null]);
+        }
+        try {
+            $config = $this->model->get($id);
+            if (!$config) {
+                return json(['code' => 0, 'msg' => '配置不存在', 'data' => null]);
+            }
+            $count = (int)\think\Db::name('prize')
+                ->where('profit_config_id', $id)
+                ->where('status', 1)
+                ->count();
+            return json(['code' => 1, 'msg' => 'ok', 'data' => ['id' => $id, 'prize_count' => $count, 'ok' => $count >= 16, 'need' => 16]]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '检查失败: ' . $e->getMessage(), 'data' => null]);
+        }
+    }
+    
+    /**
+     * 检查数据一致性
+     */
+    public function checkDataConsistency()
+    {
+        if ($this->request->isPost()) {
+            $ids = $this->request->post('ids');
+            
+            if (empty($ids)) {
+                $this->error('请选择要检查的配置');
+            }
+            
+            $configIds = explode(',', $ids);
+            $results = [];
+            
+            foreach ($configIds as $configId) {
+                $inconsistencies = DataConsistencyService::checkConsistency($configId);
+                if (!empty($inconsistencies)) {
+                    $results[] = $inconsistencies[0];
+                }
+            }
+            
+            if (empty($results)) {
+                $this->success('数据一致性检查通过');
+            } else {
+                $this->error('发现数据不一致', null, $results);
+            }
+        }
+        
+        $this->error('非法请求');
+    }
+    
+    /**
+     * 自动修复数据不一致
+     */
+    public function autofix()
+    {
+        if ($this->request->isPost()) {
+            $ids = $this->request->post('ids');
+            
+            if (empty($ids)) {
+                $this->error('请选择要修复的配置');
+            }
+            
+            $configIds = explode(',', $ids);
+            $successCount = 0;
+            $failCount = 0;
+            
+            foreach ($configIds as $configId) {
+                if (DataConsistencyService::autoFix($configId)) {
+                    $successCount++;
+                } else {
+                    $failCount++;
+                }
+            }
+            
+            if ($failCount > 0) {
+                $this->error("修复完成，成功{$successCount}个，失败{$failCount}个");
+            } else {
+                $this->success("成功修复{$successCount}个配置的数据不一致问题");
+            }
+        }
+        
+        $this->error('非法请求');
+    }
+    
+    /**
+     * 获取配置的奖品统计
+     */
+    public function getprizesstats()
+    {
+        $configId = $this->request->get('config_id');
+        
+        if (empty($configId)) {
+            $this->error('配置ID不能为空');
+        }
+        
+        try {
+            // 获取数据库中的奖品统计
+            $dbPrizes = Db::name('prize')
+                ->where('profit_config_id', $configId)
+                ->where('status', 1)
+                ->field('id,activity_price,merchant_user_id,supplier_user_id')
+                ->select();
+            
+            $dbStats = [
+                'total' => count($dbPrizes),
+                'merchant' => 0,
+                'supplier' => 0,
+                'by_price' => []
+            ];
+            
+            foreach ($dbPrizes as $prize) {
+                $price = floatval($prize['activity_price']);
+                if (!isset($dbStats['by_price'][$price])) {
+                    $dbStats['by_price'][$price] = 0;
+                }
+                $dbStats['by_price'][$price]++;
+                
+                if (!empty($prize['merchant_user_id'])) {
+                    $dbStats['merchant']++;
+                }
+                if (!empty($prize['supplier_user_id'])) {
+                    $dbStats['supplier']++;
+                }
+            }
+            
+            // 获取配置数据中的奖品统计
+            $config = Db::name('profit_config')->where('id', $configId)->find();
+            $configData = json_decode($config['config_data'], true) ?: [];
+            
+            $configStats = [
+                'total' => 0,
+                'merchant' => 0,
+                'supplier' => 0,
+                'by_price' => []
+            ];
+            
+            if (isset($configData['prizes']['merchant']['data'])) {
+                $merchantPrizes = $configData['prizes']['merchant']['data'];
+                $configStats['merchant'] = count($merchantPrizes);
+                $configStats['total'] += $configStats['merchant'];
+                
+                foreach ($merchantPrizes as $prize) {
+                    $price = floatval($prize['activity_price'] ?? 0);
+                    if (!isset($configStats['by_price'][$price])) {
+                        $configStats['by_price'][$price] = 0;
+                    }
+                    $configStats['by_price'][$price]++;
+                }
+            }
+            
+            if (isset($configData['prizes']['supplier']['data'])) {
+                $supplierPrizes = $configData['prizes']['supplier']['data'];
+                $configStats['supplier'] = count($supplierPrizes);
+                $configStats['total'] += $configStats['supplier'];
+                
+                foreach ($supplierPrizes as $prize) {
+                    $price = floatval($prize['activity_price'] ?? 0);
+                    if (!isset($configStats['by_price'][$price])) {
+                        $configStats['by_price'][$price] = 0;
+                    }
+                    $configStats['by_price'][$price]++;
+                }
+            }
+            
+            $this->success('获取成功', null, [
+                'config_id' => $configId,
+                'config_name' => $config['config_name'],
+                'db_stats' => $dbStats,
+                'config_stats' => $configStats,
+                'consistent' => $dbStats['total'] === $configStats['total'] && 
+                              $dbStats['merchant'] === $configStats['merchant'] && 
+                              $dbStats['supplier'] === $configStats['supplier']
+            ]);
+            
+        } catch (\Exception $e) {
+            $this->error('获取统计失败: ' . $e->getMessage());
+        }
+    }
 
 }

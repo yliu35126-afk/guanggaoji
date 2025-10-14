@@ -23,6 +23,9 @@
                         <div class="btn-group" style="margin-right: 10px;">
                             <a href="javascript:;" class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> {:__('Refresh')}</a>
                             <a href="javascript:;" class="btn btn-success btn-add {:$auth->check('prize/add')?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
+                            <a href="javascript:;" class="btn btn-warning btn-batch-add {:$auth->isSuperAdmin() ? '' : 'hide'}" title="批量添加"><i class="fa fa-plus-square"></i> 批量添加</a>
+                            <a href="javascript:;" class="btn btn-danger btn-del {:$auth->check('prize/del')?'':'hide'}" title="批量删除"><i class="fa fa-trash"></i> 批量删除</a>
+                            <a href="javascript:;" class="btn btn-info btn-check-consistency {:$auth->isSuperAdmin() ? '' : 'hide'}" title="数据一致性检查"><i class="fa fa-check-circle"></i> 数据一致性检查</a>
                         </div>
                         
                         <!-- 分润配置筛选器 -->
@@ -59,6 +62,17 @@
                            data-operate-del="{:$auth->check('prize/del')}"
                            width="100%">
                     </table>
+                    <!-- 批量添加弹窗选项注入模板（隐藏，不影响视觉） -->
+                    <div id="supplier-list-data" style="display:none;">
+                        {volist name="supplierList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </div>
+                    <div id="merchant-list-data" style="display:none;">
+                        {volist name="merchantList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </div>
                 </div>
             </div>
 

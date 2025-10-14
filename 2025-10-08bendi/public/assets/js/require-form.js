@@ -1,4 +1,4 @@
-define(['jquery', 'bootstrap', 'upload', 'validator', 'validator-lang', 'moment', 'moment/locale/zh-cn'], function ($, undefined, Upload, Validator, undefined, Moment) {
+define(['jquery', 'bootstrap', 'fast', 'upload', 'validator', 'validator-lang', 'moment', 'moment/locale/zh-cn'], function ($, undefined, Fast, Upload, Validator, undefined, Moment) {
     var Form = {
         config: {
             fieldlisttpl: '<dd class="form-inline"><input type="text" name="<%=name%>[<%=index%>][key]" class="form-control" value="<%=key%>" placeholder="<%=options.keyPlaceholder||\'\'%>" size="10" /> <input type="text" name="<%=name%>[<%=index%>][value]" class="form-control" value="<%=value%>" placeholder="<%=options.valuePlaceholder||\'\'%>" /> <span class="btn btn-sm btn-danger btn-remove"><i class="fa fa-times"></i></span> <span class="btn btn-sm btn-primary btn-dragsort"><i class="fa fa-arrows"></i></span></dd>'

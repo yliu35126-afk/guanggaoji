@@ -159,6 +159,29 @@ class Admin extends Backend
                         $dataset[] = ['uid' => $this->model->id, 'group_id' => $value];
                     }
                     model('AuthGroupAccess')->saveAll($dataset);
+                    
+                    // 显式代理同步：按所选分组决定是否创建/更新代理
+                    try {
+                        $groupNames = AuthGroup::where('id', 'in', $group)->column('name');
+                        $agentType = null; // 'province' | 'city' | 'district'
+                        if (in_array('省代理', $groupNames, true)) {
+                            $agentType = 'province';
+                        } elseif (in_array('市代理', $groupNames, true)) {
+                            $agentType = 'city';
+                        } elseif (in_array('区县代理', $groupNames, true)) {
+                            $agentType = 'district';
+                        }
+                        if ($agentType) {
+                            $agentSyncService = new \app\admin\service\AgentSyncService();
+                            $adminData = $this->model->toArray();
+                            $adminData['__agent_type__'] = $agentType; // 传递代理类型提示
+                            $agentSyncService->createAgentForAdmin($adminData);
+                        }
+                    } catch (\Throwable $e) {
+                        // 不中断主事务，记录日志
+                        \think\Log::error('代理同步失败: ' . $e->getMessage());
+                    }
+                    
                     Db::commit();
                 } catch (\Exception $e) {
                     Db::rollback();
@@ -231,6 +254,31 @@ class Admin extends Backend
                         $dataset[] = ['uid' => $row->id, 'group_id' => $value];
                     }
                     model('AuthGroupAccess')->saveAll($dataset);
+                    
+                    // 显式代理同步（编辑）：按当前分组映射代理类型并同步
+                    try {
+                        $groupNames = AuthGroup::where('id', 'in', $group)->column('name');
+                        $agentType = null; // 'province' | 'city' | 'district'
+                        if (in_array('省代理', $groupNames, true)) {
+                            $agentType = 'province';
+                        } elseif (in_array('市代理', $groupNames, true)) {
+                            $agentType = 'city';
+                        } elseif (in_array('区县代理', $groupNames, true)) {
+                            $agentType = 'district';
+                        }
+                        $agentSyncService = new \app\admin\service\AgentSyncService();
+                        $adminData = $row->toArray();
+                        if ($agentType) {
+                            $adminData['__agent_type__'] = $agentType;
+                            $agentSyncService->createAgentForAdmin($adminData);
+                        } else {
+                            // 未选择代理类分组，可根据业务：禁用或解除绑定，当前仅更新基本信息
+                            $agentSyncService->updateAgentForAdmin($adminData, []);
+                        }
+                    } catch (\Throwable $e) {
+                        \think\Log::error('代理同步失败(编辑): ' . $e->getMessage());
+                    }
+                    
                     Db::commit();
                 } catch (\Exception $e) {
                     Db::rollback();

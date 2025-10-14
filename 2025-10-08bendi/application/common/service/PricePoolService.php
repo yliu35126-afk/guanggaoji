@@ -17,7 +17,8 @@ class PricePoolService
     /**
      * 根据活动价分配正确的价格奖池配置ID
      * 规则：选择抽奖金额大于等于活动价的最小配置
-     * 确保活动价50元的奖品不会放到20元价池
+     -* 确保活动价50元的奖品不会放到20元价池
+     +* 避免将更高活动价的奖品误分配到较低金额的价池（例如 50 元不应进入 0.01/20 元价池）
      *
      * @param float|int|string $activityPrice 活动价格
      * @return int 返回 profit_config 表的配置 ID；未命中则返回 0（未分类）
@@ -67,9 +68,18 @@ class PricePoolService
                 }
             }
 
-            // 3) 不再采用“最近值”兜底，避免 49.9 价池接收 50 元奖品、20 接收 0.01 等错配
-            //    若既未等值命中，也未命中显式区间，则直接归为“待分类”（返回 0）
-            \think\Log::warning('PricePoolService::assignPricePool 未命中等值或显式区间，归类为待分类，返回 0');
+            // 3) 兜底：选择抽奖金额 ≥ 活动价 的最小配置（按升序列表第一个满足条件的配置）
+            foreach ($rows as $row) {
+                $amount = isset($row['lottery_amount']) ? (float)$row['lottery_amount'] : 0.0;
+                if ($amount + $epsilon >= $price) {
+                    $matchedId = (int)$row['id'];
+                    \think\Log::info('PricePoolService::assignPricePool 兜底最小上界匹配到配置ID: ' . $matchedId . ' 金额: ' . $amount . ' (活动价: ' . $price . ')');
+                    return $matchedId;
+                }
+            }
+
+            // 4) 未命中等值、区间或最小上界，归类为“待分类”（返回 0）
+            \think\Log::warning('PricePoolService::assignPricePool 未命中任何规则，归类为待分类，返回 0');
             return 0;
 
         } catch (\Throwable $e) {

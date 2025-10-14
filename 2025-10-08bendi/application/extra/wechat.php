@@ -20,9 +20,8 @@ return array (
     'test_mode' => false,
     'mch_id' => '1726343561',
     'key' => 'L20250911SuccessForever123456789',
-    // 更新为本机项目中的证书路径（Windows）
-    'cert_path' => 'F:\\fuwuqi09-26\\extracted\\cert\\apiclient_cert.pem',
-    'key_path' => 'F:\\fuwuqi09-26\\extracted\\cert\\apiclient_key.pem',
+    'cert_path' => Env::get('wechat.cert_path', '/var/www/html/cert/apiclient_cert.pem'),
+    'key_path' => Env::get('wechat.key_path', '/var/www/html/cert/apiclient_key.pem'),
     'serial_no' => '',
     'apiv3_key' => '',
     // 启用需用户确认收款的V3模式，避免“升级前功能”报错

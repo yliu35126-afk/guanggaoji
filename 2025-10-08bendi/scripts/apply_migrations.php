@@ -110,6 +110,10 @@ $files = [
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_log_archive_tables.sql',
     // 新增：自动归档与清理事件（每日定时）
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'create_log_archarchiving_events.sql',
+    // 新增：禁用使用 /assets/fallback_prizes/ 的占位奖品
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '20251012_001_disable_fallback_prizes.sql',
+    // 新增：核心表结构（设备与奖品）
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '20251013_001_create_core_tables.sql',
 ];
 
 $applied = 0;

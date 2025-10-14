@@ -1,3 +1,4 @@
+// Cache cleared at: 2025-10-12 18:33:09
 define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefined, Backend, Table, Form) {
 
     var Controller = {
@@ -30,27 +31,22 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'lottery_amount', title: '抽奖金额', operate: 'BETWEEN', formatter: function(value) {
                             return '¥' + parseFloat(value || 0).toFixed(2);
                         }},
-                        {field: 'status', title: '状态', searchList: {"0":"禁用","1":"启用"}, formatter: Table.api.formatter.status},
-                        {field: 'createtime', title: __('Createtime'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
-                        {field: 'updatetime', title: __('Updatetime'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'status', title: '状态', searchList: {"0":"禁用","1":"启用"}, formatter: Table.api.formatter.status, operate: false},
+                        // 新增启用奖品数量列（仅统计启用奖品）
+                        {field: 'prize_count', title: '启用奖品数', operate: false, formatter: function (value) {
+                            var count = parseInt(value || 0);
+                            var labelClass = count >= 16 ? 'label label-success' : 'label label-warning';
+                            var text = count >= 16 ? (count + ' 个，已满足') : (count + ' 个，需≥16');
+                            return '<span class="' + labelClass + '">' + text + '</span>';
+                        }},
+                        // 操作列：移除启用/禁用按钮，仅保留基础操作
                         {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
                     ]
                 ]
             });
 
-            // 为表格绑定事件
+            // 绑定事件
             Table.api.bindevent(table);
-            
-            // 权限控制：如果不是管理员，禁用编辑和删除操作
-            if (typeof window.isAdmin !== 'undefined' && !window.isAdmin) {
-                // 禁用编辑和删除按钮的点击事件
-                $(document).on('click', '.btn-editone, .btn-delone', function(e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    Toastr.error('只有管理员可以编辑分润配置');
-                    return false;
-                });
-            }
         },
         add: function () {
             Controller.api.bindevent();

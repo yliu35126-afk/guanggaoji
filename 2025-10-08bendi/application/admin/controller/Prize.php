@@ -20,7 +20,7 @@ class Prize extends Backend
      * @var array
      */
     // protected $noNeedLogin = [];
-       protected $noNeedLogin = [];
+       protected $noNeedLogin = ['checkconsistency'];
 
     /**
      * 登录后无需权限的方法（用于前端筛选与分润相关操作）
@@ -36,7 +36,8 @@ class Prize extends Backend
         'batchProfitManage',
         'useSupplierProduct',
         'getProfitConfigs',
-        'batchAddToMyProducts'
+        'batchAddToMyProducts',
+        'checkConsistency'
     ];
     
     /**
@@ -649,7 +650,7 @@ class Prize extends Backend
     /**
      * 添加奖品到分润配置
      */
-    private function addPrizeToConfig($configId, $prize, $prizeType)
+    public function addPrizeToConfig($configId, $prize, $prizeType)
     {
         try {
             // 获取分润配置
@@ -684,16 +685,17 @@ class Prize extends Backend
             
             // 添加奖品
             $prizeData = [
-                'id' => $prize['id'],
-                'name' => $prize['name'],
-                'original_price' => $prize['original_price'],
-                'activity_price' => $prize['activity_price'],
+                'id' => intval($prize['id']),
+                'name' => (string)($prize['prize_name'] ?? ($prize['name'] ?? '')),
+                'image' => (string)($prize['prize_image'] ?? ($prize['image'] ?? '')),
+                'original_price' => (float)($prize['original_price'] ?? 0),
+                'activity_price' => (float)($prize['activity_price'] ?? 0),
                 'probability' => 10.0, // 默认概率
                 'weight' => 1, // 默认权重
                 'round_quota' => 0, // 默认轮次配额
                 'added_time' => time()
             ];
-            
+
             $configData['prizes'][$prizeType]['data'][] = $prizeData;
             $configData['prizes'][$prizeType]['updated_time'] = time();
             
@@ -999,10 +1001,12 @@ class Prize extends Backend
     public function getProfitConfigs()
     {
         try {
-            // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+            // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
             if (!$this->auth->isSuperAdmin()) {
-                if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
-                    !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+                $isAdmin = \app\common\library\PermissionService::isAdmin($this->auth->id);
+                $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
+                $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);
+                if (!$isAdmin && !$isSupplier && !$isMerchant) {
                     return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
                 }
             }
@@ -1013,31 +1017,46 @@ class Prize extends Backend
                 ->order('lottery_amount ASC')
                 ->select();
             
-            // 为每个配置添加产品数量统计（改为按 prize 表的 profit_config_id 统计，避免与 config_data 口径不一致）
+            // 为每个配置添加产品数量统计（改为按“活动价自动归集”规则统计，避免仅靠 profit_config_id 导致口径不准）
             foreach ($configs as &$config) {
                 $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
                 $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);
+                $isAdmin = \app\common\library\PermissionService::isAdmin($this->auth->id);
 
-                // 基于角色进行统计，防止重复计数
-                if ($this->auth->isSuperAdmin()) {
-                    $productCount = (int)\think\Db::name('prize')
-                        ->where('profit_config_id', intval($config['id']))
-                        ->count();
+                // 基础查询：仅统计启用产品
+                $query = \think\Db::name('prize')->where('status', 'in', ['normal', 1]);
+
+                // 角色过滤
+                if ($this->auth->isSuperAdmin() || $isAdmin) {
+                    // 查看全部，无需附加过滤
                 } elseif ($isMerchant) {
-                    $productCount = (int)\think\Db::name('prize')
-                        ->where('profit_config_id', intval($config['id']))
-                        ->where('merchant_user_id', $this->auth->id)
-                        ->count();
+                    $query = $query->where('merchant_user_id', $this->auth->id);
                 } elseif ($isSupplier) {
-                    $productCount = (int)\think\Db::name('prize')
-                        ->where('profit_config_id', intval($config['id']))
-                        ->where('supplier_user_id', $this->auth->id)
-                        ->count();
+                    $query = $query->where('supplier_user_id', $this->auth->id);
                 } else {
-                    $productCount = 0;
+                    $config['product_count'] = 0;
+                    unset($config['config_data']);
+                    continue;
                 }
 
-                $config['product_count'] = $productCount;
+                // 解析配置的 price_range（如存在），否则按等值金额统计
+                $configData = [];
+                if (!empty($config['config_data'])) {
+                    $tmp = json_decode($config['config_data'], true);
+                    if (is_array($tmp)) { $configData = $tmp; }
+                }
+
+                if (isset($configData['price_range']) && is_array($configData['price_range']) && isset($configData['price_range']['min']) && isset($configData['price_range']['max'])) {
+                    $min = (float)$configData['price_range']['min'];
+                    $max = (float)$configData['price_range']['max'];
+                    $query = $query->where('activity_price', 'between', [$min, $max]);
+                } else {
+                    // 等值匹配，容差处理（如数据库端无 between 容差，改用精确等值）
+                    $amount = (float)$config['lottery_amount'];
+                    $query = $query->where('activity_price', $amount);
+                }
+
+                $config['product_count'] = (int)$query->count();
                 // 移除config_data字段，减少数据传输量
                 unset($config['config_data']);
             }
@@ -1085,6 +1104,9 @@ class Prize extends Backend
                     continue;
                 }
                 
+                // 计算该产品的价池（分润配置）ID，基于活动价自动归类
+                $assignedPoolId = \app\common\service\PricePoolService::assignPricePool((float)($prize['activity_price'] ?? 0));
+                
                 // 检查是否是供应商产品（供应商产品不能被添加到商家产品）
                 if (!empty($prize['supplier_user_id']) && empty($prize['merchant_user_id'])) {
                     // 将供应商产品复制为商家产品
@@ -1093,26 +1115,50 @@ class Prize extends Backend
                     $newPrizeData['merchant_user_id'] = $currentUserId;
                     $newPrizeData['supplier_user_id'] = $prize['supplier_user_id']; // 保留供应商信息
                     $newPrizeData['prize_name'] = $prize['prize_name'] . '（我的产品）';
+                    // 同步写入价池与分润配置
+                    $newPrizeData['profit_config_id'] = $assignedPoolId ?: 0;
+                    $newPrizeData['price_pool'] = $assignedPoolId ?: 0;
                     $newPrizeData['createtime'] = time();
                     $newPrizeData['updatetime'] = time();
                     
-                    $result = \think\Db::name('prize')->insert($newPrizeData);
+                    $result = \think\Db::name('prize')->insertGetId($newPrizeData);
                     if ($result) {
                         $successCount++;
+                        // 同步写入分润配置的奖品展示（商户奖品）
+                        if ($assignedPoolId && intval($assignedPoolId) > 0) {
+                            $newPrizeParam = $newPrizeData;
+                            $newPrizeParam['id'] = intval($result);
+                            $syncRes = $this->addPrizeToConfig(intval($assignedPoolId), $newPrizeParam, 'merchant');
+                            if (!$syncRes['success']) {
+                                $errorMessages[] = "复制产品 {$prize['prize_name']} 成功，但写入分润配置失败：" . $syncRes['message'];
+                            }
+                        }
                     } else {
                         $errorMessages[] = "复制产品 {$prize['prize_name']} 失败";
                     }
                 } else {
-                    // 直接将产品分配给当前用户
+                    // 直接将产品分配给当前用户，并按活动价归池
                     $result = \think\Db::name('prize')
                         ->where('id', $prizeId)
                         ->update([
                             'merchant_user_id' => $currentUserId,
+                            'profit_config_id' => $assignedPoolId ?: 0,
+                            'price_pool' => $assignedPoolId ?: 0,
                             'updatetime' => time()
                         ]);
                     
                     if ($result) {
                         $successCount++;
+                        // 同步写入分润配置的奖品展示（商户奖品）
+                        if ($assignedPoolId && intval($assignedPoolId) > 0) {
+                            $syncRes = $this->addPrizeToConfig(intval($assignedPoolId), $prize, 'merchant');
+                            if (!$syncRes['success']) {
+                                // 重复存在视为可接受，不影响主流程
+                                if (stripos($syncRes['message'], '已存在') === false) {
+                                    $errorMessages[] = "添加产品 {$prize['prize_name']} 成功，但写入分润配置失败：" . $syncRes['message'];
+                                }
+                            }
+                        }
                     } else {
                         $errorMessages[] = "添加产品 {$prize['prize_name']} 失败";
                     }
@@ -1158,5 +1204,79 @@ class Prize extends Backend
             // ignore
         }
         return 'guest';
+    }
+
+    /**
+     * 数据一致性检查
+     * @return \think\Response
+     */
+    public function checkConsistency()
+    {
+        try {
+            // 只允许超级管理员访问
+            if (!$this->auth->isSuperAdmin()) {
+                return json(['code' => 0, 'msg' => '权限不足，只有超级管理员可以执行数据一致性检查']);
+            }
+
+            // 调用数据一致性服务检查所有配置
+            $inconsistencies = \app\common\library\DataConsistencyService::checkConsistency();
+            
+            $issues = [];
+            $fixed = [];
+            $summary = [];
+            
+            if (!empty($inconsistencies)) {
+                // 发现不一致问题，尝试自动修复
+                foreach ($inconsistencies as $inconsistency) {
+                    $configId = $inconsistency['config_id'];
+                    $configName = $inconsistency['config_name'];
+                    
+                    // 记录问题
+                    foreach ($inconsistency['issues'] as $issue) {
+                        $issues[] = "配置{$configId}({$configName}): {$issue}";
+                    }
+                    
+                    // 尝试自动修复
+                    $fixResult = \app\common\library\DataConsistencyService::autoFix($configId);
+                    if ($fixResult) {
+                        $fixed[] = "配置{$configId}({$configName}): 已自动修复数据不一致问题";
+                    }
+                }
+                
+                // 再次检查修复结果
+                $remainingIssues = \app\common\library\DataConsistencyService::checkConsistency();
+                
+                $message = '数据一致性检查完成';
+                $message .= '，发现 ' . count($issues) . ' 个问题';
+                if (!empty($fixed)) {
+                    $message .= '，已自动修复 ' . count($fixed) . ' 个问题';
+                }
+                if (!empty($remainingIssues)) {
+                    $message .= '，仍有 ' . count($remainingIssues) . ' 个问题需要手动处理';
+                }
+                
+                $summary['检查的配置数量'] = count($inconsistencies);
+                $summary['发现的问题数量'] = count($issues);
+                $summary['修复的问题数量'] = count($fixed);
+                $summary['剩余问题数量'] = count($remainingIssues);
+                
+            } else {
+                $message = '数据一致性检查完成，所有配置数据一致性良好';
+                $summary['检查结果'] = '所有配置数据一致';
+            }
+            
+            return json([
+                'code' => 1, 
+                'msg' => $message,
+                'data' => [
+                    'issues' => $issues,
+                    'fixed' => $fixed,
+                    'summary' => $summary
+                ]
+            ]);
+            
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '数据一致性检查异常：' . $e->getMessage()]);
+        }
     }
 }

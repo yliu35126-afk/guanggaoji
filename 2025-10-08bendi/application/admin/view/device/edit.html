@@ -91,7 +91,7 @@
     <div class="form-group">
         <label class="control-label col-xs-12 col-sm-2">{:__('Install_location')}:</label>
         <div class="col-xs-12 col-sm-8">
-            <input id="c-install_location" data-rule="required" class="form-control" name="row[install_location]" type="text" value="{$row.install_location|htmlentities}">
+            <input id="c-install_location" data-rule="required" class="form-control" name="row[install_location]" type="text" value="{$install_location_display|default=$row.install_location|htmlentities}">
         </div>
     </div>
 
@@ -380,9 +380,6 @@
                         </div>
                         <div class="col-md-6">
                             <div class="btn-group">
-                                <button type="button" class="btn btn-success" onclick="quickManagePrizes()" title="管理当前选中专区的奖品">
-                                    <i class="fa fa-gift"></i> 管理奖品
-                                </button>
                                 <button type="button" class="btn btn-warning" onclick="clearAllConfigs()" title="清空所有选择">
                                     <i class="fa fa-trash"></i> 清空
                                 </button>
@@ -490,25 +487,25 @@
                                         <div class="slot-cell" data-position="1" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">0</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="2" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">1</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="3" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">2</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="4" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">3</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -517,7 +514,7 @@
                                         <div class="slot-cell" data-position="16" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">15</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -535,7 +532,7 @@
                                         <div class="slot-cell" data-position="5" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">4</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -544,7 +541,7 @@
                                         <div class="slot-cell" data-position="15" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">14</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -560,7 +557,7 @@
                                         <div class="slot-cell" data-position="6" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">5</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -569,7 +566,7 @@
                                         <div class="slot-cell" data-position="14" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">13</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -585,7 +582,7 @@
                                         <div class="slot-cell" data-position="7" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">6</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -594,7 +591,7 @@
                                         <div class="slot-cell" data-position="13" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">12</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
@@ -612,7 +609,7 @@
                                         <div class="slot-cell" data-position="8" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">7</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -621,25 +618,25 @@
                                         <div class="slot-cell" data-position="12" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">9</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="11" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">10</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="10" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">11</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                         <div class="slot-cell" data-position="9" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
                                             <div style="text-align: center;">
                                                 <div style="font-weight: bold; color: #007bff;">8</div>
-                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -706,9 +703,8 @@ function refreshQrcode() {
     var originalHtml = btn.html();
     btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
     
-    // 调用生成小程序码接口
+    // 调用生成小程序码接口（统一入口文件）
     Fast.api.ajax({
-        // 生成微信小程序码（路由别名为 minicode，兼容本地 index.php 路由）
         url: '/index.php/api/minicode/generate',
         data: {
             device_code: deviceId,
@@ -720,10 +716,37 @@ function refreshQrcode() {
         if (ret.code === 1 && data.qrcode_url) {
             try {
                 var full = Fast.api.cdnurl(data.qrcode_url, true);
-                var $img = $('.qrcode-container img');
-                var $link = $('.qrcode-container a.btn-info');
-                if ($img.length) { $img.attr('src', full); }
-                if ($link.length) { $link.attr('href', full); }
+                var $container = $('.qrcode-container');
+                if ($container.length === 0) {
+                    // 初次无容器：替换警告块为二维码容器
+                    var html = '<div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">'
+                        + '<img src="' + full + '" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />'
+                        + '<div style="margin-top: 10px;">'
+                        + '<small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>'
+                        + '<a href="' + full + '" target="_blank" class="btn btn-xs btn-info">'
+                        + '<i class="fa fa-external-link"></i> 查看大图'
+                        + '</a> '
+                        + '<button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">'
+                        + '<i class="fa fa-refresh"></i> 刷新小程序码'
+                        + '</button>'
+                        + '</div>'
+                        + '</div>';
+                    var $alert = $('.alert.alert-warning');
+                    if ($alert.length) {
+                        $alert.replaceWith(html);
+                    } else {
+                        // 兜底：插入到小程序码表单组
+                        var $group = $('label:contains("设备小程序码:")').closest('.form-group').find('.col-xs-12.col-sm-8');
+                        if ($group.length) {
+                            $group.prepend(html);
+                        }
+                    }
+                } else {
+                    var $img = $container.find('img');
+                    var $link = $container.find('a.btn-info');
+                    if ($img.length) { $img.attr('src', full); }
+                    if ($link.length) { $link.attr('href', full); }
+                }
                 // 展示提示信息（本地演示或接口错误回退）
                 var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
                 if (tips && tips.length) {
@@ -988,6 +1011,13 @@ function showPrizeModal(configId) {
 
 // 刷新小程序码
 function refreshQrcode() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(refreshQrcode, 100);
+        return;
+    }
+    
     var deviceId = $('#c-device_id').val();
     if (!deviceId) {
         Toastr.error('设备ID不能为空');
@@ -999,9 +1029,8 @@ function refreshQrcode() {
     var originalHtml = btn.html();
     btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
     
-    // 调用生成小程序码接口
+    // 调用生成小程序码接口（统一入口文件）
     Fast.api.ajax({
-        // 生成微信小程序码（路由别名为 minicode，兼容本地 index.php 路由）
         url: '/index.php/api/minicode/generate',
         data: {
             device_code: deviceId,
@@ -1013,10 +1042,37 @@ function refreshQrcode() {
         if (ret.code === 1 && data.qrcode_url) {
             try {
                 var full = Fast.api.cdnurl(data.qrcode_url, true);
-                var $img = $('.qrcode-container img');
-                var $link = $('.qrcode-container a.btn-info');
-                if ($img.length) { $img.attr('src', full); }
-                if ($link.length) { $link.attr('href', full); }
+                var $container = $('.qrcode-container');
+                if ($container.length === 0) {
+                    // 初次无容器：替换警告块为二维码容器
+                    var html = '<div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">'
+                        + '<img src="' + full + '" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />'
+                        + '<div style="margin-top: 10px;">'
+                        + '<small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>'
+                        + '<a href="' + full + '" target="_blank" class="btn btn-xs btn-info">'
+                        + '<i class="fa fa-external-link"></i> 查看大图'
+                        + '</a> '
+                        + '<button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">'
+                        + '<i class="fa fa-refresh"></i> 刷新小程序码'
+                        + '</button>'
+                        + '</div>'
+                        + '</div>';
+                    var $alert = $('.alert.alert-warning');
+                    if ($alert.length) {
+                        $alert.replaceWith(html);
+                    } else {
+                        // 兜底：插入到小程序码表单组
+                        var $group = $('label:contains("设备小程序码:")').closest('.form-group').find('.col-xs-12.col-sm-8');
+                        if ($group.length) {
+                            $group.prepend(html);
+                        }
+                    }
+                } else {
+                    var $img = $container.find('img');
+                    var $link = $container.find('a.btn-info');
+                    if ($img.length) { $img.attr('src', full); }
+                    if ($link.length) { $link.attr('href', full); }
+                }
                 // 展示提示信息（本地演示或接口错误回退）
                 var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
                 if (tips && tips.length) {
@@ -1080,13 +1136,16 @@ function renderSelectedConfigs() {
         
         html += '<div class="col-md-6 col-lg-4" style="margin-bottom: 10px;">';
         html += '<div class="well well-sm selected-config-card" data-config-id="' + configId + '" style="margin-bottom: 0; position: relative;">';
-        html += '<button type="button" class="close" onclick="quickRemoveConfig(\'' + configId + '\')" style="position: absolute; top: 5px; right: 8px;">&times;</button>';
-        html += '<div style="padding-right: 20px;">';
+// 恢复关闭按钮用于移除价格专区（不涉及禁用配置，仅移除当前设备的选择）
+html += '<button type="button" class="close" onclick="quickRemoveConfig(\'' + configId + '\')" style="position: absolute; top: 5px; right: 8px;" title="移除该价格专区">&times;</button>';
+html += '<div style="padding-right: 20px;">';
         html += '<strong>' + configName + '</strong><br>';
         html += '<small class="text-muted">' + configAmount + '</small><br>';
         html += '<div class="btn-group btn-group-xs" style="margin-top: 5px;">';
-        html += '<button type="button" class="btn btn-primary" onclick="showPrizeModal(\'' + configId + '\')" title="管理奖品">';
-        html += '<i class="fa fa-gift"></i> 奖品</button>';
+        html += '<button type="button" class="btn btn-success" onclick="showPrizeModal(\'' + configId + '\')" title="管理奖品">';
+        html += '<i class="fa fa-gift"></i> 奖品管理</button>';
+        html += '<button type="button" class="btn btn-primary btn-xs" onclick="setProfitConfigDefault(\'' + configId + '\')" title="设为默认">';
+        html += '<i class="fa fa-star"></i> 默认</button>';
         html += '</div>';
         html += '</div>';
         html += '</div>';
@@ -1147,6 +1206,28 @@ function quickRemoveConfig(configId) {
     renderSelectedConfigs();
     updateCurrentProfitConfig();
     
+    // 若删除的是当前高亮或当前高亮已不存在，自动切换到剩余选择中的最后一个
+    try {
+        var selectedOptions = $('#c-profit_config_id').val() || [];
+        var needFallback = (!window.currentConfigId) || (String(window.currentConfigId) === String(configId)) || ($('.selected-config-card[data-config-id="' + window.currentConfigId + '"]').length === 0);
+        if (needFallback && selectedOptions.length > 0) {
+            var fallbackId = selectedOptions[selectedOptions.length - 1];
+            window.currentConfigId = String(fallbackId);
+            window.currentProfitConfigId = String(fallbackId);
+            var option = $('#c-profit_config_id option[value="' + fallbackId + '"]');
+            var txt = option.text() || '';
+            var name = txt.split(' - ')[0] || ('配置ID ' + fallbackId);
+            var amtTxt = (txt.split(' - ')[1] || '').replace(/[¥￥]/g, '').trim();
+            var amount = parseFloat(amtTxt);
+            if (isNaN(amount)) { amount = null; }
+            highlightCurrentConfig(String(fallbackId), { config_name: name, lottery_amount: amount });
+            updatePrizePreviewForConfig();
+        } else if (selectedOptions.length === 0) {
+            window.currentConfigId = null;
+            window.currentProfitConfigId = null;
+        }
+    } catch (e) { /* noop */ }
+    
     Toastr.success('价格专区移除成功');
 }
 
@@ -1166,6 +1247,16 @@ function clearAllConfigs() {
     
     renderSelectedConfigs();
     updateCurrentProfitConfig();
+    
+    // 清空时移除高亮状态并刷新预览提示
+    window.currentConfigId = null;
+    window.currentProfitConfigId = null;
+    try {
+        var $cards = $('.selected-config-card');
+        $cards.removeClass('current');
+        $cards.find('.current-badge,.current-banner').remove();
+        updatePrizePreviewForConfig();
+    } catch (e) { /* noop */ }
     
     Toastr.success('已清空所有配置');
 }
@@ -1206,6 +1297,87 @@ function updateQuickSelect() {
 
 // 兼容旧函数名
 function addProfitConfig() { quickAddConfig(); }
+
+// 刷新分润配置下拉框数据
+function refreshProfitConfigOptions() {
+    Fast.api.ajax({
+        url: '/gWRGDVqZTd.php?s=admin/device/getprofitconfigs',
+        type: 'GET'
+    }, function(data, ret) {
+        if (data && data.list) {
+            // 更新隐藏的原始select
+            var $originalSelect = $('#c-profit_config_id');
+            var $quickSelect = $('#quick-config-select');
+            
+            // 保存当前选中的配置IDs
+            var selectedIds = [];
+            $originalSelect.find('option:selected').each(function() {
+                selectedIds.push($(this).val());
+            });
+            
+            // 清空并重新填充选项
+            $originalSelect.empty();
+            $quickSelect.find('option:not(:first)').remove(); // 保留第一个默认选项
+            
+            // 添加新的选项
+            $.each(data.list, function(index, config) {
+                var optionText = config.config_name + ' - ￥' + parseFloat(config.lottery_amount).toFixed(2);
+                
+                // 添加到原始select
+                var $option = $('<option></option>')
+                    .attr('value', config.id)
+                    .text(optionText);
+                if (selectedIds.indexOf(config.id.toString()) !== -1) {
+                    $option.attr('selected', 'selected');
+                }
+                $originalSelect.append($option);
+                
+                // 添加到快速选择下拉框
+                var $quickOption = $('<option></option>')
+                    .attr('value', config.id)
+                    .attr('data-name', config.config_name)
+                    .attr('data-amount', config.lottery_amount)
+                    .text(optionText);
+                $quickSelect.append($quickOption);
+            });
+            
+            // 刷新完成后重新渲染已选择的配置
+            renderSelectedConfigs();
+        }
+    }, function(data, ret) {
+        console.error('刷新分润配置列表失败:', ret.msg);
+    });
+}
+
+// 设置分润配置为默认
+function setProfitConfigDefault(configId) {
+    if (!configId) {
+        Toastr.error('配置ID不能为空');
+        return;
+    }
+    
+    if (!confirm('确定要将此配置设为默认吗？')) {
+        return;
+    }
+    
+    Fast.api.ajax({
+        url: 'profitconfig/setdefault',
+        data: {ids: configId},
+        type: 'POST'
+    }, function(data, ret) {
+        Toastr.success('设置默认成功');
+        // 刷新下拉框数据并重新渲染配置列表
+        refreshProfitConfigOptions();
+        renderSelectedConfigs();
+    }, function(data, ret) {
+        Toastr.error(ret.msg || '设置默认失败');
+    });
+}
+
+// 下架分润配置功能已取消，保留占位函数避免未定义错误
+function disableProfitConfig(configId) {
+    Toastr.warning('禁用/下架功能已移除');
+}
 function removeProfitConfig(configId) { quickRemoveConfig(configId); }
 function renderProfitConfigEntries() { renderSelectedConfigs(); }
 
@@ -1310,10 +1482,12 @@ function highlightCurrentConfig(configId, info) {
     var $target = $cards.filter('[data-config-id="' + configId + '"]');
     if ($target.length) {
         $target.addClass('current');
-        $target.append('<span class="label label-warning current-badge"><i class="fa fa-mobile"></i> 当前APP展示</span>');
-        var text = 'APP: ' + (info && info.config_name ? info.config_name : ('配置ID ' + configId));
-        if (info && info.lottery_amount) { text += ' · ¥' + parseFloat(info.lottery_amount).toFixed(2); }
-        $target.append('<div class="current-banner">' + text + '</div>');
+        // 统一显示文案：兜底类名称改为“默认演示”，避免重复叠加
+        var name = info && info.config_name ? info.config_name : ('配置ID ' + configId);
+        if (/兜底|系统兜底|fallback/i.test(name)) { name = '默认演示'; }
+        var price = (info && info.lottery_amount) ? (' · ¥' + parseFloat(info.lottery_amount).toFixed(2)) : '';
+        // 仅保留一个高亮徽标，不再追加 current-banner
+        $target.append('<span class="label label-warning current-badge"><i class="fa fa-mobile"></i> 当前APP展示：' + name + price + '</span>');
     }
 }
 
@@ -1846,7 +2020,7 @@ function updateSlotMachine() {
         var sortValue = positionToSort[position];
         cell.innerHTML = '<div style="text-align: center;">' +
             '<div style="font-weight: bold; color: #007bff;">' + sortValue + '</div>' +
-            '<div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>' +
+            '<div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>' +
             '</div>';
         cell.style.backgroundColor = 'white';
         cell.style.borderColor = '#007bff';
@@ -1906,7 +2080,7 @@ function fillSelectedPrizes(prizes, positionToSort) {
                     newMapping[posStr] = prizeId;
                 }
             } else {
-                // 否则分配到第一个空位置
+                // 否则分配到第一个空格子
                 for (var i = 1; i <= 16; i++) {
                     var posStr = i.toString();
                     if (!newMapping[posStr]) {
@@ -2052,11 +2226,11 @@ function clearAllSlots() {
         
         cell.innerHTML = '<div style="text-align: center;">' +
             '<div style="font-weight: bold; color: #007bff;">' + position + '</div>' +
-            '<div class="slot-prize-name" style="font-size: 8px; color: #999;">空位</div>' +
+            '\x3Cdiv class="slot-prize-name" style="font-size: 8px; color: #999;"\x3E\x3C/div\x3E' +
             '</div>';
         cell.style.backgroundColor = 'white';
         cell.style.borderColor = '#007bff';
-        cell.title = '空位置';
+        cell.title = '';
     });
     console.log('clearAllSlots 完成，重置了', allCells.length, '个格子');
 }
@@ -2104,11 +2278,11 @@ function fillConfigPrizes(prizeList, positionToSort) {
     
     console.log('可用格子数量:', availableSlots.length);
     
-    // 按照选择顺序将奖品填入空位
+    // 按照选择顺序将奖品填入空格子
     prizeList.forEach(function(prize, index) {
         console.log('处理奖品', index, ':', prize);
         
-        // 如果还有可用格子，就填入下一个空位
+        // 如果还有可用格子，就填入下一个空格子
         if (index < availableSlots.length && index < 16) {
             var slot = availableSlots[index];
             var targetCell = slot.element;
@@ -2405,13 +2579,49 @@ function removePrize(index) {
         return;
     }
     
+    // 获取要删除的奖品信息
+    var prizeToRemove = selectedPrizes[index];
+    console.log('准备删除奖品:', prizeToRemove);
+    
+    // 从selectedPrizes数组中删除
     selectedPrizes.splice(index, 1);
+    
+    // 同步更新configPrizes - 关键修复点
+    if (window.currentConfigId && configPrizes[window.currentConfigId]) {
+        // 从configPrizes中也删除对应的奖品
+        configPrizes[window.currentConfigId] = configPrizes[window.currentConfigId].filter(function(prize) {
+            return prize.id !== prizeToRemove.id;
+        });
+        console.log('已从configPrizes中删除奖品:', prizeToRemove.id);
+    }
+    
+    // 同步更新位置映射 - 关键修复点
+    if (typeof window.editSlotMapping !== 'undefined' && prizeToRemove) {
+        // 从位置映射中删除对应的奖品
+        Object.keys(window.editSlotMapping).forEach(function(position) {
+            if (window.editSlotMapping[position] === prizeToRemove.id) {
+                delete window.editSlotMapping[position];
+                console.log('已从位置映射中删除奖品:', prizeToRemove.id, '位置:', position);
+            }
+        });
+    }
+    
+    // 更新选择数量显示
     updateSelectedCount();
     
     // 重新渲染奖品列表
     var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
     var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
     loadAllPrizes(supplierIds, merchantId);
+    
+    // 重新更新预览格子，确保删除的奖品从预览中消失
+    if (typeof fillConfigPrizes === 'function') {
+        fillConfigPrizes(selectedPrizes, getPositionToSortMapping());
+    }
+    
+    console.log('奖品删除完成，当前selectedPrizes:', selectedPrizes);
+    console.log('当前configPrizes[' + window.currentConfigId + ']:', configPrizes[window.currentConfigId]);
+    console.log('当前位置映射:', window.editSlotMapping);
 }
 
 // 页面初始化和事件绑定
@@ -2514,6 +2724,11 @@ function loadCities(provinceCode) {
     // 更新省份名称
     var provinceName = $('#c-province_code option:selected').text();
     $('#c-province_name').val(provinceName);
+    // 同步中文地区到安装位置
+    if (typeof updateInstallLocationFromNames === 'function') { updateInstallLocationFromNames(); }
+
+    // 记录当前已选城市（如IP/WiFi识别或历史数据已设置）
+    var currentCityCode = $('#c-city_code').val();
     
     // 加载城市列表
     Fast.api.ajax({
@@ -2528,13 +2743,24 @@ function loadCities(provinceCode) {
             }
         }
         $('#c-city_code').html(html);
+        // 优先恢复之前的城市选择；若无，则当仅有一个城市时自动选择该城市
+        if (currentCityCode) {
+            $('#c-city_code').val(currentCityCode);
+            $('#c-city_name').val($('#c-city_code option:selected').text());
+        } else if (data && data.length === 1) {
+            $('#c-city_code').val(data[0].code);
+            $('#c-city_name').val(data[0].name);
+        }
         $('#c-city_code').selectpicker('refresh');
         
-        // 清空区县
+        // 清空区县并根据当前城市自动加载区县
         $('#c-district_code').html('<option value="">请选择区县</option>');
         $('#c-district_code').selectpicker('refresh');
-        $('#c-city_name').val('');
         $('#c-district_name').val('');
+        var cityCodeForDistrict = $('#c-city_code').val();
+        if (cityCodeForDistrict) {
+            loadDistricts(cityCodeForDistrict);
+        }
     });
 }
 
@@ -2555,6 +2781,9 @@ function loadDistricts(cityCode) {
     // 更新城市名称
     var cityName = $('#c-city_code option:selected').text();
     $('#c-city_name').val(cityName);
+
+    // 记录当前区县（如历史数据已设置）
+    var currentDistrictCode = $('#c-district_code').val();
     
     // 加载区县列表
     Fast.api.ajax({
@@ -2569,8 +2798,17 @@ function loadDistricts(cityCode) {
             }
         }
         $('#c-district_code').html(html);
+        // 恢复区县选择；若无，则当仅有一个区县时自动选择
+        if (currentDistrictCode) {
+            $('#c-district_code').val(currentDistrictCode);
+            $('#c-district_name').val($('#c-district_code option:selected').text());
+        } else if (data && data.length === 1) {
+            $('#c-district_code').val(data[0].code);
+            $('#c-district_name').val(data[0].name);
+        }
         $('#c-district_code').selectpicker('refresh');
-        $('#c-district_name').val('');
+        // 同步中文地区到安装位置
+        if (typeof updateInstallLocationFromNames === 'function') { updateInstallLocationFromNames(); }
     });
 }
 
@@ -2591,4 +2829,34 @@ function updateDistrictName(districtCode) {
     var districtName = $('#c-district_code option:selected').text();
     $('#c-district_name').val(districtName);
 }
+
+// 同步“铺设备位置”为中文地区串
+function updateInstallLocationFromNames() {
+    var p = $('#c-province_name').val() || '';
+    var c = $('#c-city_name').val() || '';
+    var d = $('#c-district_name').val() || '';
+    var parts = [];
+    if (p.trim()) parts.push(p.trim());
+    if (c.trim()) parts.push(c.trim());
+    if (d.trim()) parts.push(d.trim());
+    if (parts.length > 0) {
+        $('#c-install_location').val(parts.join(' '));
+    }
+}
+
+// 页面初始化：若已识别到省份但城市为空，自动加载城市；若已识别到城市但区县为空，自动加载区县
+$(function(){
+    var provinceCode = $('#c-province_code').val();
+    var cityCode = $('#c-city_code').val();
+    var districtCode = $('#c-district_code').val();
+    if (provinceCode && (!cityCode || $('#c-city_code option').length <= 1)) {
+        loadCities(provinceCode);
+    }
+    var cityCodeAfter = $('#c-city_code').val();
+    if (cityCodeAfter && (!districtCode || $('#c-district_code option').length <= 1)) {
+        loadDistricts(cityCodeAfter);
+    }
+    // 进入页面尝试用已有的省市区名称同步一次安装位置
+    updateInstallLocationFromNames();
+});
 </script>

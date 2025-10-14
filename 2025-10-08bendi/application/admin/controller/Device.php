@@ -17,6 +17,40 @@ class Device extends Backend
 {
 
     /**
+     * 获取分润配置列表（AJAX接口）
+     */
+    public function getprofitconfigs()
+    {
+        if (!$this->request->isAjax()) {
+            $this->error(__('Invalid request'));
+        }
+        
+        // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
+        if (!$this->auth->isSuperAdmin()) {
+            $uid = $this->auth->id;
+            $isAdmin = \app\common\library\PermissionService::isAdmin($uid);
+            $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($uid);
+            if (!$isAdmin && !$isSupplier && !$isMerchant) {
+                $this->error('没有权限访问此功能');
+            }
+        }
+        
+        try {
+            // 获取分润配置列表
+            $profitConfigList = Db::name('profit_config')
+                ->where('status', 1)
+                ->field('id,config_name,lottery_amount,config_data')
+                ->order('id desc')
+                ->select();
+            
+            $this->success('获取成功', null, ['list' => $profitConfigList]);
+        } catch (\Exception $e) {
+            $this->error('获取分润配置列表失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Device模型对象
      * @var \app\admin\model\Device
      */
@@ -302,6 +336,22 @@ class Device extends Backend
             $province = isset($row['province_name']) ? trim($row['province_name']) : '';
             $city     = isset($row['city_name']) ? trim($row['city_name']) : '';
             $district = isset($row['district_name']) ? trim($row['district_name']) : '';
+            // 当名称为空但已有地区code时，回填中文名称，避免展示原始WiFi/IP
+            try {
+                if ($province === '' && !empty($row['province_code'])) {
+                    $pname = \think\Db::name('area')->where('id', (int)$row['province_code'])->value('name');
+                    if ($pname) { $province = $row['province_name'] = trim($pname); }
+                }
+                if ($city === '' && !empty($row['city_code'])) {
+                    $cname = \think\Db::name('area')->where('id', (int)$row['city_code'])->value('name');
+                    if ($cname) { $city = $row['city_name'] = trim($cname); }
+                }
+                if ($district === '' && !empty($row['district_code'])) {
+                    $dname = \think\Db::name('area')->where('id', (int)$row['district_code'])->value('name');
+                    if ($dname) { $district = $row['district_name'] = trim($dname); }
+                }
+            } catch (\Throwable $e) { /* 忽略名称回填异常 */ }
+
             if ($province !== '' || $city !== '' || $district !== '') {
                 $installDisplay = trim(implode(' ', array_filter([$province, $city, $district])));
             }
@@ -399,24 +449,18 @@ class Device extends Backend
         // 调试：记录接收到的数据
         error_log('Device add - 接收到的参数: ' . json_encode($params));
         
-        // 处理抽奖金额数组
+        // 处理抽奖金额数组（仅保留 0.01 专区）
         if (isset($params['lottery_amounts']) && is_array($params['lottery_amounts'])) {
-            // 新格式：带id、金额和多个奖品(含概率)的对象数组
             $amounts = [];
             foreach ($params['lottery_amounts'] as $id => $item) {
                 if (is_array($item) && isset($item['amount']) && $item['amount'] !== '' && $item['amount'] > 0) {
                     $amountConfig = [
                         'id' => (int)$id,
-                        // 统一保存为两位小数，避免 39.9 与 39.90 不一致
                         'amount' => number_format((float)$item['amount'], 2, '.', ''),
                         'prizes' => []
                     ];
-                    
-                    // 处理奖品配置（支持多个奖品及概率）
                     if (isset($item['prize_id']) && !empty($item['prize_id'])) {
                         $prizeData = $item['prize_id'];
-                        
-                        // 如果是JSON字符串，解析为数组（新的多奖品格式）
                         if (is_string($prizeData) && strpos($prizeData, '[') === 0) {
                             $prizesArray = json_decode($prizeData, true);
                             if (is_array($prizesArray)) {
@@ -430,24 +474,48 @@ class Device extends Backend
                                 }
                             }
                         } else {
-                            // 兼容旧的单奖品格式
                             $amountConfig['prizes'][] = [
                                 'id' => (int)$prizeData,
                                 'name' => isset($item['prize_name']) ? $item['prize_name'] : '',
-                                'probability' => 100.0, // 单奖品默认100%概率
+                                'probability' => 100.0,
                                 'type' => isset($item['prize_type']) ? $item['prize_type'] : ''
                             ];
                         }
                     }
-                    
                     $amounts[] = $amountConfig;
                 }
             }
+            // 保留用户提交的所有金额配置
             $params['lottery_amounts'] = json_encode($amounts, JSON_UNESCAPED_UNICODE);
-            error_log('Device add - 处理后的lottery_amounts: ' . $params['lottery_amounts']);
         } else {
-            $params['lottery_amounts'] = json_encode([]);
-            error_log('Device add - 未收到lottery_amounts或格式错误，设置为空数组');
+            // 未提交则保存为空数组，避免强制覆盖
+            $params['lottery_amounts'] = json_encode([], JSON_UNESCAPED_UNICODE);
+        }
+        // 保存用户选择的分润配置IDs（支持多选），不再强制追加默认ID
+        if (isset($params['profit_config_ids'])) {
+            if (is_array($params['profit_config_ids'])) {
+                $ids = array_values(array_unique(array_map(function($v){ return intval($v); }, $params['profit_config_ids'])));
+                $ids = array_values(array_filter($ids, function($v){ return $v > 0; }));
+                sort($ids);
+                $params['profit_config_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
+            } else if (is_string($params['profit_config_ids'])) {
+                $decoded = json_decode($params['profit_config_ids'], true);
+                if (is_array($decoded)) {
+                    $ids = array_values(array_unique(array_map(function($v){ return intval($v); }, $decoded)));
+                    $ids = array_values(array_filter($ids, function($v){ return $v > 0; }));
+                    sort($ids);
+                    $params['profit_config_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
+                } else {
+                    $n = intval($params['profit_config_ids']);
+                    $arr = $n > 0 ? [$n] : [];
+                    sort($arr);
+                    $params['profit_config_ids'] = json_encode($arr, JSON_UNESCAPED_UNICODE);
+                }
+            } else {
+                $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
+            }
+        } else {
+            $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
         }
         
         if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
@@ -740,6 +808,10 @@ class Device extends Backend
             
             // 根据用户角色添加过滤条件
             $model = $this->addRoleFilter($this->model);
+            
+            // 隐藏系统兜底/受保护设备：管理员也不可见
+            $model = $model->where('device_id', '<>', 'DEV_TEST_DEFAULT')
+                           ->where('is_system_protected', '<>', 1);
 
             // 全局排序优化：将在线设备置顶（在SQL层按在线device_id优先）
             try {
@@ -902,6 +974,12 @@ class Device extends Backend
             if (!\app\common\library\PermissionService::canAccessDevice($row, $this->auth->id)) {
                 $this->error(__('You have no permission'));
             }
+        }
+        
+        // 系统保护：禁止编辑兜底设备或受保护设备（管理员也不可编辑）
+        $isProtectedDevice = isset($row['is_system_protected']) ? intval($row['is_system_protected']) === 1 : false;
+        if ((isset($row['device_id']) && $row['device_id'] === 'DEV_TEST_DEFAULT') || $isProtectedDevice) {
+            $this->error('系统设备不可编辑', url('device/index'));
         }
         
         if (false === $this->request->isPost()) {
@@ -1067,23 +1145,18 @@ class Device extends Backend
             }
         }
         
-        // 处理抽奖金额数组
+        // 处理抽奖金额数组（保留用户提交的所有金额与奖品）
         if (isset($params['lottery_amounts']) && is_array($params['lottery_amounts'])) {
-            // 新格式：带id、金额和多个奖品(含概率)的对象数组
             $amounts = [];
             foreach ($params['lottery_amounts'] as $id => $item) {
                 if (is_array($item) && isset($item['amount']) && $item['amount'] !== '' && $item['amount'] > 0) {
                     $amountConfig = [
                         'id' => (int)$id,
-                        'amount' => $item['amount'],
+                        'amount' => number_format((float)$item['amount'], 2, '.', ''),
                         'prizes' => []
                     ];
-                    
-                    // 处理奖品配置（支持多个奖品及概率）
                     if (isset($item['prize_id']) && !empty($item['prize_id'])) {
                         $prizeData = $item['prize_id'];
-                        
-                        // 如果是JSON字符串，解析为数组（新的多奖品格式）
                         if (is_string($prizeData) && strpos($prizeData, '[') === 0) {
                             $prizesArray = json_decode($prizeData, true);
                             if (is_array($prizesArray)) {
@@ -1097,29 +1170,47 @@ class Device extends Backend
                                 }
                             }
                         } else {
-                            // 兼容旧的单奖品格式
                             $amountConfig['prizes'][] = [
                                 'id' => (int)$prizeData,
                                 'name' => isset($item['prize_name']) ? $item['prize_name'] : '',
-                                'probability' => 100.0, // 单奖品默认100%概率
+                                'probability' => 100.0,
                                 'type' => isset($item['prize_type']) ? $item['prize_type'] : ''
                             ];
                         }
                     }
-                    
                     $amounts[] = $amountConfig;
                 }
             }
             $params['lottery_amounts'] = json_encode($amounts, JSON_UNESCAPED_UNICODE);
         } else {
-            $params['lottery_amounts'] = json_encode([]);
+            $params['lottery_amounts'] = json_encode([], JSON_UNESCAPED_UNICODE);
         }
         
-        // 处理分润配置IDs数组
-        if (isset($params['profit_config_ids']) && is_array($params['profit_config_ids'])) {
-            $params['profit_config_ids'] = json_encode($params['profit_config_ids']);
+        // 保存用户选择的分润配置IDs（支持多选），不再强制追加默认ID
+        if (isset($params['profit_config_ids'])) {
+            if (is_array($params['profit_config_ids'])) {
+                $ids = array_values(array_unique(array_map(function($v){ return intval($v); }, $params['profit_config_ids'])));
+                $ids = array_values(array_filter($ids, function($v){ return $v > 0; }));
+                sort($ids);
+                $params['profit_config_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
+            } else if (is_string($params['profit_config_ids'])) {
+                $decoded = json_decode($params['profit_config_ids'], true);
+                if (is_array($decoded)) {
+                    $ids = array_values(array_unique(array_map(function($v){ return intval($v); }, $decoded)));
+                    $ids = array_values(array_filter($ids, function($v){ return $v > 0; }));
+                    sort($ids);
+                    $params['profit_config_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
+                } else {
+                    $n = intval($params['profit_config_ids']);
+                    $arr = $n > 0 ? [$n] : [];
+                    sort($arr);
+                    $params['profit_config_ids'] = json_encode($arr, JSON_UNESCAPED_UNICODE);
+                }
+            } else {
+                $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
+            }
         } else {
-            $params['profit_config_ids'] = json_encode([]);
+            $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
         }
         
         // 处理多选奖品供应商IDs数组
@@ -1145,7 +1236,8 @@ class Device extends Backend
                 $validation = \app\admin\service\AgentRegionService::validateRegionAgents($provinceCode, $cityCode, $districtCode);
                 if (isset($validation['valid']) && !$validation['valid']) {
                     $missing = isset($validation['missing']) && is_array($validation['missing']) ? implode('、', $validation['missing']) : '地区代理配置不完整';
-                    $this->error('地区代理未设置或不存在：' . $missing);
+                    // 放宽校验：不再阻断保存，记录警告并继续按已存在的代理进行绑定
+                    \think\Log::warning('Device::edit 地区代理未设置或不存在：' . $missing);
                 }
 
                 // 自动绑定各级代理到设备（用于分润参与人）
@@ -1155,8 +1247,8 @@ class Device extends Backend
                 if (isset($agentsMap['quxian_daili'])){ $params['quxian_daili_id']= $agentsMap['quxian_daili']; }
             }
         } catch (\Throwable $e) {
-            // 校验/自动绑定过程异常时，给出明确错误
-            $this->error('地区与代理联动失败：' . $e->getMessage());
+            // 校验/自动绑定过程异常时，仅记录日志并允许保存继续，避免影响用户体验
+            \think\Log::error('Device::edit 地区与代理联动异常：' . $e->getMessage());
         }
 
         // —— 保存前校验：如存在奖品配置，则必须选择至少一个价格专区（分润配置） ——
@@ -1609,7 +1701,12 @@ class Device extends Backend
             }
 
             if (!empty($result['success'])) {
-                return json(['code' => 1, 'msg' => null, 'data' => $result['data'] ?? []]);
+                // 服务层可能返回告警信息（例如剔除失效奖品），前端需要明确提示
+                $msg = isset($result['message']) && $result['message'] !== '' ? (string)$result['message'] : null;
+                if (isset($result['data']['removed_invalid_ids']) && is_array($result['data']['removed_invalid_ids']) && count($result['data']['removed_invalid_ids']) > 0) {
+                    $msg = ($msg ? $msg . '；' : '') . '部分奖品已失效，已自动剔除：' . implode(',', $result['data']['removed_invalid_ids']);
+                }
+                return json(['code' => 1, 'msg' => $msg, 'data' => $result['data'] ?? []]);
             }
 
             return json(['code' => 0, 'msg' => ($result['message'] ?? '保存失败') . ' [' . $traceId . ']', 'data' => []]);

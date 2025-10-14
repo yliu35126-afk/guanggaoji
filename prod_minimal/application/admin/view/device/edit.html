@@ -1,0 +1,2862 @@
+<form id="edit-form" class="form-horizontal" role="form" data-toggle="validator" method="POST" action="" style="max-width: 1100px; margin: 0 auto;">
+    <input type="hidden" name="row[id]" value="{$row.id}" />
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Device_id')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-device_id" class="form-control" type="text" value="{$row.device_id|htmlentities}" readonly style="background-color: #f5f5f5;">
+            <span class="help-block">设备ID不可修改</span>
+        </div>
+    </div>
+
+    <div class="form-group">
+<label class="control-label col-xs-12 col-sm-2">设备小程序码:</label>
+        <div class="col-xs-12 col-sm-8">
+            {if condition="$qrcodeUrl"}
+            <div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">
+<img src="{:cdnurl($qrcodeUrl, true)}" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />
+                <div style="margin-top: 10px;">
+                    <small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>
+                    <a href="{:cdnurl($qrcodeUrl, true)}" target="_blank" class="btn btn-xs btn-info">
+                        <i class="fa fa-external-link"></i> 查看大图
+                    </a>
+                    <button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">
+<i class="fa fa-refresh"></i> 刷新小程序码
+                    </button>
+                </div>
+            </div>
+            {else}
+            <div class="alert alert-warning">
+<i class="fa fa-warning"></i> 小程序码生成失败，请检查微信小程序配置
+                <button type="button" class="btn btn-xs btn-primary" onclick="refreshQrcode()" style="margin-left: 10px;">
+                    <i class="fa fa-refresh"></i> 重新生成
+                </button>
+            </div>
+            {/if}
+        </div>
+    </div>
+
+    <!-- 分享朋友圈设置 -->
+    <div class="panel panel-default" style="margin-top: 20px;">
+        <div class="panel-heading">
+            <h3 class="panel-title">
+                <i class="fa fa-share-alt"></i> 分享设置
+            </h3>
+        </div>
+        <div class="panel-body">
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">分享媒体文件:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <div class="input-group">
+                        <input id="c-share_media_url" class="form-control" name="row[share_media_url]" type="text" value="{$row.share_media_url|htmlentities}" placeholder="请上传图片或视频文件用于朋友圈分享">
+                        <div class="input-group-btn">
+                            <button id="plupload-share-media" type="button" class="btn btn-danger plupload" data-input-id="c-share_media_url" data-mimetype="image/gif,image/jpeg,image/png,image/jpg,image/bmp,video/mp4,video/avi,video/mov" data-multiple="false" data-preview-id="p-share-media">
+                                <i class="fa fa-upload"></i> {:__('Upload')}
+                            </button>
+                        </div>
+                    </div>
+                    <ul class="row list-inline plupload-preview" id="p-share-media">
+                        {if condition="$row.share_media_url"}
+                        <li>
+                            {if condition="stripos($row.share_media_url, '.mp4') !== false || stripos($row.share_media_url, '.avi') !== false || stripos($row.share_media_url, '.mov') !== false"}
+                            <video src="{$row.share_media_url}" style="max-width: 100px; max-height: 100px;" controls></video>
+                            {else}
+                            <img src="{$row.share_media_url}" alt="分享媒体" style="max-width: 100px; max-height: 100px;" class="img-responsive">
+                            {/if}
+                        </li>
+                        {/if}
+                    </ul>
+                    <span class="help-block">用户分享到朋友圈时显示的图片或视频</span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">分享标题:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <input id="c-share_title" class="form-control" name="row[share_title]" type="text" value="{$row.share_title|htmlentities}" placeholder="请输入分享标题，如：快来玩抓娃娃机！">
+                    <span class="help-block">用户分享时的标题，简洁有吸引力</span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">分享文案:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <textarea id="c-share_text" class="form-control" name="row[share_text]" rows="4" placeholder="请输入分享到朋友圈的文案内容...">{$row.share_text|htmlentities}</textarea>
+                    <span class="help-block">用户分享到朋友圈时的文案内容，支持换行和表情符号</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Install_location')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-install_location" data-rule="required" class="form-control" name="row[install_location]" type="text" value="{$install_location_display|default=$row.install_location|htmlentities}">
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">抽奖模式:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-probability_type" name="row[probability_type]" type="hidden" value="{$row.probability_type|default='0'}">
+            <input id="c-lottery_mode" name="row[lottery_mode]" type="hidden" value="{$row.lottery_mode|default='random'}">
+            <style>
+                .lottery-mode-group {
+                    display: flex;
+                    width: 100%;
+                    border-radius: 6px;
+                    overflow: hidden;
+                    box-shadow: 0 2px 4px rgba(0,123,255,0.2);
+                }
+                .lottery-mode-btn {
+                    flex: 1;
+                    padding: 12px 15px;
+                    border: 2px solid #007bff;
+                    background: white;
+                    color: #007bff;
+                    text-align: center;
+                    cursor: pointer;
+                    transition: all 0.3s ease;
+                    font-weight: 500;
+                    font-size: 13px;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    justify-content: center;
+                    position: relative;
+                    user-select: none;
+                    -webkit-user-select: none;
+                    -moz-user-select: none;
+                    -ms-user-select: none;
+                    min-height: 70px;
+                }
+                .lottery-mode-btn:not(:last-child) {
+                    border-right: 1px solid #007bff;
+                }
+                .lottery-mode-btn.active {
+                    background: #007bff;
+                    color: white;
+                    box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+                }
+                .lottery-mode-btn:hover:not(.active) {
+                    background: #f8f9fa;
+                    transform: translateY(-1px);
+                }
+                .lottery-mode-btn:active {
+                    transform: translateY(0);
+                    box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
+                }
+                .lottery-mode-btn i {
+                    font-size: 18px;
+                    margin-bottom: 4px;
+                }
+                .lottery-mode-btn .mode-title {
+                    font-weight: bold;
+                    margin-bottom: 2px;
+                }
+                .lottery-mode-btn .mode-desc {
+                    font-size: 10px;
+                    opacity: 0.8;
+                    line-height: 1.2;
+                }
+            </style>
+            <script>
+                function selectLotteryMode(probabilityType, lotteryMode, element) {
+                    console.log('选择抽奖模式:', probabilityType, lotteryMode);
+                    
+                    // 设置隐藏字段值
+                    document.getElementById('c-probability_type').value = probabilityType;
+                    document.getElementById('c-lottery_mode').value = lotteryMode;
+                    
+                    // 移除所有active状态
+                    var allBtns = document.querySelectorAll('.lottery-mode-btn');
+                    for (var i = 0; i < allBtns.length; i++) {
+                        allBtns[i].classList.remove('active');
+                    }
+                    
+                    // 为当前按钮添加active状态
+                    element.classList.add('active');
+                    
+                    console.log('设置完成 - probability_type:', document.getElementById('c-probability_type').value, 'lottery_mode:', document.getElementById('c-lottery_mode').value);
+                }
+                
+                // 页面加载时设置初始状态
+                document.addEventListener('DOMContentLoaded', function() {
+                    var probabilityType = parseInt(document.getElementById('c-probability_type').value) || 0;
+                    var lotteryMode = document.getElementById('c-lottery_mode').value || 'random';
+                    
+                    // 根据当前值设置active状态
+                    var targetBtn = null;
+                    if (probabilityType === 0 && lotteryMode === 'random') {
+                        targetBtn = document.querySelector('.lottery-mode-btn:nth-child(1)');
+                    } else if (probabilityType === 1 && lotteryMode === 'random') {
+                        targetBtn = document.querySelector('.lottery-mode-btn:nth-child(2)');
+                    } else if (probabilityType === 0 && lotteryMode === 'round') {
+                        targetBtn = document.querySelector('.lottery-mode-btn:nth-child(3)');
+                    }
+                    
+                    if (targetBtn) {
+                        targetBtn.classList.add('active');
+                    }
+                });
+            </script>
+            <div class="lottery-mode-group">
+                <div class="lottery-mode-btn" onclick="selectLotteryMode(0, 'random', this)">
+                    <i class="fa fa-random"></i>
+                    <div class="mode-title">随机概率</div>
+                    <div class="mode-desc">基于权重随机抽奖<br>支持智能调整</div>
+                </div>
+                <div class="lottery-mode-btn" onclick="selectLotteryMode(1, 'random', this)">
+                    <i class="fa fa-cubes"></i>
+                    <div class="mode-title">库存概率</div>
+                    <div class="mode-desc">库存×概率计算<br>动态调整中奖率</div>
+                </div>
+                <div class="lottery-mode-btn" onclick="selectLotteryMode(0, 'round', this)">
+                    <i class="fa fa-refresh"></i>
+                    <div class="mode-title">轮次模式</div>
+                    <div class="mode-desc">固定配额轮次<br>用完自动重置</div>
+                </div>
+            </div>
+            <div class="alert alert-info" style="margin-top: 10px; font-size: 12px;">
+                <i class="fa fa-info-circle"></i> 
+                <strong>模式说明：</strong><br>
+                • <strong>随机概率</strong>：基于奖品权重进行随机抽奖，支持历史数据智能调整<br>
+                • <strong>库存概率</strong>：根据"库存数量×库存概率"计算实际中奖概率，库存越多中奖率越高<br>
+                • <strong>轮次模式</strong>：每个奖品设置固定配额，配额用完后自动进入下一轮次
+            </div>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Is_debug')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            
+            <input  id="c-is_debug" name="row[is_debug]" type="hidden" value="{$row.is_debug}">
+            <a href="javascript:;" data-toggle="switcher" class="btn-switcher" data-input-id="c-is_debug" data-yes="1" data-no="0" >
+                <i class="fa fa-toggle-on text-success {eq name="$row.is_debug" value="0"}fa-flip-horizontal text-gray{/eq} fa-2x"></i>
+            </a>
+        </div>
+    </div>
+    
+    <!-- 地区选择部分（仅超级管理员可见，不改动后端逻辑） -->
+    <div class="panel panel-default {:$auth->isSuperAdmin()?'':'hide'}">
+        <div class="panel-heading">
+            <h3 class="panel-title">设备地区</h3>
+        </div>
+        <div class="panel-body">
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">省份:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-province_code" class="form-control selectpicker" name="row[province_code]" onchange="loadCities(this.value)">
+                        <option value="">请选择省份</option>
+                        {foreach $provinceList as $code => $name}
+                        <option value="{$code}" {eq name="$row.province_code" value="$code"}selected{/eq}>{$name}</option>
+                        {/foreach}
+                    </select>
+                    <input type="hidden" id="c-province_name" name="row[province_name]" value="{$row.province_name|htmlentities}">
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">城市:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-city_code" class="form-control selectpicker" name="row[city_code]" onchange="loadDistricts(this.value)">
+                        <option value="">请选择城市</option>
+                        {foreach $cityList as $code => $name}
+                        <option value="{$code}" {eq name="$row.city_code" value="$code"}selected{/eq}>{$name}</option>
+                        {/foreach}
+                    </select>
+                    <input type="hidden" id="c-city_name" name="row[city_name]" value="{$row.city_name|htmlentities}">
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">区县:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-district_code" class="form-control selectpicker" name="row[district_code]" onchange="updateDistrictName(this.value)">
+                        <option value="">请选择区县</option>
+                        {foreach $districtList as $code => $name}
+                        <option value="{$code}" {eq name="$row.district_code" value="$code"}selected{/eq}>{$name}</option>
+                        {/foreach}
+                    </select>
+                    <input type="hidden" id="c-district_name" name="row[district_name]" value="{$row.district_name|htmlentities}">
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 其他角色绑定部分 -->
+    <div class="panel panel-default">
+        <div class="panel-heading">
+            <h3 class="panel-title">其他角色绑定</h3>
+        </div>
+        <div class="panel-body">
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">设备购买者:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-shebei_goumaizhe_id" class="form-control selectpicker" name="row[shebei_goumaizhe_id]"
+                        {if condition="!$auth->isSuperAdmin() && ($hasBindings || ($isMerchant && !$auth->check('device/edit-bindings')))"}disabled="disabled"{/if}>
+                        <option value="">请选择设备购买者</option>
+                        {foreach $shebeiGoumaizheList as $uid => $username}
+                        <option value="{$uid}" {eq name="$row.shebei_goumaizhe_id" value="$uid"}selected{/eq}>{$username}</option>
+                        {/foreach}
+                    </select>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">设备铺设者:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-shebei_pushezhe_id" class="form-control selectpicker" name="row[shebei_pushezhe_id]"
+                        {if condition="!$auth->isSuperAdmin() && ($hasBindings || ($isMerchant && !$auth->check('device/edit-bindings')))"}disabled="disabled"{/if}>
+                        <option value="">请选择设备铺设者</option>
+                        {foreach $shebeiPushezheList as $uid => $username}
+                        <option value="{$uid}" {eq name="$row.shebei_pushezhe_id" value="$uid"}selected{/eq}>{$username}</option>
+                        {/foreach}
+                    </select>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">实体商家:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-shiti_shangjia_id" class="form-control selectpicker" name="row[shiti_shangjia_id]"
+                        {if condition="!$auth->isSuperAdmin() && ($hasBindings || ($isMerchant && !$auth->check('device/edit-bindings')))"}disabled="disabled"{/if}>
+                        <option value="">请选择实体商家</option>
+                        {foreach $shitiShangjiaList as $uid => $username}
+                        <option value="{$uid}" {eq name="$row.shiti_shangjia_id" value="$uid"}selected{/eq}>{$username}</option>
+                        {/foreach}
+                    </select>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">奖品供应商:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <select id="c-jiangpin_gongyingshang_id" class="form-control selectpicker" name="row[jiangpin_gongyingshang_ids][]" multiple data-live-search="true" title="请选择奖品供应商（可多选）">
+                        {foreach $jiangpinGongyingshangList as $uid => $username}
+                        <option value="{$uid}" {in name="$uid" value="$jiangpinGongyingshangIds"}selected{/in}>{$username}</option>
+                        {/foreach}
+                    </select>
+                    <span class="help-block">可以选择多个奖品供应商</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 分润配置绑定 -->
+    <div class="panel panel-default">
+        <div class="panel-heading">
+            <h3 class="panel-title">价格专区配置</h3>
+        </div>
+        <div class="panel-body">
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">选择价格专区:</label>
+                <div class="col-xs-12 col-sm-10">
+                    <!-- 隐藏的原始select，用于表单提交 -->
+                    <select id="c-profit_config_id" class="form-control" name="row[profit_config_ids][]" multiple style="display:none;">
+                        {volist name="profitConfigList" id="config"}
+                        <option value="{$config.id}" {in name="$config.id" value="$profitConfigIds"}selected{/in}>{$config.config_name} - ￥{$config.lottery_amount}</option>
+                        {/volist}
+                    </select>
+                    
+                    <!-- 简化的操作界面 -->
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="input-group">
+                                <select id="quick-config-select" class="form-control">
+                                    <option value="">选择要添加的价格专区</option>
+                                    {volist name="profitConfigList" id="config"}
+                                    <option value="{$config.id}" data-name="{$config.config_name}" data-amount="{$config.lottery_amount}">{$config.config_name} - ￥{$config.lottery_amount}</option>
+                                    {/volist}
+                                </select>
+                                <span class="input-group-btn">
+                                    <button type="button" class="btn btn-primary" onclick="quickAddConfig()">
+                                        <i class="fa fa-plus"></i> 添加
+                                    </button>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-warning" onclick="clearAllConfigs()" title="清空所有选择">
+                                    <i class="fa fa-trash"></i> 清空
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 已选择的配置列表 -->
+                    <div id="selected-configs-list" style="margin-top: 15px;">
+                        <!-- 动态生成的已选配置 -->
+                    </div>
+                    
+                    <div class="help-block">
+                        <i class="fa fa-info-circle"></i> 
+                        选择价格专区后，可以为每个专区单独配置奖品。同一设备可以支持多个价格专区。
+                    </div>
+                    <div class="help-block">
+                        <i class="fa fa-shield"></i>
+                        当设备未绑定任何价格专区或奖池为空时，前端将展示“系统默认展示分润配置”的奖品作为过渡展示（只读、不参与真实分润）。
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="form-group layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('OK')}</button>
+        </div>
+    </div>
+</form>
+
+<!-- 奖品选择模态框 -->
+<div class="modal fade" id="prizeModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-lg" role="document" style="width: 90vw; max-width: 1100px; margin: 30px auto;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" onclick="closeModal()" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+                <h4 class="modal-title"><i class="fa fa-gift"></i> 选择奖品</h4>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <!-- 左侧奖品选择区域 -->
+                    <div class="col-md-8">
+                        <!-- 精简：仅保留全选/取消全选按钮 -->
+                        <div class="text-right" style="margin-bottom: 10px;">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-default" onclick="selectAllVisiblePrizes()">
+                                    <i class="fa fa-check-square-o"></i> 全选
+                                </button>
+                                <button type="button" class="btn btn-default" onclick="clearAllPrizes()">
+                                    <i class="fa fa-square-o"></i> 取消全选
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- 奖品分类标签 -->
+                        <ul class="nav nav-tabs" role="tablist" id="prize-tabs">
+                            <li role="presentation" class="active">
+                                <a href="#merchant-prizes" aria-controls="merchant-prizes" role="tab" data-toggle="tab">
+                                    <i class="fa fa-store"></i> 实体商家奖品
+                                </a>
+                            </li>
+                            <!-- 供应商标签将动态生成 -->
+                        </ul>
+                        
+                        <!-- 奖品内容 -->
+                        <div class="tab-content" style="margin-top: 15px;" id="prize-content">
+                            <!-- 实体商家奖品 -->
+                            <div role="tabpanel" class="tab-pane active" id="merchant-prizes">
+                                <div class="row" id="merchant-prizes-list">
+                                    <!-- 实体商家奖品列表 -->
+                                </div>
+                            </div>
+                            
+                            <!-- 供应商奖品标签页将动态生成 -->
+                        </div>
+                        
+                        <!-- 已选择数量提示 -->
+                        <div class="alert alert-info" style="margin-top: 15px;">
+                            <i class="fa fa-info-circle"></i> 
+                            已选择 <span id="selected-count">0</span> / 16 个奖品
+                            <span id="limit-warning" style="color: #d9534f; font-weight: bold; display: none;">（已达上限）</span>
+                            <button type="button" class="btn btn-xs btn-warning" onclick="debugSelectedPrizes()" style="margin-left: 10px;">调试</button>
+                            <button type="button" class="btn btn-xs btn-danger" onclick="clearAllPrizes()" style="margin-left: 5px;">清空</button>
+                        </div>
+                    </div>
+                    
+                    <!-- 右侧水果机格子区域 -->
+                    <div class="col-md-4">
+                        <div class="panel panel-info">
+                            <div class="panel-heading">
+                                <h4 class="panel-title">
+                                    <i class="fa fa-th"></i> 奖品排序预览
+                                    <small id="config-preview-info" style="color: #fff; font-weight: normal;"></small>
+                                </h4>
+                            </div>
+                            <div class="panel-body" style="height: 620px; overflow-y: auto;">
+                                <div id="slotMachine" style="background: #f8f9fa; border: 2px solid #ddd; border-radius: 8px; padding: 15px; min-height: 380px;">
+                                    <!-- 水果机环绕格子 - 中间留空 16个格子(4列6行) -->
+                                    <!-- 第一行：1, 2, 3, 4 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="1" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">0</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="2" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">1</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="3" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">2</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="4" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">3</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- 第二行：16, 空, 空, 5 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="16" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">15</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 12px;">
+                                                <i class="fa fa-star"></i><br>
+                                                <small>中奖</small>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 12px;">
+                                                <i class="fa fa-star"></i><br>
+                                                <small>区域</small>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="5" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">4</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- 第三行：15, 空, 空, 6 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="15" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">14</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 10px;">
+                                                <i class="fa fa-arrow-right"></i>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 10px;">
+                                                <i class="fa fa-arrow-left"></i>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="6" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">5</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- 第四行：14, 空, 空, 7 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="14" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">13</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 10px;">
+                                                <i class="fa fa-arrow-down"></i>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 10px;">
+                                                <i class="fa fa-arrow-up"></i>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="7" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">6</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- 第五行：13, 空, 空, 8 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="13" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">12</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 12px;">
+                                                <i class="fa fa-star"></i><br>
+                                                <small>中奖</small>
+                                            </div>
+                                        </div>
+                                        <div style="flex: 1; height: 50px; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: transparent;">
+                                            <div style="text-align: center; color: #ccc; font-size: 12px;">
+                                                <i class="fa fa-star"></i><br>
+                                                <small>区域</small>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="8" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">7</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- 第六行：12, 11, 10, 9 -->
+                                    <div class="slot-row" style="display: flex; margin-bottom: 5px;">
+                                        <div class="slot-cell" data-position="12" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">9</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="11" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">10</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="10" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">11</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="slot-cell" data-position="9" style="flex: 1; height: 50px; border: 2px solid #007bff; margin-right: 2px; display: flex; align-items: center; justify-content: center; background: white; cursor: pointer; font-size: 10px; transition: all 0.3s ease;" onmouseover="this.style.backgroundColor='#e3f2fd'" onmouseout="this.style.backgroundColor='white'">
+                                            <div style="text-align: center;">
+                                                <div style="font-weight: bold; color: #007bff;">8</div>
+                                                <div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="text-center" style="margin-top: 10px;">
+                                    <small class="text-muted">选中奖品将自动填入格子中</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" onclick="closeModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="savePrizeSelection()">确定选择</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// CSS样式
+var prizeStyles = document.createElement('style');
+prizeStyles.textContent = `
+    /* 仅在奖品弹窗内的卡片交互效果 */
+    #prizeModal .prize-item { transition: all 0.3s ease; }
+    #prizeModal .prize-item:hover { border-color: #5cb85c; box-shadow: 0 2px 5px rgba(92,184,92,0.3); }
+    #prizeModal .prize-item.selected { border-color: #5cb85c; background-color: #f0f8f0; }
+
+    /* 允许弹窗正文滚动（修复内容过长无法上下滑动） */
+    .modal .modal-body { max-height: 70vh; overflow-y: auto; }
+
+    /* 缩小奖品弹窗整体尺寸 */
+    #prizeModal .modal-dialog { max-width: 900px; width: 88%; }
+    #prizeModal .modal-content { border-radius: 6px; }
+    #prizeModal .modal-header, #prizeModal .modal-footer { padding: 10px 12px; }
+    #prizeModal .modal-body { padding: 12px; }
+
+    /* 高亮当前APP展示的价格专区卡片 */
+    .selected-config-card { position: relative; }
+    .selected-config-card.current { border: 2px solid #f0ad4e !important; box-shadow: 0 0 8px rgba(240,173,78,0.45); }
+    .selected-config-card .current-badge { position: absolute; left: 8px; top: 6px; }
+    .selected-config-card .current-banner { position: absolute; right: 8px; top: 6px; background: #f0ad4e; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 3px; }
+`;
+document.head.appendChild(prizeStyles);
+
+// 刷新小程序码
+function refreshQrcode() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(refreshQrcode, 100);
+        return;
+    }
+    
+    var deviceId = $('#c-device_id').val();
+    if (!deviceId) {
+        Toastr.error('设备ID不能为空');
+        return;
+    }
+    
+    // 显示加载状态
+    var btn = $('[onclick="refreshQrcode()"]');
+    var originalHtml = btn.html();
+    btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
+    
+    // 调用生成小程序码接口（统一入口文件）
+    Fast.api.ajax({
+        url: '/index.php/api/minicode/generate',
+        data: {
+            device_code: deviceId,
+            page: 'pages/index/index'
+        },
+        type: 'POST'
+    }, function(data, ret) {
+        // 成功后直接更新图片与链接，无需整页刷新
+        if (ret.code === 1 && data.qrcode_url) {
+            try {
+                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var $container = $('.qrcode-container');
+                if ($container.length === 0) {
+                    // 初次无容器：替换警告块为二维码容器
+                    var html = '<div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">'
+                        + '<img src="' + full + '" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />'
+                        + '<div style="margin-top: 10px;">'
+                        + '<small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>'
+                        + '<a href="' + full + '" target="_blank" class="btn btn-xs btn-info">'
+                        + '<i class="fa fa-external-link"></i> 查看大图'
+                        + '</a> '
+                        + '<button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">'
+                        + '<i class="fa fa-refresh"></i> 刷新小程序码'
+                        + '</button>'
+                        + '</div>'
+                        + '</div>';
+                    var $alert = $('.alert.alert-warning');
+                    if ($alert.length) {
+                        $alert.replaceWith(html);
+                    } else {
+                        // 兜底：插入到小程序码表单组
+                        var $group = $('label:contains("设备小程序码:")').closest('.form-group').find('.col-xs-12.col-sm-8');
+                        if ($group.length) {
+                            $group.prepend(html);
+                        }
+                    }
+                } else {
+                    var $img = $container.find('img');
+                    var $link = $container.find('a.btn-info');
+                    if ($img.length) { $img.attr('src', full); }
+                    if ($link.length) { $link.attr('href', full); }
+                }
+                // 展示提示信息（本地演示或接口错误回退）
+                var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
+                if (tips && tips.length) {
+                    Toastr.info(tips.join('；'));
+                } else {
+                    Toastr.success('小程序码生成成功');
+                }
+            } catch (e) {
+                Toastr.success('小程序码生成成功');
+            }
+        } else {
+            Toastr.error(ret.msg || '小程序码生成失败');
+        }
+    }, function(data, ret) {
+        Toastr.error(ret.msg || '小程序码生成失败');
+    }, function() {
+        // 恢复按钮状态
+        btn.html(originalHtml).prop('disabled', false);
+    });
+}
+
+
+// 显示分润配置详情
+function showProfitDetail(configId) {
+    var detailDiv = document.getElementById('profit_detail_' + configId);
+    
+    if (detailDiv.style.display === 'block') {
+        detailDiv.style.display = 'none';
+        return;
+    }
+    
+    // 隐藏其他详情
+    var allDetails = document.querySelectorAll('[id^="profit_detail_"]');
+    for (var i = 0; i < allDetails.length; i++) {
+        allDetails[i].style.display = 'none';
+    }
+    
+    // 显示当前详情
+    detailDiv.style.display = 'block';
+}
+
+// 当前活动的分润配置ID
+var currentProfitConfigId = null;
+
+// 更新当前选中的分润配置ID
+
+// 获取位置到排序的映射关系
+function getPositionToSortMapping() {
+    return {
+        "1": 0, "2": 1, "3": 2, "4": 3,
+        "5": 4, "6": 5, "7": 6, "8": 7,
+        "9": 8, "10": 9, "11": 10, "12": 11,
+        "13": 12, "14": 13, "15": 14, "16": 15
+    };
+}
+
+// 奖品选择相关变量和函数
+var selectedPrizes = []; // 已选择的奖品 (向后兼容)
+var configPrizes = {}; // 每个配置对应的奖品选择: {configId: [prizes...]}
+var allPrizesData = {}; // 缓存所有奖品数据，用于搜索筛选
+
+// 奖品搜索和筛选功能
+function filterPrizes() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(filterPrizes, 100);
+        return;
+    }
+    
+    var searchText = $('#prize-search').val().toLowerCase();
+    var categoryFilter = $('#prize-category-filter').val();
+    
+    // 遍历所有奖品卡片
+    $('.prize-card').each(function() {
+        var $card = $(this);
+        var prizeName = $card.find('.prize-name').text().toLowerCase();
+        var prizeCategory = $card.data('category') || '';
+        
+        var matchSearch = !searchText || prizeName.indexOf(searchText) !== -1;
+        var matchCategory = !categoryFilter || prizeCategory === categoryFilter;
+        
+        if (matchSearch && matchCategory) {
+            $card.show();
+        } else {
+            $card.hide();
+        }
+    });
+    
+    // 更新搜索结果统计
+    updateSearchResults();
+}
+
+// 更新搜索结果统计
+function updateSearchResults() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateSearchResults, 100);
+        return;
+    }
+    
+    var totalVisible = $('.prize-card:visible').length;
+    var totalAll = $('.prize-card').length;
+    
+    var searchInfo = $('#search-results-info');
+    if (searchInfo.length === 0) {
+        // 创建搜索结果信息显示
+        $('#prize-tabs').after('<div id="search-results-info" class="alert alert-info" style="margin: 10px 0; padding: 8px;"></div>');
+        searchInfo = $('#search-results-info');
+    }
+    
+    if (totalVisible < totalAll) {
+        searchInfo.html('<i class="fa fa-filter"></i> 显示 ' + totalVisible + ' / ' + totalAll + ' 个奖品');
+        searchInfo.show();
+    } else {
+        searchInfo.hide();
+    }
+}
+
+// 选择所有可见的奖品
+function selectAllVisiblePrizes() {
+    var visibleCards = $('.prize-card:visible');
+    var selectedCount = selectedPrizes.length;
+    var maxSelection = 16;
+    
+    visibleCards.each(function() {
+        if (selectedCount >= maxSelection) {
+            Toastr.warning('最多只能选择16个奖品');
+            return false;
+        }
+        
+        var $card = $(this);
+        var prizeId = $card.data('prize-id');
+        
+        // 检查是否已经选择
+        var existingIndex = selectedPrizes.findIndex(p => p.id == prizeId);
+        if (existingIndex === -1) {
+            // 添加到选择列表
+            var prizeData = {
+                id: prizeId,
+                name: $card.find('.prize-name').text(),
+                image: $card.find('img').attr('src') || '',
+                type: $card.data('type') || 'merchant'
+            };
+            
+            selectedPrizes.push(prizeData);
+            selectedCount++;
+            
+            // 更新卡片样式
+            $card.addClass('selected');
+            $card.find('.select-overlay').show();
+        }
+    });
+    
+    updateSelectedCount();
+    updateSlotMachine();
+    
+    Toastr.success('已选择所有可见奖品');
+}
+
+// 清空所有奖品选择
+function clearAllPrizes() {
+    if (selectedPrizes.length === 0) {
+        Toastr.info('没有选择的奖品');
+        return;
+    }
+    
+    if (!confirm('确定要清空所有已选择的奖品吗？')) {
+        return;
+    }
+    
+    selectedPrizes = [];
+    
+    // 更新所有卡片样式
+    $('.prize-card').removeClass('selected');
+    $('.select-overlay').hide();
+    
+    // 清空水果机格子
+    clearAllSlots();
+    updateSelectedCount();
+    
+    Toastr.success('已清空所有奖品选择');
+}
+
+// 快速筛选按钮
+function quickFilterPrizes(type) {
+    $('#prize-category-filter').val(type);
+    filterPrizes();
+}
+
+// 显示奖品选择模态框（改用统一的 DevicePrizeSelector）
+function showPrizeModal(configId) {
+    // 记录当前正在管理的分润配置ID
+    window.currentConfigId = configId;
+    window.currentProfitConfigId = configId;
+
+    // 尝试从“已选择的价格专区”卡片解析该配置的抽奖金额，并传递给弹窗
+    try {
+        var card = document.querySelector('.selected-config-card[data-config-id="' + configId + '"]');
+        var amtText = '';
+        if (card) {
+            var small = card.querySelector('small.text-muted');
+            if (small) { amtText = small.textContent || small.innerText || ''; }
+        }
+        // 兼容多种展示格式：如 “¥39.90”、“39.9元专区活动”、“39.9元专区活动 - ¥39.90”
+        var m = amtText.match(/([0-9]+(?:\.[0-9]+)?)/);
+        var parsedAmt = m ? parseFloat(m[1]) : NaN;
+        if (!isNaN(parsedAmt) && parsedAmt > 0) {
+            try { window.currentLotteryAmount = parsedAmt; } catch(e) {}
+        }
+    } catch(e) { /* 忽略解析异常 */ }
+
+    // 当前配置已选的奖品（用于预览与去重）
+    selectedPrizes = configPrizes[configId] || [];
+    console.log('showPrizeModal: 加载配置', configId, '的奖品状态:', selectedPrizes);
+    updateSelectedCount();
+
+    // 获取绑定的供应商（多选）与实体商家ID
+    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+    var merchantIdEl = document.querySelector('select[name="row[shiti_shangjia_id]"]');
+    var merchantId = merchantIdEl ? merchantIdEl.value : '';
+
+    console.log('Selected supplier IDs:', supplierIds);
+    console.log('Selected merchant ID:', merchantId);
+
+    if (supplierIds.length === 0 && !merchantId) {
+        alert('请先绑定奖品供应商或实体商家');
+        return;
+    }
+
+    // 使用统一的奖品选择器弹窗，避免页面上不存在的#prizeModal导致报错
+    if (typeof DevicePrizeSelector !== 'undefined') {
+        // 传入 deviceId 以启用分润接口（可返回价池金额用于前端限制）
+        var deviceIdInput = document.getElementById('c-device_id');
+        var deviceIdVal = deviceIdInput ? deviceIdInput.value : '';
+        DevicePrizeSelector.showPrizeSelector(supplierIds, function(selected) {
+            if (!selected || selected.length === 0) return;
+
+            // 写入当前配置的奖品缓存
+            window.configPrizes = window.configPrizes || {};
+            window.configPrizes[configId] = selected;
+
+            // 更新右侧格子预览
+            if (typeof fillConfigPrizes === 'function') {
+                fillConfigPrizes(selected, getPositionToSortMapping());
+            }
+
+            // 同步数量展示
+            updateSelectedCount();
+        }, {
+            profitConfigId: configId,
+            merchantId: merchantId,
+            deviceId: deviceIdVal,
+            // 显式传入从卡片解析到的扫码价（价池金额）
+            lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null)
+        });
+    } else {
+        Toastr.error('奖品选择器未加载，请检查资源引入');
+    }
+}
+
+// 刷新小程序码
+function refreshQrcode() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(refreshQrcode, 100);
+        return;
+    }
+    
+    var deviceId = $('#c-device_id').val();
+    if (!deviceId) {
+        Toastr.error('设备ID不能为空');
+        return;
+    }
+    
+    // 显示加载状态
+    var btn = $('[onclick="refreshQrcode()"]');
+    var originalHtml = btn.html();
+    btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
+    
+    // 调用生成小程序码接口（统一入口文件）
+    Fast.api.ajax({
+        url: '/index.php/api/minicode/generate',
+        data: {
+            device_code: deviceId,
+            page: 'pages/index/index'
+        },
+        type: 'POST'
+    }, function(data, ret) {
+        // 成功后直接更新图片与链接，无需整页刷新
+        if (ret.code === 1 && data.qrcode_url) {
+            try {
+                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var $container = $('.qrcode-container');
+                if ($container.length === 0) {
+                    // 初次无容器：替换警告块为二维码容器
+                    var html = '<div class="qrcode-container" style="text-align: center;padding: 20px;border: 1px solid #ddd;border-radius: 5px;background-color: #f9f9f9;display: flex;flex-direction: column;align-items: center;">'
+                        + '<img src="' + full + '" alt="设备小程序码" style="max-width: 200px; max-height: 200px;" class="img-responsive" />'
+                        + '<div style="margin-top: 10px;">'
+                        + '<small class="text-muted">用户扫码后可进入小程序并绑定此设备</small><br>'
+                        + '<a href="' + full + '" target="_blank" class="btn btn-xs btn-info">'
+                        + '<i class="fa fa-external-link"></i> 查看大图'
+                        + '</a> '
+                        + '<button type="button" class="btn btn-xs btn-success" onclick="refreshQrcode()">'
+                        + '<i class="fa fa-refresh"></i> 刷新小程序码'
+                        + '</button>'
+                        + '</div>'
+                        + '</div>';
+                    var $alert = $('.alert.alert-warning');
+                    if ($alert.length) {
+                        $alert.replaceWith(html);
+                    } else {
+                        // 兜底：插入到小程序码表单组
+                        var $group = $('label:contains("设备小程序码:")').closest('.form-group').find('.col-xs-12.col-sm-8');
+                        if ($group.length) {
+                            $group.prepend(html);
+                        }
+                    }
+                } else {
+                    var $img = $container.find('img');
+                    var $link = $container.find('a.btn-info');
+                    if ($img.length) { $img.attr('src', full); }
+                    if ($link.length) { $link.attr('href', full); }
+                }
+                // 展示提示信息（本地演示或接口错误回退）
+                var tips = (data && data.tips) ? data.tips : (ret && ret.tips ? ret.tips : []);
+                if (tips && tips.length) {
+                    Toastr.info(tips.join('；'));
+                } else {
+                    Toastr.success('小程序码生成成功');
+                }
+            } catch (e) {
+                Toastr.success('小程序码生成成功');
+            }
+        } else {
+            Toastr.error(ret.msg || '小程序码生成失败');
+        }
+    }, function(data, ret) {
+        Toastr.error(ret.msg || '小程序码生成失败');
+    }, function() {
+        // 恢复按钮状态
+        btn.html(originalHtml).prop('disabled', false);
+    });
+}
+
+// 显示选中配置的详情
+function showSelectedConfigDetails() {
+    Toastr.info('详情功能已移除');
+    return;
+}
+
+// 显示选中配置的奖品管理
+function showSelectedConfigPrizes() {
+    var selectedOptions = $('#c-profit_config_id').val();
+    
+    if (!selectedOptions || selectedOptions.length === 0) {
+        Toastr.warning('请先选择价格专区');
+        return;
+    }
+    
+    // 如果选择了多个配置，使用第一个
+    var configId = selectedOptions[0];
+    showPrizeModal(configId);
+}
+
+// 简化的配置管理函数
+function renderSelectedConfigs() {
+    var selectedOptions = $('#c-profit_config_id').val() || [];
+    var container = $('#selected-configs-list');
+    
+    if (!selectedOptions.length) {
+        container.html('<div class="alert alert-info"><i class="fa fa-info-circle"></i> 暂未选择任何价格专区</div>');
+        return;
+    }
+    
+    var html = '<div class="panel panel-default"><div class="panel-body" style="padding: 10px;">';
+    html += '<h5><i class="fa fa-list"></i> 已选择的价格专区 (' + selectedOptions.length + '个)</h5>';
+    html += '<div class="row">';
+    
+    selectedOptions.forEach(function(configId, index) {
+        var option = $('#c-profit_config_id option[value="' + configId + '"]');
+        var configText = option.text();
+        var configName = configText.split(' - ')[0];
+        var configAmount = configText.split(' - ')[1] || '';
+        
+        html += '<div class="col-md-6 col-lg-4" style="margin-bottom: 10px;">';
+        html += '<div class="well well-sm selected-config-card" data-config-id="' + configId + '" style="margin-bottom: 0; position: relative;">';
+// 恢复关闭按钮用于移除价格专区（不涉及禁用配置，仅移除当前设备的选择）
+html += '<button type="button" class="close" onclick="quickRemoveConfig(\'' + configId + '\')" style="position: absolute; top: 5px; right: 8px;" title="移除该价格专区">&times;</button>';
+html += '<div style="padding-right: 20px;">';
+        html += '<strong>' + configName + '</strong><br>';
+        html += '<small class="text-muted">' + configAmount + '</small><br>';
+        html += '<div class="btn-group btn-group-xs" style="margin-top: 5px;">';
+        html += '<button type="button" class="btn btn-success" onclick="showPrizeModal(\'' + configId + '\')" title="管理奖品">';
+        html += '<i class="fa fa-gift"></i> 奖品管理</button>';
+        html += '<button type="button" class="btn btn-primary btn-xs" onclick="setProfitConfigDefault(\'' + configId + '\')" title="设为默认">';
+        html += '<i class="fa fa-star"></i> 默认</button>';
+        html += '</div>';
+        html += '</div>';
+        html += '</div>';
+        html += '</div>';
+    });
+    
+    html += '</div></div></div>';
+    container.html(html);
+    
+    // 更新快速选择下拉框
+    updateQuickSelect();
+
+    // 渲染完成后，尝试高亮当前APP展示的配置
+    fetchAndHighlightCurrentConfig();
+}
+
+// 快速添加配置
+function quickAddConfig() {
+    var select = $('#quick-config-select');
+    var configId = select.val();
+    
+    if (!configId) {
+        Toastr.warning('请选择要添加的价格专区');
+        return;
+    }
+    
+    // 检查是否已经选择
+    var selectedOptions = $('#c-profit_config_id').val() || [];
+    if (selectedOptions.indexOf(configId) !== -1) {
+        Toastr.warning('该价格专区已经添加');
+        return;
+    }
+    
+    // 添加到隐藏的select
+    $('#c-profit_config_id option[value="' + configId + '"]').prop('selected', true);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 重新渲染
+    renderSelectedConfigs();
+    updateCurrentProfitConfig();
+    
+    // 重置选择
+    select.val('');
+    
+    Toastr.success('价格专区添加成功');
+}
+
+// 快速移除配置
+function quickRemoveConfig(configId) {
+    $('#c-profit_config_id option[value="' + configId + '"]').prop('selected', false);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 清除该配置的奖品缓存
+    if (window.configPrizes) {
+        delete configPrizes[configId];
+    }
+    
+    renderSelectedConfigs();
+    updateCurrentProfitConfig();
+    
+    // 若删除的是当前高亮或当前高亮已不存在，自动切换到剩余选择中的最后一个
+    try {
+        var selectedOptions = $('#c-profit_config_id').val() || [];
+        var needFallback = (!window.currentConfigId) || (String(window.currentConfigId) === String(configId)) || ($('.selected-config-card[data-config-id="' + window.currentConfigId + '"]').length === 0);
+        if (needFallback && selectedOptions.length > 0) {
+            var fallbackId = selectedOptions[selectedOptions.length - 1];
+            window.currentConfigId = String(fallbackId);
+            window.currentProfitConfigId = String(fallbackId);
+            var option = $('#c-profit_config_id option[value="' + fallbackId + '"]');
+            var txt = option.text() || '';
+            var name = txt.split(' - ')[0] || ('配置ID ' + fallbackId);
+            var amtTxt = (txt.split(' - ')[1] || '').replace(/[¥￥]/g, '').trim();
+            var amount = parseFloat(amtTxt);
+            if (isNaN(amount)) { amount = null; }
+            highlightCurrentConfig(String(fallbackId), { config_name: name, lottery_amount: amount });
+            updatePrizePreviewForConfig();
+        } else if (selectedOptions.length === 0) {
+            window.currentConfigId = null;
+            window.currentProfitConfigId = null;
+        }
+    } catch (e) { /* noop */ }
+    
+    Toastr.success('价格专区移除成功');
+}
+
+// 清空所有配置
+function clearAllConfigs() {
+    if (!confirm('确定要清空所有价格专区配置吗？')) {
+        return;
+    }
+    
+    $('#c-profit_config_id option').prop('selected', false);
+    $('#c-profit_config_id').trigger('change');
+    
+    // 清除所有奖品缓存
+    if (window.configPrizes) {
+        window.configPrizes = {};
+    }
+    
+    renderSelectedConfigs();
+    updateCurrentProfitConfig();
+    
+    // 清空时移除高亮状态并刷新预览提示
+    window.currentConfigId = null;
+    window.currentProfitConfigId = null;
+    try {
+        var $cards = $('.selected-config-card');
+        $cards.removeClass('current');
+        $cards.find('.current-badge,.current-banner').remove();
+        updatePrizePreviewForConfig();
+    } catch (e) { /* noop */ }
+    
+    Toastr.success('已清空所有配置');
+}
+
+// 快速管理奖品
+function quickManagePrizes() {
+    var selectedOptions = $('#c-profit_config_id').val();
+    
+    if (!selectedOptions || selectedOptions.length === 0) {
+        Toastr.warning('请先选择价格专区');
+        return;
+    }
+    
+    // 使用第一个选中的配置
+    var configId = selectedOptions[0];
+    showPrizeModal(configId);
+}
+
+// 更新快速选择下拉框
+function updateQuickSelect() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateQuickSelect, 100);
+        return;
+    }
+    
+    var selectedOptions = $('#c-profit_config_id').val() || [];
+    $('#quick-config-select option').each(function() {
+        var val = $(this).val();
+        if (val && selectedOptions.indexOf(val) !== -1) {
+            $(this).hide();
+        } else {
+            $(this).show();
+        }
+    });
+}
+
+// 兼容旧函数名
+function addProfitConfig() { quickAddConfig(); }
+
+// 刷新分润配置下拉框数据
+function refreshProfitConfigOptions() {
+    Fast.api.ajax({
+        url: '/gWRGDVqZTd.php?s=admin/device/getprofitconfigs',
+        type: 'GET'
+    }, function(data, ret) {
+        if (data && data.list) {
+            // 更新隐藏的原始select
+            var $originalSelect = $('#c-profit_config_id');
+            var $quickSelect = $('#quick-config-select');
+            
+            // 保存当前选中的配置IDs
+            var selectedIds = [];
+            $originalSelect.find('option:selected').each(function() {
+                selectedIds.push($(this).val());
+            });
+            
+            // 清空并重新填充选项
+            $originalSelect.empty();
+            $quickSelect.find('option:not(:first)').remove(); // 保留第一个默认选项
+            
+            // 添加新的选项
+            $.each(data.list, function(index, config) {
+                var optionText = config.config_name + ' - ￥' + parseFloat(config.lottery_amount).toFixed(2);
+                
+                // 添加到原始select
+                var $option = $('<option></option>')
+                    .attr('value', config.id)
+                    .text(optionText);
+                if (selectedIds.indexOf(config.id.toString()) !== -1) {
+                    $option.attr('selected', 'selected');
+                }
+                $originalSelect.append($option);
+                
+                // 添加到快速选择下拉框
+                var $quickOption = $('<option></option>')
+                    .attr('value', config.id)
+                    .attr('data-name', config.config_name)
+                    .attr('data-amount', config.lottery_amount)
+                    .text(optionText);
+                $quickSelect.append($quickOption);
+            });
+            
+            // 刷新完成后重新渲染已选择的配置
+            renderSelectedConfigs();
+        }
+    }, function(data, ret) {
+        console.error('刷新分润配置列表失败:', ret.msg);
+    });
+}
+
+// 设置分润配置为默认
+function setProfitConfigDefault(configId) {
+    if (!configId) {
+        Toastr.error('配置ID不能为空');
+        return;
+    }
+    
+    if (!confirm('确定要将此配置设为默认吗？')) {
+        return;
+    }
+    
+    Fast.api.ajax({
+        url: 'profitconfig/setdefault',
+        data: {ids: configId},
+        type: 'POST'
+    }, function(data, ret) {
+        Toastr.success('设置默认成功');
+        // 刷新下拉框数据并重新渲染配置列表
+        refreshProfitConfigOptions();
+        renderSelectedConfigs();
+    }, function(data, ret) {
+        Toastr.error(ret.msg || '设置默认失败');
+    });
+}
+
+// 下架分润配置功能已取消，保留占位函数避免未定义错误
+function disableProfitConfig(configId) {
+    Toastr.warning('禁用/下架功能已移除');
+}
+function removeProfitConfig(configId) { quickRemoveConfig(configId); }
+function renderProfitConfigEntries() { renderSelectedConfigs(); }
+
+// 等待jQuery加载完成后初始化
+function initializeDeviceEdit() {
+    if (typeof $ === 'undefined') {
+        console.log('Waiting for jQuery to load...');
+        setTimeout(initializeDeviceEdit, 100);
+        return;
+    }
+    
+    $(function(){
+        // 初始化页面
+        renderSelectedConfigs();
+        updateQuickSelect();
+        
+        // 绑定事件
+        $('#c-profit_config_id').on('change', function(){
+            renderSelectedConfigs();
+            updateCurrentProfitConfig();
+            // 选择分润配置后，自动刷新右侧奖品预览
+            updatePrizePreviewForConfig();
+        });
+        
+        // 绑定快速操作按钮
+        $('#quick-add-btn').on('click', quickAddConfig);
+        $('#quick-manage-btn').on('click', quickManagePrizes);
+        $('#quick-clear-btn').on('click', clearAllConfigs);
+    });
+}
+
+// 启动初始化
+initializeDeviceEdit();
+
+// 初始化后立即获取“当前APP展示”的配置并刷新预览
+fetchAndHighlightCurrentConfig();
+// 同时尝试根据当前选中配置加载奖品预览（若无选中会显示提示）
+updatePrizePreviewForConfig();
+
+// 更新当前选中的分润配置ID（适配下拉选择）
+function updateCurrentProfitConfig() {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(updateCurrentProfitConfig, 100);
+        return;
+    }
+    
+    var selectedOptions = $('#c-profit_config_id').val();
+    if (selectedOptions && selectedOptions.length > 0) {
+        // 使用最后选中的分润配置
+        currentProfitConfigId = selectedOptions[selectedOptions.length - 1];
+    } else {
+        currentProfitConfigId = null;
+    }
+    console.log('Current profit config ID:', currentProfitConfigId);
+}
+
+// 获取后端记录的“当前APP展示”配置并高亮
+function fetchAndHighlightCurrentConfig() {
+    if (typeof $ === 'undefined') { setTimeout(fetchAndHighlightCurrentConfig, 100); return; }
+    var deviceId = $('#c-device_id').val();
+    if (!deviceId) { return; }
+    $.get('/index.php/api/device/currentConfig', { device_id: deviceId })
+        .done(function(res){
+            if (res && res.code === 1 && res.data && res.data.config_id) {
+                // 记录全局当前配置ID，并进行高亮
+                var cid = String(res.data.config_id);
+                window.currentConfigId = cid;
+                window.currentProfitConfigId = cid;
+                highlightCurrentConfig(cid, res.data);
+                // 成功获取到当前配置后，自动刷新奖品预览
+                updatePrizePreviewForConfig();
+            } else {
+                // 接口返回异常时的容错提示与降级
+                window.currentConfigId = null;
+                window.currentProfitConfigId = null;
+                try {
+                    Toastr.info('未获取到设备当前价池：已降级为通用奖品列表，但仍可选择并保存；请先绑定分润配置以恢复高亮');
+                } catch (e) {
+                    console.log('未获取到当前价池，已降级为通用列表（仍可选择并保存）');
+                }
+            }
+        })
+        .fail(function(xhr){
+            // 网络或权限异常的容错提示
+            window.currentConfigId = null;
+            window.currentProfitConfigId = null;
+            try {
+                Toastr.warning('当前价池接口不可用（' + xhr.status + '）：已显示通用奖品列表，保存功能不受影响');
+            } catch (e) {
+                console.log('当前价池接口不可用，已降级为通用奖品列表（保存不受影响）');
+            }
+        });
+}
+
+// 高亮指定configId的卡片，并加标识
+function highlightCurrentConfig(configId, info) {
+    var $cards = $('.selected-config-card');
+    $cards.removeClass('current');
+    $cards.find('.current-badge,.current-banner').remove();
+    var $target = $cards.filter('[data-config-id="' + configId + '"]');
+    if ($target.length) {
+        $target.addClass('current');
+        // 统一显示文案：兜底类名称改为“默认演示”，避免重复叠加
+        var name = info && info.config_name ? info.config_name : ('配置ID ' + configId);
+        if (/兜底|系统兜底|fallback/i.test(name)) { name = '默认演示'; }
+        var price = (info && info.lottery_amount) ? (' · ¥' + parseFloat(info.lottery_amount).toFixed(2)) : '';
+        // 仅保留一个高亮徽标，不再追加 current-banner
+        $target.append('<span class="label label-warning current-badge"><i class="fa fa-mobile"></i> 当前APP展示：' + name + price + '</span>');
+    }
+}
+
+
+function updatePrizePreviewForConfig() {
+    var previewInfo = document.getElementById('config-preview-info');
+    
+    if (!currentProfitConfigId) {
+        // 没有选中分润配置时，清空预览
+        selectedPrizes = [];
+        if (previewInfo) {
+            previewInfo.textContent = '（请先选择分润配置）';
+        }
+        clearAllSlots();
+        updateSelectedCount();
+        return;
+    }
+    
+    // 更新预览标题信息
+    if (previewInfo) {
+        previewInfo.textContent = '（分润配置ID: ' + currentProfitConfigId + ' - 加载中...）';
+    }
+    
+    console.log('Updating prize preview for config:', currentProfitConfigId);
+    
+    // 先检查是否已有该配置的奖品数据缓存
+    var cachedPrizes = configPrizes[currentProfitConfigId];
+    if (cachedPrizes !== undefined) {
+        // 有缓存数据，先清空再直接使用
+        console.log('使用缓存数据，配置', currentProfitConfigId, '奖品数量:', cachedPrizes.length);
+        clearAllSlots(); // 先清空预览
+        if (cachedPrizes.length > 0) {
+            fillConfigPrizes(cachedPrizes, getPositionToSortMapping());
+            updatePreviewInfo('配置 ' + currentProfitConfigId + ': ' + cachedPrizes.length + '个奖品');
+        } else {
+            updatePreviewInfo('配置 ' + currentProfitConfigId + ': 暂无奖品');
+        }
+        return;
+    }
+    
+    // 没有缓存数据，从API加载
+    console.log('没有缓存数据，从API加载配置', currentProfitConfigId, '的奖品');
+    
+    // 先清空预览，避免显示之前配置的奖品
+    clearAllSlots();
+    updatePreviewInfo('配置 ' + currentProfitConfigId + ' - 加载中...');
+    
+    // 获取设备ID - 修正选择器
+    var deviceId = document.getElementById('c-device_id').value;
+    console.log('获取到的设备ID:', deviceId);
+    
+    if (!deviceId) {
+        console.warn('未找到设备ID，无法加载奖品预览');
+        clearAllSlots();
+        updatePreviewInfo('未找到设备ID');
+        return;
+    }
+    
+    // 调用新的API获取当前分润配置的奖品数据
+    loadSavedPrizesFromAPI(deviceId, getPositionToSortMapping());
+}
+
+// 页面加载完成后初始化选中状态
+document.addEventListener('DOMContentLoaded', function() {
+
+    
+    // 找到所有已经被checked的checkbox
+    var checkedBoxes = document.querySelectorAll('input[name="row[profit_config_ids][]"]:checked');
+    checkedBoxes.forEach(function(checkbox) {
+        var configId = checkbox.value;
+        var configBox = document.getElementById('config_box_' + configId);
+        if (configBox) {
+            configBox.style.borderColor = '#5cb85c';
+            configBox.style.backgroundColor = '#f0f8f0';
+        }
+        console.log('已选中的配置ID:', configId);
+    });
+    
+    // 初始化当前分润配置
+    updateCurrentProfitConfig();
+    // 页面初次加载尝试高亮
+    fetchAndHighlightCurrentConfig();
+    // 移除自动调用预览更新，只在点击奖品按钮时才更新预览
+    
+    if (checkedBoxes.length === 0) {
+        console.log('没有找到已选中的分润配置');
+    }
+});
+
+// 加载已保存的奖品配置
+function loadSavedPrizes(configId, callback) {
+    console.log('loadSavedPrizes called for configId:', configId);
+    
+    Fast.api.ajax({
+        url: 'device/getConfigPrizes',
+        data: {
+            profit_config_id: configId
+        },
+        type: 'GET'
+    }, function(data, ret) {
+        console.log('loadSavedPrizes response:', data);
+        
+        // 确保从空数组开始，避免重复数据
+        selectedPrizes = [];
+        
+        // 重置位置映射
+        window.editSlotMapping = {};
+        
+        // 成功获取已保存的奖品配置
+        var allPrizes = [];
+        
+        // 优先使用统一排序的all_prizes字段
+        if (data.all_prizes && Array.isArray(data.all_prizes)) {
+            console.log('使用统一排序的all_prizes:', data.all_prizes);
+            allPrizes = data.all_prizes;
+        } else {
+            // 兼容旧版本，使用分离的supplier_prizes和merchant_prizes
+            if (data.supplier_prizes && data.supplier_prizes.data) {
+                console.log('Adding supplier prizes:', data.supplier_prizes.data);
+                allPrizes = allPrizes.concat(data.supplier_prizes.data);
+            }
+            if (data.merchant_prizes && data.merchant_prizes.data) {
+                console.log('Adding merchant prizes:', data.merchant_prizes.data);
+                allPrizes = allPrizes.concat(data.merchant_prizes.data);
+            }
+        }
+        
+        // 后端getConfigPrizes接口已经按position排序，这里不需要再次排序
+        console.log('后端已排序的奖品数据:', allPrizes);
+        
+        // 恢复位置映射和selectedPrizes数组
+        allPrizes.forEach(function(prize) {
+            selectedPrizes.push(prize);
+            
+            // 如果奖品有position信息，恢复位置映射
+            if (typeof prize.position !== 'undefined') {
+                var position = (prize.position + 1).toString(); // position转换为格子位置(1-16)
+                window.editSlotMapping[position] = prize.id;
+                console.log('恢复位置映射: 位置', position, '-> 奖品', prize.id);
+            }
+        });
+        
+        // 清理可能的重复数据
+        selectedPrizes = removeDuplicatePrizes(selectedPrizes);
+        
+        console.log('Final selectedPrizes after loading saved:', selectedPrizes);
+        console.log('恢复的位置映射:', window.editSlotMapping);
+        
+        // 更新选择数量显示
+        updateSelectedCount();
+        
+        console.log('已加载保存的奖品配置:', selectedPrizes);
+        
+        // 用户要求：每次点击奖品按钮都要先清空再更新预览
+        console.log('强制清空并更新预览，配置', configId);
+        // 先清空预览区域
+        clearAllSlots();
+        // 保存到configPrizes
+        configPrizes[configId] = selectedPrizes.slice();
+        // 临时切换到当前配置以强制更新预览
+        var originalConfigId = currentProfitConfigId;
+        currentProfitConfigId = configId;
+        // 更新预览
+        updatePrizePreviewForConfig();
+        // 恢复原来的配置ID
+        currentProfitConfigId = originalConfigId;
+        
+        // 执行回调函数
+        if (callback) {
+            callback();
+        }
+    }, function(data, ret) {
+        console.log('加载奖品配置失败:', ret.msg);
+        // 即使加载失败也要执行回调
+        if (callback) {
+            callback();
+        }
+    });
+}
+
+// 初始化奖品标签页
+function initializePrizeTabs(supplierIds, merchantId) {
+    var tabsContainer = document.getElementById('prize-tabs');
+    var contentContainer = document.getElementById('prize-content');
+    
+    // 清除现有的供应商标签页（保留商家标签页）
+    var existingSupplierTabs = tabsContainer.querySelectorAll('li[data-supplier-id]');
+    existingSupplierTabs.forEach(function(tab) {
+        tab.remove();
+    });
+    
+    var existingSupplierContent = contentContainer.querySelectorAll('div[data-supplier-id]');
+    existingSupplierContent.forEach(function(content) {
+        content.remove();
+    });
+    
+    // 获取供应商名称映射
+    getSupplierNames(supplierIds, function(supplierNames) {
+        // 为每个供应商创建标签页
+        supplierIds.forEach(function(supplierId, index) {
+            var supplierName = supplierNames[supplierId] || '供应商' + supplierId;
+            
+            // 创建标签
+            var tabLi = document.createElement('li');
+            tabLi.setAttribute('role', 'presentation');
+            tabLi.setAttribute('data-supplier-id', supplierId);
+            
+            var tabA = document.createElement('a');
+            tabA.href = '#supplier-prizes-' + supplierId;
+            tabA.setAttribute('aria-controls', 'supplier-prizes-' + supplierId);
+            tabA.setAttribute('role', 'tab');
+            tabA.setAttribute('data-toggle', 'tab');
+            tabA.innerHTML = '<i class="fa fa-industry"></i> ' + supplierName;
+            
+            tabLi.appendChild(tabA);
+            tabsContainer.appendChild(tabLi);
+            
+            // 创建内容区域
+            var contentDiv = document.createElement('div');
+            contentDiv.setAttribute('role', 'tabpanel');
+            contentDiv.className = 'tab-pane';
+            contentDiv.id = 'supplier-prizes-' + supplierId;
+            contentDiv.setAttribute('data-supplier-id', supplierId);
+            
+            var rowDiv = document.createElement('div');
+            rowDiv.className = 'row';
+            rowDiv.id = 'supplier-prizes-list-' + supplierId;
+            
+            contentDiv.appendChild(rowDiv);
+            contentContainer.appendChild(contentDiv);
+        });
+        
+        // 加载奖品数据
+        loadAllPrizes(supplierIds, merchantId);
+    });
+}
+
+// 获取供应商名称
+function getSupplierNames(supplierIds, callback) {
+    if (supplierIds.length === 0) {
+        callback({});
+        return;
+    }
+    
+    // 从选择框中获取供应商名称
+    var supplierNames = {};
+    var selectElement = document.getElementById('c-jiangpin_gongyingshang_id');
+    
+    supplierIds.forEach(function(supplierId) {
+        var option = selectElement.querySelector('option[value="' + supplierId + '"]');
+        if (option) {
+            supplierNames[supplierId] = option.textContent;
+        }
+    });
+    
+    callback(supplierNames);
+}
+
+// 加载所有奖品数据
+// 加载所有奖品数据
+function loadAllPrizes(supplierIds, merchantId) {
+    // 加载实体商家奖品
+    if (merchantId) {
+        loadMerchantPrizes(merchantId);
+    } else {
+        document.getElementById('merchant-prizes-list').innerHTML = '<div class="col-xs-12"><div class="alert alert-warning">未绑定实体商家</div></div>';
+    }
+    
+    // 加载每个供应商的奖品
+    supplierIds.forEach(function(supplierId) {
+        loadSupplierPrizes(supplierId);
+    });
+}
+
+// 加载供应商奖品（修改为支持多供应商）
+function loadSupplierPrizes(supplierId) {
+    var container = document.getElementById('supplier-prizes-list-' + supplierId);
+    if (!container) {
+        console.error('Container not found for supplier:', supplierId);
+        return;
+    }
+    
+    container.innerHTML = '<div class="col-xs-12"><div class="alert alert-info">正在加载供应商奖品...</div></div>';
+    
+    // 调用后端接口获取供应商奖品
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '{:url("device/getSupplierPrizes")}?supplier_id=' + supplierId, true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+            if (xhr.status === 200) {
+                try {
+                    var response = JSON.parse(xhr.responseText);
+                    if (response.code === 1) {
+                        renderPrizeList('supplier-prizes-list-' + supplierId, response.data || []);
+                    } else {
+                        container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">加载失败: ' + (response.msg || '未知错误') + '</div></div>';
+                    }
+                } catch (e) {
+                    container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">数据解析失败</div></div>';
+                }
+            } else {
+                container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">网络请求失败</div></div>';
+            }
+        }
+    };
+    xhr.send();
+}
+
+// 加载实体商家奖品
+function loadMerchantPrizes(merchantId) {
+    var container = document.getElementById('merchant-prizes-list');
+    container.innerHTML = '<div class="col-xs-12"><div class="alert alert-info">正在加载商家奖品...</div></div>';
+    
+    // 调用后端接口获取实体商家奖品
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '{:url("device/getMerchantPrizes")}?merchant_id=' + merchantId, true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+            if (xhr.status === 200) {
+                try {
+                    var response = JSON.parse(xhr.responseText);
+                    if (response.code === 1) {
+                        renderPrizeList('merchant-prizes-list', response.data || []);
+                    } else {
+                        container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">加载失败: ' + (response.msg || '未知错误') + '</div></div>';
+                    }
+                } catch (e) {
+                    container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">数据解析失败</div></div>';
+                }
+            } else {
+                container.innerHTML = '<div class="col-xs-12"><div class="alert alert-danger">网络请求失败</div></div>';
+            }
+        }
+    };
+    xhr.send();
+}
+
+// 渲染奖品列表
+function renderPrizeList(containerId, prizes) {
+    console.log('renderPrizeList called for container:', containerId);
+    console.log('Current selectedPrizes:', selectedPrizes);
+    console.log('Rendering prizes:', prizes);
+    
+    var container = document.getElementById(containerId);
+    var html = '';
+    
+    prizes.forEach(function(prize) {
+        var isSelected = selectedPrizes.some(function(p) { return p.id === prize.id; });
+        console.log('Prize', prize.id, 'isSelected:', isSelected);
+        
+        var selectedClass = isSelected ? 'selected' : '';
+        var borderColor = isSelected ? '#5cb85c' : '#ddd';
+        var backgroundColor = isSelected ? '#f5f5f5' : '#fff';
+        
+        html += '<div class="col-md-4 col-sm-6 col-xs-12">';
+        html += '<div class="prize-item ' + selectedClass + '" data-prize-id="' + prize.id + '" style="border: 2px solid ' + borderColor + '; margin-bottom: 10px; padding: 8px; border-radius: 5px; cursor: pointer; background-color: ' + backgroundColor + '; height: 220px; display: flex; flex-direction: column; overflow: hidden;" onclick="togglePrize(' + JSON.stringify(prize).replace(/"/g, '&quot;') + ')">';
+        
+        // 奖品图片区域 - 固定高度
+        html += '<div style="text-align: center; height: 70px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; background-color: #f8f9fa; border-radius: 3px;">';
+        if (prize.image && prize.image !== '') {
+            html += '<img src="' + prize.image + '" style="max-width: 80px; max-height: 60px; object-fit: cover; border-radius: 3px;" onerror="this.src=\'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA4MCA2MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjgwIiBoZWlnaHQ9IjYwIiBmaWxsPSIjZjVmNWY1Ii8+CjxwYXRoIGQ9Ik0yNSAyMEg1NVY0MEgyNVYyMFoiIGZpbGw9IiNkZGQiLz4KPHRleHQgeD0iNDAiIHk9IjM1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEwIiBmaWxsPSIjOTk5Ij7ml6Dlm748L3RleHQ+Cjwvc3ZnPgo=\'">';
+        } else {
+            html += '<div style="color: #999; font-size: 12px;">暂无图片</div>';
+        }
+        html += '</div>';
+        
+        // 奖品名称区域 - 固定高度
+        html += '<div style="text-align: center; height: 36px; margin-bottom: 6px; display: flex; align-items: center; justify-content: center;">';
+        html += '<strong style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; line-height: 1.2em; font-size: 13px; text-align: center;">' + prize.name + '</strong>';
+        html += '</div>';
+        
+        // 供应商信息区域 - 固定高度
+        html += '<div style="text-align: center; height: 16px; margin-bottom: 6px;">';
+        if (prize.supplier && prize.supplier !== '') {
+            html += '<div style="color: #999; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">' + prize.supplier + '</div>';
+        } else {
+            html += '<div>&nbsp;</div>';
+        }
+        html += '</div>';
+        
+        // 价格信息区域 - 动态价格选择
+        html += '<div style="text-align: center; height: 50px; margin-bottom: 6px; font-size: 11px;">';
+        var originalPrice = prize.original_price ? parseFloat(prize.original_price) : 0;
+        var activityPrice = prize.activity_price ? parseFloat(prize.activity_price) : 0;
+        
+        // 价格选择按钮组
+        html += '<div style="margin-bottom: 4px;">';
+        html += '<div class="btn-group btn-group-xs" role="group" style="width: 100%;">';
+        html += '<button type="button" class="btn btn-primary price-option" data-prize-id="' + prize.id + '" data-price-type="original" style="width: 50%; font-size: 9px; padding: 2px 4px;" onclick="selectPriceType(' + prize.id + ', \'original\', this)">';
+        html += '原价<br>¥' + originalPrice.toFixed(2);
+        html += '</button>';
+        html += '<button type="button" class="btn btn-default price-option" data-prize-id="' + prize.id + '" data-price-type="activity" title="仅后台管理使用，前端不显示" style="width: 50%; font-size: 9px; padding: 2px 4px;" onclick="selectPriceType(' + prize.id + ', \'activity\', this)">';
+        html += '活动价<br>¥' + activityPrice.toFixed(2);
+        html += '</button>';
+        html += '</div>';
+        html += '</div>';
+        
+        // 当前选中的价格显示
+        html += '<div class="selected-price" id="selected-price-' + prize.id + '" style="color: #e74c3c; font-weight: bold; line-height: 1.2em;">';
+        html += '已选: 原价 ¥' + originalPrice.toFixed(2);
+        html += '</div>';
+        html += '</div>';
+        
+        // 状态显示区域 - 固定高度
+        html += '<div style="height: 20px; display: flex; align-items: center; justify-content: center; margin-bottom: 6px;">';
+        if (isSelected) {
+            html += '<div style="color: #5cb85c; font-size: 12px;"><i class="fa fa-check-circle"></i> 已选择</div>';
+        } else {
+            html += '<div style="color: #999; font-size: 12px;">点击选择</div>';
+        }
+        html += '</div>';
+        
+        html += '</div>'; // 结束 prize-item
+        html += '</div>'; // 结束 col
+    });
+    
+    if (prizes.length === 0) {
+        html = '<div class="col-xs-12"><div class="alert alert-info">暂无奖品</div></div>';
+    }
+    
+    container.innerHTML = html;
+}
+
+// 切换奖品选择状态
+function togglePrize(prize) {
+    console.log('togglePrize called with prize:', prize);
+    console.log('selectedPrizes before:', selectedPrizes);
+    
+    var index = selectedPrizes.findIndex(function(p) { return p.id === prize.id; });
+    
+    if (index > -1) {
+        // 取消选择
+        selectedPrizes.splice(index, 1);
+        console.log('Prize removed, selectedPrizes after:', selectedPrizes);
+    } else {
+        // 检查是否已达到最大选择数量（16个格子）
+        if (selectedPrizes.length >= 16) {
+            Toastr.error('最多只能选择16个奖品！');
+            return;
+        }
+        
+        // 检查是否有预保存的价格类型选择
+        if (window.prizeTypeSelections && window.prizeTypeSelections[prize.id]) {
+            var priceSelection = window.prizeTypeSelections[prize.id];
+            prize.selected_price_type = priceSelection.type;
+            prize.selected_price_value = priceSelection.value;
+            console.log('应用预保存的价格类型:', prize.id, priceSelection.type, priceSelection.value);
+        } else {
+            // 默认选择原价
+            prize.selected_price_type = 'original';
+            prize.selected_price_value = prize.original_price || '0.00';
+        }
+        
+        selectedPrizes.push(prize);
+        console.log('Prize added, selectedPrizes after:', selectedPrizes);
+    }
+    
+    // 更新显示
+    updateSelectedCount();
+    console.log('Updated count to:', selectedPrizes.length);
+    
+    // 保存到对应配置的奖品数据中
+    if (window.currentConfigId) {
+        configPrizes[window.currentConfigId] = [...selectedPrizes]; // 复制数组
+        console.log('保存配置', window.currentConfigId, '的奖品数据:', configPrizes[window.currentConfigId]);
+    }
+    
+    // 实时更新奖品排序预览 - 重新填充格子
+    console.log('调用 fillConfigPrizes 更新格子预览');
+    fillConfigPrizes(selectedPrizes, getPositionToSortMapping());
+    
+    // 只更新当前奖品项的样式，不重新加载整个列表
+    updatePrizeItemDisplay(prize);
+}
+
+// 更新单个奖品项的显示样式
+function updatePrizeItemDisplay(prize) {
+    var prizeElement = document.querySelector('.prize-item[data-prize-id="' + prize.id + '"]');
+    if (prizeElement) {
+        var isSelected = selectedPrizes.some(function(p) { return p.id === prize.id; });
+        
+        if (isSelected) {
+            // 选中状态
+            prizeElement.style.borderColor = '#5cb85c';
+            prizeElement.style.backgroundColor = '#f0f8f0';
+            prizeElement.classList.add('selected');
+        } else {
+            // 未选中状态
+            prizeElement.style.borderColor = '#ddd';
+            prizeElement.style.backgroundColor = 'white';
+            prizeElement.classList.remove('selected');
+        }
+    }
+}
+
+// 更新已选择数量
+function updateSelectedCount() {
+    // 清理重复数据
+    selectedPrizes = removeDuplicatePrizes(selectedPrizes);
+    
+    console.log('updateSelectedCount called, selectedPrizes.length:', selectedPrizes.length);
+    document.getElementById('selected-count').textContent = selectedPrizes.length;
+    
+    // 显示/隐藏限制警告
+    var limitWarning = document.getElementById('limit-warning');
+    if (selectedPrizes.length >= 16) {
+        limitWarning.style.display = 'inline';
+    } else {
+        limitWarning.style.display = 'none';
+    }
+    
+    // 更新水果机格子
+    updateSlotMachine();
+}
+
+// 更新水果机格子显示
+function updateSlotMachine() {
+    // 清空所有格子
+    var slotCells = document.querySelectorAll('.slot-cell');
+    // 定义格子位置到排序的映射关系（data-position -> sort）
+    var positionToSort = {
+        "1": 0, "2": 1, "3": 2, "4": 3,
+        "5": 4, "6": 5, "7": 6, "8": 7, 
+        "9": 8, "10": 9, "11": 10, "12": 11,
+        "13": 12, "14": 13, "15": 14, "16": 15
+    };
+    
+    slotCells.forEach(function(cell) {
+        var position = cell.getAttribute('data-position');
+        var sortValue = positionToSort[position];
+        cell.innerHTML = '<div style="text-align: center;">' +
+            '<div style="font-weight: bold; color: #007bff;">' + sortValue + '</div>' +
+            '<div class="slot-prize-name" style="font-size: 8px; color: #999;"></div>' +
+            '</div>';
+        cell.style.backgroundColor = 'white';
+        cell.style.borderColor = '#007bff';
+    });
+    
+    // 如果有选中的奖品，按选择顺序填入（用于实时预览）
+    if (selectedPrizes && selectedPrizes.length > 0) {
+        fillSelectedPrizes(selectedPrizes, positionToSort);
+    } else {
+        // 没有选中奖品时，从API获取已保存的奖品数据
+        var deviceId = document.getElementById('c-device_id').value;
+        console.log('edit.html中获取到的device_id:', deviceId);
+        if (deviceId) {
+            loadSavedPrizesFromAPI(deviceId, positionToSort);
+        }
+    }
+}
+
+// 填入选中的奖品（实时预览）
+function fillSelectedPrizes(prizes, positionToSort) {
+    // 初始化全局位置映射
+    if (typeof window.editSlotMapping === 'undefined') {
+        window.editSlotMapping = {};
+    }
+    
+    // 获取当前选中的奖品ID列表
+    var selectedPrizeIds = prizes.map(p => p.id);
+    
+    // 只保留仍然被选中的奖品映射
+    var newMapping = {};
+    Object.keys(window.editSlotMapping).forEach(function(position) {
+        var prizeId = window.editSlotMapping[position];
+        if (selectedPrizeIds.indexOf(prizeId) !== -1) {
+            newMapping[position] = prizeId;
+        }
+    });
+    
+    // 为新选中但未分配位置的奖品分配位置
+    prizes.forEach(function(prize, index) {
+        var prizeId = prize.id;
+        var alreadyHasPosition = false;
+        
+        // 检查是否已经有位置
+        for (var pos in newMapping) {
+            if (newMapping[pos] === prizeId) {
+                alreadyHasPosition = true;
+                break;
+            }
+        }
+        
+        // 如果没有位置，分配一个
+        if (!alreadyHasPosition) {
+            // 如果是首次（映射为空），按顺序分配
+            if (Object.keys(window.editSlotMapping).length === 0) {
+                var posStr = (index + 1).toString();
+                if (index < 16) {
+                    newMapping[posStr] = prizeId;
+                }
+            } else {
+                // 否则分配到第一个空格子
+                for (var i = 1; i <= 16; i++) {
+                    var posStr = i.toString();
+                    if (!newMapping[posStr]) {
+                        newMapping[posStr] = prizeId;
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    
+    // 更新全局映射
+    window.editSlotMapping = newMapping;
+    
+    // 根据映射显示奖品
+    Object.keys(window.editSlotMapping).forEach(function(position) {
+        var prizeId = window.editSlotMapping[position];
+        var prize = prizes.find(p => p.id === prizeId);
+        
+        if (prize) {
+            var targetCell = document.querySelector('.slot-cell[data-position="' + position + '"]');
+            if (targetCell) {
+                var sortValue = positionToSort[position];
+                var prizeName = prize.name || prize.prize_name || '未知奖品';
+                var prizeImage = prize.image || '';
+                
+                // 如果奖品名称太长，截取并加省略号
+                if (prizeName.length > 4) {
+                    prizeName = prizeName.substring(0, 3) + '...';
+                }
+                
+                // 构建格子内容，包含图片和文字
+                var cellContent = '<div style="text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: center;">';
+                
+                if (prizeImage) {
+                    try {
+                        var fullImg = (typeof Fast !== 'undefined' && Fast.api && typeof Fast.api.cdnurl === 'function') ? Fast.api.cdnurl(prizeImage, true) : prizeImage;
+                        cellContent += '<img src="' + fullImg + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+                    } catch(e) {
+                        cellContent += '<img src="' + prizeImage + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+                    }
+                }
+                
+                cellContent += '<div style="font-weight: bold; color: #007bff; font-size: 10px;">' + sortValue + '</div>' +
+                    '<div class="slot-prize-name" style="font-size: 8px; color: #333; font-weight: bold; line-height: 1.2;">' + prizeName + '</div>' +
+                    '</div>';
+                
+                targetCell.innerHTML = cellContent;
+                targetCell.style.backgroundColor = '#e8f5e8';
+                targetCell.style.borderColor = '#28a745';
+                targetCell.title = '奖品: ' + (prize.name || prize.prize_name || '未知') + '\nID: ' + prize.id + '\n位置: ' + sortValue + (prize.original_price ? '\n原价: ¥' + prize.original_price : '') + (prize.activity_price ? '\n活动价: ¥' + prize.activity_price : '');
+            }
+        }
+    });
+}
+
+// 加载已保存的奖品（从API获取）
+function loadSavedPrizesFromAPI(deviceId, positionToSort) {
+    console.log('=== loadSavedPrizesFromAPI 开始 ===');
+    console.log('loadSavedPrizesFromAPI 被调用，deviceId:', deviceId, 'currentProfitConfigId:', currentProfitConfigId);
+    console.log('positionToSort:', positionToSort);
+    // 不再根据device_id是否为纯数字来跳过接口调用，
+    // 许多设备ID实际就是数字，拦截会导致“编辑再进来都是空”。
+    
+    // 如果没有选中分润配置，清空预览
+    if (!currentProfitConfigId) {
+        console.warn('没有选中分润配置，清空奖品预览');
+        clearAllSlots();
+        updatePreviewInfo('请先选择分润配置');
+        return;
+    }
+    
+    var apiXhr = new XMLHttpRequest();
+    // 使用新的奖品排序API接口，确保排序与实际接口一致
+    var apiUrl = '/api/prizeapi/list_fenrun?device_id=' + encodeURIComponent(deviceId) + '&config_id=' + encodeURIComponent(currentProfitConfigId) + '&page=1&limit=100';
+    console.log('调用奖品预览API:', apiUrl);
+    
+    apiXhr.open('GET', apiUrl, true);
+    apiXhr.onreadystatechange = function() {
+        if (apiXhr.readyState === 4 && apiXhr.status === 200) {
+            var apiResult = JSON.parse(apiXhr.responseText);
+            console.log('=== API 响应成功 ===');
+            console.log('分润配置奖品API返回数据:', apiResult);
+            
+            if (apiResult.code === 1 && apiResult.data) {
+                // 先清空所有格子
+                clearAllSlots();
+                
+                // 新接口返回的是已排序的奖品列表
+                var allPrizes = [];
+                if (apiResult.data.list && Array.isArray(apiResult.data.list)) {
+                    allPrizes = apiResult.data.list;
+                    console.log('获取到已排序的奖品列表:', allPrizes.length, '个');
+                } else {
+                    console.warn('API返回的数据格式异常，没有找到奖品列表');
+                }
+                
+                console.log('=== 已排序的奖品列表 ===');
+                console.log('奖品列表:', allPrizes);
+                console.log('奖品总数:', allPrizes.length);
+                
+                if (allPrizes.length > 0) {
+                    // 将API返回的奖品数据保存到对应配置，并显示预览
+                    console.log('保存API奖品数据到配置', currentProfitConfigId);
+                    configPrizes[currentProfitConfigId] = allPrizes; // 保存到配置特定数组
+                    console.log('开始调用 fillConfigPrizes...');
+                    fillConfigPrizes(allPrizes, positionToSort);
+                    updatePreviewInfo('配置 ' + currentProfitConfigId + ': 已保存奖品 ' + allPrizes.length + '个（已按position排序）');
+                } else {
+                    console.warn('该分润配置暂无奖品数据');
+                    // 清空该配置的数据和预览格子
+                    configPrizes[currentProfitConfigId] = [];
+                    clearAllSlots(); // 清空预览格子
+                    updatePreviewInfo('该分润配置暂无奖品数据');
+                }
+            } else {
+                console.error('获取分润配置奖品失败:', apiResult.msg || '未知错误');
+                // 清空该配置的数据和预览格子
+                configPrizes[currentProfitConfigId] = [];
+                clearAllSlots(); // 清空预览格子
+                updatePreviewInfo('获取奖品数据失败: ' + (apiResult.msg || '未知错误'));
+            }
+        } else if (apiXhr.readyState === 4) {
+            console.error('API请求失败, 状态码:', apiXhr.status);
+            console.error('响应内容:', apiXhr.responseText);
+            // 清空该配置的数据和预览格子
+            configPrizes[currentProfitConfigId] = [];
+            clearAllSlots(); // 清空预览格子
+            updatePreviewInfo('API请求失败');
+        }
+    };
+    apiXhr.send();
+    console.log('=== API 请求已发送 ===');
+}
+
+// 清空所有奖品格子
+function clearAllSlots() {
+    console.log('clearAllSlots 被调用');
+    var allCells = document.querySelectorAll('.slot-cell');
+    allCells.forEach(function(cell, index) {
+        var dataPosition = cell.getAttribute('data-position');
+        var position = parseInt(dataPosition) - 1; // 转换为0-15的位置
+        
+        cell.innerHTML = '<div style="text-align: center;">' +
+            '<div style="font-weight: bold; color: #007bff;">' + position + '</div>' +
+            '\x3Cdiv class="slot-prize-name" style="font-size: 8px; color: #999;"\x3E\x3C/div\x3E' +
+            '</div>';
+        cell.style.backgroundColor = 'white';
+        cell.style.borderColor = '#007bff';
+        cell.title = '';
+    });
+    console.log('clearAllSlots 完成，重置了', allCells.length, '个格子');
+}
+
+// 更新预览信息
+function updatePreviewInfo(message) {
+    var previewInfo = document.getElementById('config-preview-info');
+    if (previewInfo) {
+        previewInfo.textContent = '（' + message + '）';
+    }
+}
+
+// 填入分润配置的奖品数据
+function fillConfigPrizes(prizeList, positionToSort) {
+    console.log('fillConfigPrizes 被调用，奖品列表:', prizeList);
+    console.log('位置映射:', positionToSort);
+    
+    // 先清空所有格子，确保是干净状态
+    clearAllSlots();
+    
+    // 初始化位置映射
+    if (typeof window.editSlotMapping === 'undefined') {
+        window.editSlotMapping = {};
+    } else {
+        window.editSlotMapping = {}; // 清空现有映射
+    }
+    
+    if (!prizeList || prizeList.length === 0) {
+        console.warn('奖品列表为空');
+        updatePreviewInfo('没有奖品数据');
+        return;
+    }
+    
+    // 获取所有可用的格子（按照1-16的顺序）
+    var availableSlots = [];
+    for (var i = 1; i <= 16; i++) {
+        var cell = document.querySelector('.slot-cell[data-position="' + i + '"]');
+        if (cell) {
+            availableSlots.push({
+                position: i,
+                element: cell
+            });
+        }
+    }
+    
+    console.log('可用格子数量:', availableSlots.length);
+    
+    // 按照选择顺序将奖品填入空格子
+    prizeList.forEach(function(prize, index) {
+        console.log('处理奖品', index, ':', prize);
+        
+        // 如果还有可用格子，就填入下一个空格子
+        if (index < availableSlots.length && index < 16) {
+            var slot = availableSlots[index];
+            var targetCell = slot.element;
+            var dataPosition = slot.position;
+            
+            console.log('将奖品填入格子位置:', dataPosition);
+            
+            // 更新位置映射
+            window.editSlotMapping[dataPosition.toString()] = prize.id;
+            console.log('更新位置映射:', dataPosition, '->', prize.id);
+            
+            var prizeName = prize.name || prize.prize_name || prize.title || '未知奖品';
+            var prizeImage = prize.image || prize.img || prize.thumb || '';
+            
+            // 如果奖品名称太长，截取并加省略号
+            if (prizeName.length > 4) {
+                prizeName = prizeName.substring(0, 3) + '...';
+            }
+            
+            // 构建格子内容，包含图片和文字
+            var cellContent = '<div style="text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: center;">';
+            
+            if (prizeImage) {
+                cellContent += '<img src="' + prizeImage + '" style="width: 30px; height: 30px; object-fit: cover; border-radius: 3px; margin: 0 auto 2px;" onerror="this.style.display=\'none\'">';
+            }
+            
+            cellContent += '<div style="font-weight: bold; color: #007bff; font-size: 10px;">位置' + dataPosition + '</div>' +
+                '<div class="slot-prize-name" style="font-size: 8px; color: #333; font-weight: bold; line-height: 1.2;">' + prizeName + '</div>' +
+                '</div>';
+            
+            targetCell.innerHTML = cellContent;
+            targetCell.style.backgroundColor = '#e8f5e8';
+            targetCell.style.borderColor = '#28a745';
+            targetCell.title = '奖品: ' + prizeName + 
+                             '\nID: ' + (prize.id || '未知') + 
+                             '\n格子位置: ' + dataPosition + 
+                             '\n选择顺序: ' + (index + 1) +
+                             (prize.original_price ? '\n原价: ¥' + prize.original_price : '') + 
+                             (prize.activity_price ? '\n活动价: ¥' + prize.activity_price : '') +
+                             '\n来源: 手动选择';
+            
+            console.log('成功填充格子', dataPosition, '奖品:', prizeName, '选择顺序:', index + 1);
+        } else {
+            console.warn('没有更多可用格子或奖品索引超出范围:', index);
+        }
+    });
+    
+    updatePreviewInfo('手动选择奖品数量: ' + prizeList.length + ' / 16');
+    console.log('fillConfigPrizes 完成，已填充', Math.min(prizeList.length, 16), '个奖品');
+    console.log('当前位置映射:', window.editSlotMapping);
+}
+
+// 清理重复的奖品数据
+function removeDuplicatePrizes(prizes) {
+    var seen = {};
+    return prizes.filter(function(prize) {
+        if (seen[prize.id]) {
+            console.log('Found duplicate prize:', prize);
+            return false;
+        }
+        seen[prize.id] = true;
+        return true;
+    });
+}
+
+// 调试选中的奖品
+function debugSelectedPrizes() {
+    console.log('=== 调试信息 ===');
+    console.log('当前配置ID:', currentProfitConfigId);
+    console.log('selectedPrizes 数组长度:', selectedPrizes.length);
+    console.log('selectedPrizes 完整内容:', selectedPrizes);
+    console.log('所有配置的奖品数据:', configPrizes);
+    
+    if (currentProfitConfigId) {
+        var currentConfigPrizes = configPrizes[currentProfitConfigId] || [];
+        console.log('当前配置的奖品:', currentConfigPrizes);
+        console.log('当前配置奖品数量:', currentConfigPrizes.length);
+    }
+    
+    if (selectedPrizes.length > 0) {
+        console.log('奖品ID列表:', selectedPrizes.map(p => p.id));
+        console.log('奖品名称列表:', selectedPrizes.map(p => p.name));
+        console.log('奖品类型列表:', selectedPrizes.map(p => p.type));
+    }
+    
+    alert('调试信息已输出到控制台，当前选中奖品数量：' + selectedPrizes.length + '，当前配置：' + currentProfitConfigId);
+}
+
+// 更新奖品概率
+// 强制清空所有选中的奖品
+function clearAllPrizes() {
+    console.log('强制清空前 selectedPrizes 长度:', selectedPrizes.length);
+    selectedPrizes = [];
+    console.log('强制清空后 selectedPrizes 长度:', selectedPrizes.length);
+    
+    // 清空位置映射
+    if (typeof window.editSlotMapping !== 'undefined') {
+        window.editSlotMapping = {};
+        console.log('已清空位置映射');
+    }
+    
+    // 清空奖品排序预览格子
+    clearAllSlots();
+    console.log('已清空奖品排序预览格子');
+    
+    // 更新预览信息
+    updatePreviewInfo('已清空所有选中奖品');
+    
+    updateSelectedCount();
+    
+    // 重新渲染奖品列表
+    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+    var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
+    
+    // 重新加载所有奖品
+    loadAllPrizes(supplierIds, merchantId);
+    
+    Toastr.success('已强制清空所有选中奖品');
+}
+
+// 保存奖品选择
+function savePrizeSelection() {
+    // 收集概率输入框的值
+    var probabilityInputs = document.querySelectorAll('.probability-input');
+    var probabilityMap = {};
+    
+    probabilityInputs.forEach(function(input) {
+        var prizeId = input.getAttribute('data-prize-id');
+        var probability = parseFloat(input.value) || 10.0;
+        probabilityMap[prizeId] = probability;
+    });
+    
+    // 根据位置映射重新排序奖品，确保保存的顺序与格子位置一致
+    var orderedPrizes = [];
+    if (typeof window.editSlotMapping !== 'undefined' && Object.keys(window.editSlotMapping).length > 0) {
+        // 按位置顺序(1-16)获取奖品
+        for (var i = 1; i <= 16; i++) {
+            var position = i.toString();
+            var prizeId = window.editSlotMapping[position];
+            if (prizeId) {
+                var prize = selectedPrizes.find(p => p.id === prizeId);
+                if (prize) {
+                    // 添加位置信息
+                    var orderedPrize = Object.assign({}, prize);
+                    orderedPrize.position = i - 1; // sort从0开始
+                    orderedPrizes.push(orderedPrize);
+                }
+            }
+        }
+        console.log('按位置映射排序的奖品:', orderedPrizes);
+    } else {
+        // 如果没有位置映射，使用原来的顺序
+        orderedPrizes = selectedPrizes.slice();
+        orderedPrizes.forEach(function(prize, index) {
+            prize.position = index;
+        });
+    }
+    
+    // 更新奖品的概率信息
+    orderedPrizes.forEach(function(prize) {
+        if (probabilityMap[prize.id] !== undefined) {
+            prize.probability = probabilityMap[prize.id];
+        }
+    });
+    
+    // 按奖品类型分组
+    var supplierPrizes = orderedPrizes.filter(p => p.type === 'supplier');
+    var merchantPrizes = orderedPrizes.filter(p => p.type === 'merchant');
+    
+    var saveCount = 0;
+    var totalSaves = 0;
+    var hasError = false;
+    
+    // 总是需要保存两种类型的奖品，即使某种类型为空
+    totalSaves = 2; // 供应商和商家奖品都要保存
+    
+    function checkComplete() {
+        saveCount++;
+        if (saveCount === totalSaves) {
+            if (!hasError) {
+                // 保存成功，直接关闭模态框，不显示任何提示
+                closeModal();
+                console.log('为配置 ' + window.currentConfigId + ' 保存了奖品:', selectedPrizes);
+            }
+        }
+    }
+    
+    // 保存供应商奖品（包括空数组）
+    Fast.api.ajax({
+        url: 'device/savePrizes',
+        data: {
+            profit_config_id: window.currentConfigId,
+            prizes: JSON.stringify(supplierPrizes),
+            prize_type: 'supplier'
+        },
+        type: 'POST'
+    }, function(data, ret) {
+        checkComplete();
+    }, function(data, ret) {
+        hasError = true;
+        Toastr.error('保存供应商奖品失败: ' + (ret.msg || '未知错误'));
+        checkComplete();
+    });
+    
+    // 保存商家奖品（包括空数组）
+    Fast.api.ajax({
+        url: 'device/savePrizes',
+        data: {
+            profit_config_id: window.currentConfigId,
+            prizes: JSON.stringify(merchantPrizes),
+            prize_type: 'merchant'
+        },
+        type: 'POST'
+    }, function(data, ret) {
+        checkComplete();
+    }, function(data, ret) {
+        hasError = true;
+        Toastr.error('保存商家奖品失败: ' + (ret.msg || '未知错误'));
+        checkComplete();
+    });
+}
+
+// 关闭模态框
+function closeModal() {
+    document.getElementById('prizeModal').style.display = 'none';
+    document.getElementById('prizeModal').classList.remove('in');
+    document.body.classList.remove('modal-open');
+    
+    // 移除背景遮罩
+    var backdrop = document.getElementById('modal-backdrop');
+    if (backdrop) {
+        backdrop.remove();
+    }
+}
+
+// 价格类型选择函数
+function selectPriceType(prizeId, priceType, buttonElement) {
+    // 更新按钮状态
+    var prizeCard = buttonElement.closest('.prize-card');
+    var buttons = prizeCard.querySelectorAll('.price-option');
+    buttons.forEach(function(btn) {
+        btn.classList.remove('btn-primary');
+        btn.classList.add('btn-default');
+    });
+    
+    // 设置当前选中按钮为主要样式
+    buttonElement.classList.remove('btn-default');
+    buttonElement.classList.add('btn-primary');
+    
+    // 更新选中价格显示
+    var selectedPriceDiv = document.getElementById('selected-price-' + prizeId);
+    if (selectedPriceDiv) {
+        var priceText = buttonElement.textContent.trim();
+        var priceValue = priceText.split('¥')[1];
+        var priceLabel = priceType === 'original' ? '原价' : '活动价';
+        selectedPriceDiv.innerHTML = '已选: ' + priceLabel + ' ¥' + priceValue;
+    }
+    
+    // 保存价格类型选择到selectedPrizes数组中
+    var prizeIndex = selectedPrizes.findIndex(function(p) { return p.id == prizeId; });
+    if (prizeIndex > -1) {
+        // 如果奖品已选中，更新其价格类型
+        selectedPrizes[prizeIndex].selected_price_type = priceType;
+        selectedPrizes[prizeIndex].selected_price_value = priceValue;
+        console.log('更新已选奖品 ' + prizeId + ' 的价格类型为: ' + priceType + ', 价格: ¥' + priceValue);
+        
+        // 保存到对应配置的奖品数据中
+        if (window.currentConfigId) {
+            configPrizes[window.currentConfigId] = [...selectedPrizes];
+            console.log('保存配置', window.currentConfigId, '的奖品价格选择');
+        }
+        
+        // 实时更新奖品排序预览
+        fillConfigPrizes(selectedPrizes, getPositionToSortMapping());
+    } else {
+        // 如果奖品未选中，先将价格类型保存到全局变量中，等待用户选择奖品时使用
+        if (!window.prizeTypeSelections) {
+            window.prizeTypeSelections = {};
+        }
+        window.prizeTypeSelections[prizeId] = {
+            type: priceType,
+            value: priceValue
+        };
+        console.log('预保存奖品 ' + prizeId + ' 的价格类型: ' + priceType + ', 等待用户选择奖品');
+    }
+}
+
+// 移除奖品
+function removePrize(index) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { removePrize(index); }, 100);
+        return;
+    }
+    
+    // 获取要删除的奖品信息
+    var prizeToRemove = selectedPrizes[index];
+    console.log('准备删除奖品:', prizeToRemove);
+    
+    // 从selectedPrizes数组中删除
+    selectedPrizes.splice(index, 1);
+    
+    // 同步更新configPrizes - 关键修复点
+    if (window.currentConfigId && configPrizes[window.currentConfigId]) {
+        // 从configPrizes中也删除对应的奖品
+        configPrizes[window.currentConfigId] = configPrizes[window.currentConfigId].filter(function(prize) {
+            return prize.id !== prizeToRemove.id;
+        });
+        console.log('已从configPrizes中删除奖品:', prizeToRemove.id);
+    }
+    
+    // 同步更新位置映射 - 关键修复点
+    if (typeof window.editSlotMapping !== 'undefined' && prizeToRemove) {
+        // 从位置映射中删除对应的奖品
+        Object.keys(window.editSlotMapping).forEach(function(position) {
+            if (window.editSlotMapping[position] === prizeToRemove.id) {
+                delete window.editSlotMapping[position];
+                console.log('已从位置映射中删除奖品:', prizeToRemove.id, '位置:', position);
+            }
+        });
+    }
+    
+    // 更新选择数量显示
+    updateSelectedCount();
+    
+    // 重新渲染奖品列表
+    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+    var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
+    loadAllPrizes(supplierIds, merchantId);
+    
+    // 重新更新预览格子，确保删除的奖品从预览中消失
+    if (typeof fillConfigPrizes === 'function') {
+        fillConfigPrizes(selectedPrizes, getPositionToSortMapping());
+    }
+    
+    console.log('奖品删除完成，当前selectedPrizes:', selectedPrizes);
+    console.log('当前configPrizes[' + window.currentConfigId + ']:', configPrizes[window.currentConfigId]);
+    console.log('当前位置映射:', window.editSlotMapping);
+}
+
+// 页面初始化和事件绑定
+function initializeDocumentEvents() {
+    if (typeof $ === 'undefined') {
+        console.log('Waiting for jQuery to load for document events...');
+        setTimeout(initializeDocumentEvents, 100);
+        return;
+    }
+    
+    $(document).ready(function() {
+        // 处理概率类型按钮选择 - 已改为直接onclick事件
+        
+        // 事件绑定
+        $(document).on('change', '#c-jiangpin_gongyingshang_id', function() {
+        var supplierIds = $(this).val() || [];
+        var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
+        
+        console.log('供应商选择变化, supplierIds:', supplierIds);
+        
+        if (supplierIds.length > 0 || merchantId) {
+            initializePrizeTabs(supplierIds);
+            loadAllPrizes(supplierIds, merchantId);
+        } else {
+            $('#prizeTabContent').empty();
+        }
+    });
+    
+    $(document).on('change', 'select[name="row[shiti_shangjia_id]"]', function() {
+        var merchantId = $(this).val();
+        var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+        
+        console.log('商家选择变化, merchantId:', merchantId);
+        
+        if (supplierIds.length > 0 || merchantId) {
+            initializePrizeTabs(supplierIds);
+            loadAllPrizes(supplierIds, merchantId);
+        } else {
+            $('#prizeTabContent').empty();
+        }
+    });
+    
+    // 分润配置复选框变化事件
+    $(document).on('change', 'input[name="row[profit_config_ids][]"]', function() {
+        console.log('分润配置选择发生变化');
+        updateCurrentProfitConfig();
+        
+    });
+    
+    // 初始化页面时的数据加载
+    var supplierIds = $('#c-jiangpin_gongyingshang_id').val() || [];
+    var merchantId = document.querySelector('select[name="row[shiti_shangjia_id]"]').value;
+    
+    if (supplierIds.length > 0 || merchantId) {
+        initializePrizeTabs(supplierIds);
+        loadAllPrizes(supplierIds, merchantId);
+    }
+    
+    // 初始化分润配置状态
+    updateCurrentProfitConfig();
+    
+    });
+}
+
+// 启动文档事件初始化
+initializeDocumentEvents();
+
+// 更新选中奖品数量显示
+function updateSelectedCount() {
+    var countElement = document.getElementById('selected-count');
+    if (countElement) {
+        countElement.textContent = selectedPrizes.length;
+    }
+    
+    console.log('Updated selected count to:', selectedPrizes.length);
+}
+
+// 清理重复的奖品数据
+function removeDuplicatePrizes(prizes) {
+    var seen = {};
+    return prizes.filter(function(prize) {
+        if (seen[prize.id]) {
+            console.log('Found duplicate prize:', prize);
+            return false;
+        }
+        seen[prize.id] = true;
+        return true;
+    });
+}
+
+// 省市区三级联动功能
+function loadCities(provinceCode) {
+    if (!provinceCode) {
+        $('#c-city_code').html('<option value="">请选择城市</option>');
+        $('#c-district_code').html('<option value="">请选择区县</option>');
+        $('#c-province_name').val('');
+        return;
+    }
+    
+    // 更新省份名称
+    var provinceName = $('#c-province_code option:selected').text();
+    $('#c-province_name').val(provinceName);
+    // 同步中文地区到安装位置
+    if (typeof updateInstallLocationFromNames === 'function') { updateInstallLocationFromNames(); }
+
+    // 记录当前已选城市（如IP/WiFi识别或历史数据已设置）
+    var currentCityCode = $('#c-city_code').val();
+    
+    // 加载城市列表
+    Fast.api.ajax({
+        url: 'device/getCities',
+        data: {province_code: provinceCode},
+        type: 'GET'
+    }, function(data, ret) {
+        var html = '<option value="">请选择城市</option>';
+        if (data && data.length > 0) {
+            for (var i = 0; i < data.length; i++) {
+                html += '<option value="' + data[i].code + '">' + data[i].name + '</option>';
+            }
+        }
+        $('#c-city_code').html(html);
+        // 优先恢复之前的城市选择；若无，则当仅有一个城市时自动选择该城市
+        if (currentCityCode) {
+            $('#c-city_code').val(currentCityCode);
+            $('#c-city_name').val($('#c-city_code option:selected').text());
+        } else if (data && data.length === 1) {
+            $('#c-city_code').val(data[0].code);
+            $('#c-city_name').val(data[0].name);
+        }
+        $('#c-city_code').selectpicker('refresh');
+        
+        // 清空区县并根据当前城市自动加载区县
+        $('#c-district_code').html('<option value="">请选择区县</option>');
+        $('#c-district_code').selectpicker('refresh');
+        $('#c-district_name').val('');
+        var cityCodeForDistrict = $('#c-city_code').val();
+        if (cityCodeForDistrict) {
+            loadDistricts(cityCodeForDistrict);
+        }
+    });
+}
+
+function loadDistricts(cityCode) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { loadDistricts(cityCode); }, 100);
+        return;
+    }
+    
+    if (!cityCode) {
+        $('#c-district_code').html('<option value="">请选择区县</option>');
+        $('#c-city_name').val('');
+        return;
+    }
+    
+    // 更新城市名称
+    var cityName = $('#c-city_code option:selected').text();
+    $('#c-city_name').val(cityName);
+
+    // 记录当前区县（如历史数据已设置）
+    var currentDistrictCode = $('#c-district_code').val();
+    
+    // 加载区县列表
+    Fast.api.ajax({
+        url: 'device/getDistricts',
+        data: {city_code: cityCode},
+        type: 'GET'
+    }, function(data, ret) {
+        var html = '<option value="">请选择区县</option>';
+        if (data && data.length > 0) {
+            for (var i = 0; i < data.length; i++) {
+                html += '<option value="' + data[i].code + '">' + data[i].name + '</option>';
+            }
+        }
+        $('#c-district_code').html(html);
+        // 恢复区县选择；若无，则当仅有一个区县时自动选择
+        if (currentDistrictCode) {
+            $('#c-district_code').val(currentDistrictCode);
+            $('#c-district_name').val($('#c-district_code option:selected').text());
+        } else if (data && data.length === 1) {
+            $('#c-district_code').val(data[0].code);
+            $('#c-district_name').val(data[0].name);
+        }
+        $('#c-district_code').selectpicker('refresh');
+        // 同步中文地区到安装位置
+        if (typeof updateInstallLocationFromNames === 'function') { updateInstallLocationFromNames(); }
+    });
+}
+
+function updateDistrictName(districtCode) {
+    // 确保jQuery已加载
+    if (typeof $ === 'undefined') {
+        console.error('jQuery not loaded yet, retrying...');
+        setTimeout(function() { updateDistrictName(districtCode); }, 100);
+        return;
+    }
+    
+    if (!districtCode) {
+        $('#c-district_name').val('');
+        return;
+    }
+    
+    // 更新区县名称
+    var districtName = $('#c-district_code option:selected').text();
+    $('#c-district_name').val(districtName);
+}
+
+// 同步“铺设备位置”为中文地区串
+function updateInstallLocationFromNames() {
+    var p = $('#c-province_name').val() || '';
+    var c = $('#c-city_name').val() || '';
+    var d = $('#c-district_name').val() || '';
+    var parts = [];
+    if (p.trim()) parts.push(p.trim());
+    if (c.trim()) parts.push(c.trim());
+    if (d.trim()) parts.push(d.trim());
+    if (parts.length > 0) {
+        $('#c-install_location').val(parts.join(' '));
+    }
+}
+
+// 页面初始化：若已识别到省份但城市为空，自动加载城市；若已识别到城市但区县为空，自动加载区县
+$(function(){
+    var provinceCode = $('#c-province_code').val();
+    var cityCode = $('#c-city_code').val();
+    var districtCode = $('#c-district_code').val();
+    if (provinceCode && (!cityCode || $('#c-city_code option').length <= 1)) {
+        loadCities(provinceCode);
+    }
+    var cityCodeAfter = $('#c-city_code').val();
+    if (cityCodeAfter && (!districtCode || $('#c-district_code option').length <= 1)) {
+        loadDistricts(cityCodeAfter);
+    }
+    // 进入页面尝试用已有的省市区名称同步一次安装位置
+    updateInstallLocationFromNames();
+});
+</script>

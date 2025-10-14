@@ -178,6 +178,14 @@ class PrizeService
         $params['createtime'] = time();
         $params['updatetime'] = time();
 
+        // 禁止在奖品中引用系统兜底图片目录（仅设备编辑允许调用）
+        if (isset($params['prize_image'])) {
+            $img = (string)$params['prize_image'];
+            if ($this->isFallbackAssetPath($img)) {
+                throw new Exception('系统兜底图片仅允许在设备编辑中调用');
+            }
+        }
+
         // 兜底：确保 price_pool / profit_config_id 不为 NULL（线上 DB 可能 NOT NULL）
         if (!isset($params['price_pool']) || $params['price_pool'] === null) {
             if (isset($params['activity_price'])) {
@@ -198,6 +206,14 @@ class PrizeService
             
             if (!$result) {
                 throw new Exception('添加奖品失败');
+            }
+            
+            // 获取新创建的奖品ID
+            $newPrizeId = $model->id;
+            
+            // 自动同步到分润配置的config_data中
+            if (isset($params['profit_config_id']) && $params['profit_config_id'] > 0) {
+                $this->syncPrizeToConfig($newPrizeId, $params['profit_config_id'], $userId);
             }
             
             Db::commit();
@@ -227,6 +243,33 @@ class PrizeService
             throw new Exception('无权限编辑此奖品');
         }
         
+        // 兜底测试奖品锁定：不可修改价格与价池
+        try {
+            $isFallback = $this->isFallbackConfigId((int)$model->profit_config_id);
+            $isTestPrize = preg_match('/^测试奖品([1-9]|1[0-6])$/u', (string)$model->prize_name) === 1;
+            if ($isFallback && $isTestPrize) {
+                if (isset($params['activity_price']) || isset($params['original_price']) || isset($params['profit_config_id']) || isset($params['price_pool'])) {
+                    throw new Exception('系统兜底测试奖品禁止修改价格与价池');
+                }
+            }
+        } catch (\Throwable $e) {
+            // 如果是保护异常，直接抛出
+            if (strpos($e->getMessage(), '兜底') !== false || strpos($e->getMessage(), '测试奖品') !== false || strpos($e->getMessage(), '不可删除') !== false) {
+                throw $e;
+            }
+            // 其他异常忽略，避免影响非兜底场景
+        }
+        
+        // 放宽：允许在奖品编辑中使用兜底图片路径
+        if (isset($params['prize_image'])) {
+            $img = (string)$params['prize_image'];
+        }
+        
+        // 禁止在兜底分润模板下新增任何奖品
+        if (isset($params['profit_config_id']) && $this->isFallbackConfigId((int)$params['profit_config_id'])) {
+            throw new Exception('系统默认分润模板不可新增奖品');
+        }
+        
         // 数据验证
         $this->validatePrizeData($params, $id);
         
@@ -243,6 +286,9 @@ class PrizeService
 
         $params['updatetime'] = time();
         
+        // 记录更新前的分润配置ID（用于更新后比较与同步）
+        $oldConfigId = intval($model->profit_config_id);
+
         Db::startTrans();
         try {
             $result = $model->allowField(true)->save($params);
@@ -251,7 +297,35 @@ class PrizeService
                 throw new Exception('更新奖品失败');
             }
             
+            // 如果分润配置ID发生变化，需要同步更新配置数据
+            $newConfigId = isset($params['profit_config_id']) ? intval($params['profit_config_id']) : $oldConfigId;
+            
+            if ($oldConfigId != $newConfigId) {
+                // 从旧配置中移除
+                if ($oldConfigId > 0) {
+                    $this->removePrizeFromConfig($id, $oldConfigId);
+                }
+                // 添加到新配置中
+                if ($newConfigId > 0) {
+                    $this->syncPrizeToConfig($id, $newConfigId, $userId);
+                }
+            } else if ($newConfigId > 0) {
+                // 配置ID未变化，但可能奖品信息有更新，需要同步更新配置数据
+                $this->updatePrizeInConfig($id, $newConfigId);
+            }
+            
             Db::commit();
+            
+            // 更新后立即触发自动一致性检查，确保分润配置与奖品同步
+            try {
+                $newConfigIdLocal = isset($params['profit_config_id']) ? intval($params['profit_config_id']) : $oldConfigId;
+                if ($newConfigIdLocal > 0) {
+                    \app\common\library\DataConsistencyService::autoCheckAfterPrizeOperation(intval($id), $newConfigIdLocal);
+                }
+            } catch (\Throwable $ce) {
+                \think\Log::warning('更新后自动一致性检查失败: ' . $ce->getMessage(), ['prize_id' => intval($id)]);
+            }
+            
             return ['code' => 1, 'msg' => '更新成功', 'data' => null];
         } catch (\Exception $e) {
             Db::rollback();
@@ -293,21 +367,101 @@ class PrizeService
             throw new Exception('无权限删除此奖品');
         }
         
+        // 兜底设备默认奖品锁定：只有真正的系统测试奖品不可删除
+        try {
+            $isFallbackConfig = $this->isFallbackConfigId((int)$model->profit_config_id);
+            $isTestPrize = preg_match('/^测试奖品([1-9]|1[0-6])$/u', (string)$model->prize_name) === 1;
+            
+            // 只有同时满足兜底配置且是测试奖品命名的才不可删除
+            if ($isFallbackConfig && $isTestPrize) {
+                throw new Exception('系统兜底测试奖品不可删除');
+            }
+        } catch (\Throwable $e) {
+            // 如果是保护异常，直接抛出
+            if (strpos($e->getMessage(), '兜底') !== false || strpos($e->getMessage(), '测试奖品') !== false || strpos($e->getMessage(), '不可删除') !== false) {
+                throw $e;
+            }
+            // 其他异常忽略，避免影响非兜底场景
+        }
+        
         // 检查是否有关联订单
         $orderCount = Order::where('prize_id', $id)->count();
         if ($orderCount > 0) {
             throw new Exception('该奖品已有订单记录，无法删除');
         }
         
+        // 新增：设备绑定与分润配置引用检查（已上设备的奖品禁止删除）
+        try {
+            $pid = intval($id);
+            // 先用 LIKE 预筛，减少解析量（兼容有空格的场景）
+            $candidateConfigs = Db::name('profit_config')
+                ->field('id, config_name, config_data')
+                ->where(function($q) use ($pid) {
+                    $q->where('config_data', 'like', '%"id":' . $pid . '%')
+                      ->whereOr('config_data', 'like', '%"id": ' . $pid . '%');
+                })
+                ->select();
+
+            $blockedConfigIds = [];
+            $blockedDeviceCodes = [];
+            foreach ($candidateConfigs as $cfg) {
+                $cfgId = intval($cfg['id']);
+                $data = [];
+                try { $data = json_decode($cfg['config_data'], true) ?: []; } catch (\Throwable $e) { $data = []; }
+                $found = false;
+                if (isset($data['prizes'])) {
+                    foreach (['supplier','merchant'] as $t) {
+                        if (isset($data['prizes'][$t]['data']) && is_array($data['prizes'][$t]['data'])) {
+                            foreach ($data['prizes'][$t]['data'] as $item) {
+                                if (intval($item['id'] ?? 0) === $pid) { $found = true; break 2; }
+                            }
+                        }
+                    }
+                }
+                if ($found) {
+                    // 检查设备挂载该配置
+                    $devices = Db::name('device')
+                        ->where('profit_config_id', $cfgId)
+                        ->field('id, device_code')
+                        ->limit(5)
+                        ->select();
+                    if ($devices && count($devices) > 0) {
+                        $blockedConfigIds[] = $cfgId;
+                        foreach ($devices as $dv) {
+                            $blockedDeviceCodes[] = isset($dv['device_code']) && $dv['device_code'] !== '' ? $dv['device_code'] : ('#' . intval($dv['id'] ?? 0));
+                        }
+                    }
+                }
+            }
+            if (!empty($blockedConfigIds)) {
+                $sampleDevices = implode(',', array_slice($blockedDeviceCodes, 0, 5));
+                throw new Exception('该奖品已配置到分润方案（ID：' . implode(',', $blockedConfigIds) . '）并被设备使用，禁止删除。示例设备：' . $sampleDevices);
+            }
+        } catch (\Throwable $e) {
+            // 解析或查询异常不影响非绑定场景，但保留安全：若异常明确表示在设备中使用则阻断
+            if (stripos($e->getMessage(), '禁止删除') !== false) { throw $e; }
+        }
+
         Db::startTrans();
         try {
             $result = $model->delete();
-            
+
             if (!$result) {
                 throw new Exception('删除奖品失败');
             }
-            
+
             Db::commit();
+            
+            // 删除后触发自动一致性检查，按历史配置ID重建
+            try {
+                $configIdLocal = intval($model->profit_config_id);
+                if ($configIdLocal > 0) {
+                    \app\common\library\DataConsistencyService::autoCheckAfterPrizeOperation(intval($id), $configIdLocal);
+                }
+            } catch (\Throwable $ce) {
+                \think\Log::warning('删除后自动一致性检查失败: ' . $ce->getMessage(), ['prize_id' => intval($id)]);
+            }
+            
             return ['code' => 1, 'msg' => '删除成功', 'data' => null];
         } catch (\Exception $e) {
             Db::rollback();
@@ -734,6 +888,18 @@ class PrizeService
             }
         }
         
+        // 基础过滤：仅展示正常且未删除的奖品
+        // status = 1
+        if (empty($fields) || in_array('status', $fields)) {
+            $statusField = $useTableAlias ? 'p.status' : 'status';
+            $where[] = [$statusField, '=', 1];
+        }
+        // deletetime IS NULL 或等于0
+        if (empty($fields) || in_array('deletetime', $fields)) {
+            $deleteTimeField = $useTableAlias ? 'p.deletetime' : 'deletetime';
+            $where[] = [$deleteTimeField, 'in', [0, null]];
+        }
+        
         return $where;
     }
     
@@ -876,16 +1042,16 @@ class PrizeService
                     return (int)$info['id'];
                 }
             }
-            // 回退：尝试读取属性 id（若类实现 __get 将自动触发）；避免直接调用 __get 造成IDE告警
-            try {
-                $sid = isset($auth->id) ? $auth->id : null;
-                if ($sid) {
-                    return (int)$sid;
+            // 兼容可能的获取ID方法，避免访问未定义的动态属性导致IDE告警
+            foreach (['getId','getUserId'] as $m) {
+                if (method_exists($auth, $m)) {
+                    $sid = (int)call_user_func([$auth, $m]);
+                    if ($sid > 0) {
+                        return $sid;
+                    }
                 }
-            } catch (\Throwable $e) {
-                // 忽略属性访问异常
             }
-            // 再次回退：尝试从 Session 读取 id
+            // 最后回退：尝试从 Session 读取 id
             $sid = session('admin.id');
             if ($sid) {
                 return (int)$sid;
@@ -1228,8 +1394,7 @@ class PrizeService
                     'prize_name' => $supplierPrize['prize_name'],
                     'original_price' => $supplierPrize['original_price'],
                     'activity_price' => $supplierPrize['activity_price'],
-                    'image' => isset($supplierPrize['image']) ? $supplierPrize['image'] : '',
-                    'description' => $supplierPrize['description'],
+                    'prize_image' => isset($supplierPrize['prize_image']) ? $supplierPrize['prize_image'] : '',
                     'stock_quantity' => $supplierPrize['stock_quantity'],
                     'stock_probability' => $supplierPrize['stock_probability'],
                     'random_probability' => $supplierPrize['random_probability'],
@@ -1248,6 +1413,11 @@ class PrizeService
 
                 if (!$newPrizeId) {
                     throw new \Exception('创建商家产品失败');
+                }
+
+                // 同步奖品到分润配置
+                if ($assignedPricePoolId) {
+                    $this->syncPrizeToConfig($newPrizeId, $assignedPricePoolId, $merchantUserId);
                 }
 
                 Db::commit();
@@ -1271,4 +1441,303 @@ class PrizeService
         }
     }
 
+
+/**
+ * 判断是否为系统兜底设备绑定的分润配置ID
+ * @param int $configId
+ * @return bool
+ */
+private function isFallbackConfigId($configId)
+{
+    if (!$configId) return false;
+    try {
+        $device = Db::name('device')
+            ->where('device_id', 'DEV_TEST_DEFAULT')
+            ->field('profit_config_id, profit_config_ids')
+            ->find();
+        if (!$device) return false;
+        
+        // 检查单个配置ID字段
+        if (!empty($device['profit_config_id']) && intval($device['profit_config_id']) === intval($configId)) {
+            return true;
+        }
+        
+        // 检查配置ID数组字段
+        if (!empty($device['profit_config_ids'])) {
+            $arr = json_decode($device['profit_config_ids'], true);
+            if (is_array($arr)) {
+                $ids = array_map('intval', $arr);
+                return in_array((int)$configId, $ids, true);
+            }
+        }
+        
+        return false;
+    } catch (\Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * 从分润配置中移除奖品
+ * @param int $prizeId 奖品ID
+ * @param int $configId 分润配置ID
+ * @return void
+ */
+public function removePrizeFromConfig($prizeId, $configId)
+{
+    try {
+        // 获取分润配置
+        $config = Db::name('profit_config')->where('id', $configId)->find();
+        if (!$config) {
+            return;
+        }
+        
+        // 解析配置数据
+        $configData = [];
+        if (!empty($config['config_data'])) {
+            $configData = json_decode($config['config_data'], true);
+            if (!is_array($configData)) {
+                return;
+            }
+        }
+        
+        if (!isset($configData['prizes'])) {
+            return;
+        }
+        
+        $updated = false;
+        
+        // 从供应商奖品中移除
+        if (isset($configData['prizes']['supplier']['data'])) {
+            $originalCount = count($configData['prizes']['supplier']['data']);
+            $configData['prizes']['supplier']['data'] = array_filter(
+                $configData['prizes']['supplier']['data'],
+                function($prize) use ($prizeId) {
+                    return !isset($prize['id']) || intval($prize['id']) !== intval($prizeId);
+                }
+            );
+            $configData['prizes']['supplier']['data'] = array_values($configData['prizes']['supplier']['data']);
+            if (count($configData['prizes']['supplier']['data']) !== $originalCount) {
+                $updated = true;
+                $configData['prizes']['supplier']['updated_time'] = time();
+            }
+        }
+        
+        // 从商户奖品中移除
+        if (isset($configData['prizes']['merchant']['data'])) {
+            $originalCount = count($configData['prizes']['merchant']['data']);
+            $configData['prizes']['merchant']['data'] = array_filter(
+                $configData['prizes']['merchant']['data'],
+                function($prize) use ($prizeId) {
+                    return !isset($prize['id']) || intval($prize['id']) !== intval($prizeId);
+                }
+            );
+            $configData['prizes']['merchant']['data'] = array_values($configData['prizes']['merchant']['data']);
+            if (count($configData['prizes']['merchant']['data']) !== $originalCount) {
+                $updated = true;
+                $configData['prizes']['merchant']['updated_time'] = time();
+            }
+        }
+        
+        // 如果有更新，保存配置
+        if ($updated) {
+            Db::name('profit_config')->where('id', $configId)->update([
+                'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                'updatetime' => time()
+            ]);
+        }
+        
+    } catch (\Exception $e) {
+        \think\Log::error('从分润配置中移除奖品失败: ' . $e->getMessage());
+    }
+}
+
+/**
+ * 更新分润配置中的奖品信息
+ * @param int $prizeId 奖品ID
+ * @param int $configId 分润配置ID
+ * @return void
+ */
+private function updatePrizeInConfig($prizeId, $configId)
+{
+    try {
+        // 获取奖品详细信息
+        $prize = Db::name('prize')->where('id', $prizeId)->find();
+        if (!$prize) {
+            return;
+        }
+        
+        // 获取分润配置
+        $config = Db::name('profit_config')->where('id', $configId)->find();
+        if (!$config) {
+            return;
+        }
+        
+        // 解析配置数据
+        $configData = [];
+        if (!empty($config['config_data'])) {
+            $configData = json_decode($config['config_data'], true);
+            if (!is_array($configData)) {
+                return;
+            }
+        }
+        
+        if (!isset($configData['prizes'])) {
+            return;
+        }
+        
+        $updated = false;
+        
+        // 更新供应商奖品信息
+        if (isset($configData['prizes']['supplier']['data'])) {
+            foreach ($configData['prizes']['supplier']['data'] as &$configPrize) {
+                if (isset($configPrize['id']) && intval($configPrize['id']) === intval($prizeId)) {
+                    $configPrize['name'] = (string)($prize['prize_name'] ?? '');
+                    $configPrize['image'] = (string)($prize['prize_image'] ?? '');
+                    $configPrize['original_price'] = (float)($prize['original_price'] ?? 0);
+                    $configPrize['activity_price'] = (float)($prize['activity_price'] ?? 0);
+                    $updated = true;
+                    break;
+                }
+            }
+            if ($updated) {
+                $configData['prizes']['supplier']['updated_time'] = time();
+            }
+        }
+        
+        // 更新商户奖品信息
+        if (isset($configData['prizes']['merchant']['data'])) {
+            foreach ($configData['prizes']['merchant']['data'] as &$configPrize) {
+                if (isset($configPrize['id']) && intval($configPrize['id']) === intval($prizeId)) {
+                    $configPrize['name'] = (string)($prize['prize_name'] ?? '');
+                    $configPrize['image'] = (string)($prize['prize_image'] ?? '');
+                    $configPrize['original_price'] = (float)($prize['original_price'] ?? 0);
+                    $configPrize['activity_price'] = (float)($prize['activity_price'] ?? 0);
+                    $updated = true;
+                    break;
+                }
+            }
+            if ($updated) {
+                $configData['prizes']['merchant']['updated_time'] = time();
+            }
+        }
+        
+        // 如果有更新，保存配置
+        if ($updated) {
+            Db::name('profit_config')->where('id', $configId)->update([
+                'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+                'updatetime' => time()
+            ]);
+        }
+        
+    } catch (\Exception $e) {
+        \think\Log::error('更新分润配置中的奖品信息失败: ' . $e->getMessage());
+    }
+}
+
+private function isFallbackAssetPath($path)
+{
+    if (!$path) return false;
+    // 统一成相对路径判断，兼容含域名的完整URL
+    $p = strtolower((string)$path);
+    // 允许两种形式：/assets/fallback_prizes/... 或 http(s)://domain/assets/fallback_prizes/...
+    if (strpos($p, '/assets/fallback_prizes/') !== false) {
+        return true;
+    }
+    // 兼容 Windows 路径或反斜杠情况（理论上不会暴露到DB，但稳妥处理）
+    if (strpos($p, '\\assets\\fallback_prizes\\') !== false) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * 同步奖品到分润配置的config_data中
+ * @param int $prizeId 奖品ID
+ * @param int $configId 分润配置ID
+ * @param int $userId 用户ID (可选，默认为1)
+ * @return bool 同步是否成功
+ * @throws Exception
+ */
+public function syncPrizeToConfig($prizeId, $configId, $userId = 1)
+{
+    try {
+        // 获取奖品详细信息
+        $prize = Db::name('prize')->where('id', $prizeId)->find();
+        if (!$prize) {
+            throw new Exception('奖品不存在');
+        }
+        
+        // 获取分润配置
+        $config = Db::name('profit_config')->where('id', $configId)->find();
+        if (!$config) {
+            throw new Exception('分润配置不存在');
+        }
+        
+        // 解析配置数据
+        $configData = [];
+        if (!empty($config['config_data'])) {
+            $configData = json_decode($config['config_data'], true);
+            if (!is_array($configData)) {
+                $configData = [];
+            }
+        }
+        
+        // 初始化奖品配置结构
+        if (!isset($configData['prizes'])) {
+            $configData['prizes'] = [];
+        }
+        
+        // 判断奖品类型（供应商或商户）
+        $prizeType = 'merchant'; // 默认为商户奖品
+        if (!empty($prize['supplier_user_id']) && empty($prize['merchant_user_id'])) {
+            $prizeType = 'supplier';
+        }
+        
+        if (!isset($configData['prizes'][$prizeType])) {
+            $configData['prizes'][$prizeType] = ['type' => $prizeType, 'data' => []];
+        }
+        
+        // 检查奖品是否已存在
+        $existingPrizes = $configData['prizes'][$prizeType]['data'] ?? [];
+        foreach ($existingPrizes as $existingPrize) {
+            if (isset($existingPrize['id']) && intval($existingPrize['id']) === intval($prizeId)) {
+                // 奖品已存在，无需重复添加
+                return;
+            }
+        }
+        
+        // 添加奖品到配置
+        $prizeData = [
+            'id' => intval($prize['id']),
+            'name' => (string)($prize['prize_name'] ?? ''),
+            'image' => (string)($prize['prize_image'] ?? ''),
+            'original_price' => (float)($prize['original_price'] ?? 0),
+            'activity_price' => (float)($prize['activity_price'] ?? 0),
+            'probability' => 10.0, // 默认概率
+            'weight' => 1, // 默认权重
+            'round_quota' => 0, // 默认轮次配额
+            'added_time' => time()
+        ];
+        
+        $configData['prizes'][$prizeType]['data'][] = $prizeData;
+        $configData['prizes'][$prizeType]['updated_time'] = time();
+        
+        // 更新分润配置
+        Db::name('profit_config')->where('id', $configId)->update([
+            'config_data' => json_encode($configData, JSON_UNESCAPED_UNICODE),
+            'updatetime' => time()
+        ]);
+        
+        // 同步成功后，自动检查数据一致性
+        \app\common\library\DataConsistencyService::autoCheckAfterPrizeOperation($prizeId, $configId);
+        
+        return true; // 同步成功
+        
+    } catch (\Exception $e) {
+        // 记录错误但不中断主流程
+        \think\Log::error('同步奖品到分润配置失败: ' . $e->getMessage());
+        return false; // 同步失败
+    }
+}
 }

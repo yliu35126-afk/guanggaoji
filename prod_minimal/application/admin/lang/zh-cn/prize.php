@@ -1,0 +1,31 @@
+<?php
+
+return [
+    'Id'                    => 'ID',
+    'Supplier'              => '供应商',
+    'Supplier_user_text'    => '奖品供应商',
+    'Prize_name'            => '奖品名称',
+    'Prize_image'           => '奖品图片',
+    'Original_price'        => '奖品原价',
+    'Activity_price'        => '活动价格',
+    'Stock_quantity'        => '库存数量',
+    'Stock_probability'     => '库存概率',
+    'Status'                => '状态',
+    'Status 0'              => '禁用',
+    'Set status to 0'       => '设为禁用',
+    'Status 1'              => '启用',
+    'Set status to 1'       => '设为启用',
+    'Sort'                  => '排序',
+    'Winning_probability'   => '中奖概率（数值）',
+    'Createtime'            => '创建时间',
+    'Updatetime'            => '更新时间',
+    'Operate'               => '操作',
+    'Add'                   => '添加',
+    'Edit'                  => '编辑',
+    'Delete'                => '删除',
+    'More'                  => '更多',
+    'Refresh'               => '刷新',
+    'All'                   => '全部',
+    'Normal'                => '正常',
+    'Hidden'                => '隐藏'
+];

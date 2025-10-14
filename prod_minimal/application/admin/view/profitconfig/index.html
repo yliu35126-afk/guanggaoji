@@ -1,0 +1,45 @@
+<div class="panel panel-default panel-intro">
+    {:build_heading()}
+
+    <div class="panel-body">
+        <div id="myTabContent" class="tab-content">
+            <div class="tab-pane fade active in" id="one">
+                <div class="widget-body no-padding">
+                    <div id="toolbar" class="toolbar">
+                        <a href="javascript:;" class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> </a>
+                        <a href="javascript:;" class="btn btn-success btn-add {:$isAdmin?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
+                        <a href="javascript:;" class="btn btn-success btn-edit btn-disabled disabled {:$isAdmin?'':'hide'}" title="{:__('Edit')}" ><i class="fa fa-pencil"></i> {:__('Edit')}</a>
+                        <a href="javascript:;" class="btn btn-danger btn-del btn-disabled disabled {:$isAdmin?'':'hide'}" title="{:__('Delete')}" ><i class="fa fa-trash"></i> {:__('Delete')}</a>
+                        
+
+                        
+
+                        
+                    </div>
+                    <table id="table" class="table table-striped table-bordered table-hover table-nowrap"
+                           data-operate-edit="{:$isAdmin}"
+                           data-operate-del="{:$isAdmin}"
+                           width="100%">
+                    </table>
+                    <div class="alert alert-info" style="margin-top:10px;">
+                        <strong>系统默认展示分润配置（只读）说明</strong>
+                        <ul style="margin:8px 0 0 18px;">
+                            <li>用途：作为设备无配置或接口异常等情况的过渡展示，不参与真实分润。</li>
+                            <li>出现场景：设备未绑定任何分润配置、指定抽奖金额下奖池为空、调试设备（is_debug=1）、后端接口临时异常。</li>
+                            <li>维护规则：由系统自动从数据库抽取启用奖品生成，普通用户不可编辑；如需调整，请在真实业务配置中维护，不建议直接修改该默认展示配置。</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+<!-- 分润模板配置模式 END -->
+
+{block name="script"}
+<script>
+    // 将权限信息传递给JavaScript
+    window.isAdmin = {$isAdmin ? 'true' : 'false'};
+</script>
+{/block}

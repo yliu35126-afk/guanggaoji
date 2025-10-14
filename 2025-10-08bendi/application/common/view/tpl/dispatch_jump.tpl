@@ -39,7 +39,7 @@
         </p>
     {/if}
     <p class="clearfix">
-        <a href="__PUBLIC__" class="btn btn-grey">{:__('Go back')}</a>
+        <a href="{$url|default='__PUBLIC__'|htmlentities}" class="btn btn-grey">{:__('Go back')}</a>
         {if $url}
             <a id="href" href="{$url|htmlentities}" class="btn btn-primary">{:__('Jump now')}</a>
         {/if}

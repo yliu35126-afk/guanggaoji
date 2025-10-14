@@ -372,6 +372,12 @@ class Upload
         $uploadDir = substr($savekey, 0, strripos($savekey, '/') + 1);
         $fileName = substr($savekey, strripos($savekey, '/') + 1);
 
+        // 系统兜底图片目录保护：禁止通过后台上传到 /assets/fallback_prizes/
+        $dirLower = strtolower($uploadDir);
+        if (strpos($dirLower, '/assets/fallback_prizes/') !== false || strpos($dirLower, '\\assets\\fallback_prizes\\') !== false) {
+            throw new UploadException('系统兜底图片目录禁止通过后台上传');
+        }
+
         $destDir = ROOT_PATH . 'public' . str_replace('/', DS, $uploadDir);
 
         $sha1 = $this->file->hash();

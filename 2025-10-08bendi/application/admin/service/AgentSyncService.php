@@ -28,6 +28,17 @@ class AgentSyncService
                 return true; // 已存在，无需创建
             }
             
+            // 由调用方传入的代理类型提示（来自控制器分组映射），不再硬编码 city
+            $hintType = isset($adminData['__agent_type__']) ? $adminData['__agent_type__'] : null; // 'province'|'city'|'district'
+            if (!$hintType) {
+                // 未选择代理类分组，不创建代理
+                \think\Log::info("未选择代理分组，跳过代理创建: 管理员ID {$adminData['id']}");
+                return true;
+            }
+            $agentType = in_array($hintType, ['province','city','district'], true) ? $hintType : 'city';
+            $levelMap = ['province' => 1, 'city' => 2, 'district' => 3];
+            $level = $levelMap[$agentType];
+            
             // 生成代理编码
             $agentCode = 'AGENT_' . str_pad($adminData['id'], 6, '0', STR_PAD_LEFT);
             
@@ -35,11 +46,11 @@ class AgentSyncService
             $agentData = [
                 'agent_code' => $agentCode,
                 'agent_name' => $adminData['nickname'] ?: $adminData['username'],
-                'agent_type' => 'city', // 默认设置为市代理
-                'level' => 2, // 默认级别为2
+                'agent_type' => $agentType,
+                'level' => $level,
                 'contact_person' => $adminData['nickname'] ?: $adminData['username'],
-                'contact_phone' => $adminData['mobile'] ?: '13800138000',
-                'contact_email' => $adminData['email'] ?: 'default@example.com',
+                'contact_phone' => isset($adminData['mobile']) && $adminData['mobile'] ? $adminData['mobile'] : '13800138000',
+                'contact_email' => isset($adminData['email']) && $adminData['email'] ? $adminData['email'] : 'default@example.com',
                 'status' => 'normal',
                 'admin_id' => $adminData['id'],
                 'createtime' => time(),
@@ -50,10 +61,10 @@ class AgentSyncService
             $result = Db::name('agent')->insert($agentData);
             
             if ($result) {
-                \think\Log::info("自动创建代理记录成功: 管理员ID {$adminData['id']}, 代理编码 {$agentCode}");
+                \think\Log::info("显式创建代理记录成功: 管理员ID {$adminData['id']}, 代理编码 {$agentCode}, 类型 {$agentType}");
                 return true;
             } else {
-                \think\Log::error("自动创建代理记录失败: 管理员ID {$adminData['id']}");
+                \think\Log::error("显式创建代理记录失败: 管理员ID {$adminData['id']}");
                 return false;
             }
             

@@ -1276,18 +1276,24 @@ io.on('connection', (socket) => {
 const ENABLE_DEBUG_ROUTES = process.env.ENABLE_DEBUG_ROUTES === 'true' || process.env.ENABLE_DEBUG_ROUTES === '1';
 if (ENABLE_DEBUG_ROUTES) {
     app.get('/devices', (req, res) => {
-        const deviceList = Array.from(devices.values()).map(device => ({
-            device_id: device.device_id,
-            device_type: device.device_type,
-            connected_at: device.connected_at,
-            last_heartbeat: device.last_heartbeat
-        }));
-        
-        res.json({
-            success: true,
-            devices: deviceList,
-            total: deviceList.length
-        });
+        try {
+            const onlineDevices = Array.from(devices.values()).map(device => ({
+                device_id: device.device_id,
+                device_type: device.device_type || 'unknown',
+                connected_at: device.connected_at ? device.connected_at.toISOString() : '',
+                last_heartbeat: device.last_heartbeat ? device.last_heartbeat.toISOString() : '',
+                is_online: 1
+            }));
+            res.json({
+                success: true,
+                count: onlineDevices.length,
+                devices: onlineDevices,
+                timestamp: new Date().toISOString()
+            });
+        } catch (error) {
+            console.error('❌ 获取设备列表失败:', error && error.message ? error.message : error);
+            res.status(500).json({ success: false, devices: [], error: 'internal_error' });
+        }
     });
 }
 
@@ -1421,8 +1427,8 @@ app.post('/api/start-lottery', async (req, res) => {
             // 兼容客户端字段：同时提供 order_amount 与 lottery_type
             order_amount: parseFloat(amount) || 20.00,
             lottery_type: 1,
-            // 设备端校验依赖的配置ID，缺省回退到系统兜底模板
-            config_id: (config_id && String(config_id)) || '5',
+            // 设备端校验依赖的配置ID，缺省时不再强制回退到26，由设备当前配置或前端逻辑兜底
+config_id: (config_id && String(config_id)) || null,
             // 补充游戏类型，便于端上日志与分支判断
             game_type: 'lottery',
             user_name: '',

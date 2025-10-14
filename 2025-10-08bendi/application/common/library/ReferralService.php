@@ -681,8 +681,7 @@ class ReferralService
             if (!is_array($result) || !isset($result['code'])) {
                 $urls = [
                     $base . '/api/qrcode/generate',
-                    $base . '/api.php/qrcode/generate',
-                    $base . '/gWRGDVqZTd.php?s=api/qrcode/generate',
+                    $base . '/index.php/api/qrcode/generate',
                 ];
                 foreach ($urls as $candidate) {
                     $usedUrl = $candidate;

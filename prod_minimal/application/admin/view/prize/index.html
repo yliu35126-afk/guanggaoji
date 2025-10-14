@@ -1,0 +1,171 @@
+<div class="panel panel-default panel-intro">
+    
+    <div class="panel-heading">
+        {:build_heading(null,FALSE)}
+        <ul class="nav nav-tabs" data-field="status">
+            <!-- 将状态筛选的Tab统一指向#one，避免切换后内容面板缺失导致空白 -->
+            <li class="{:$Think.get.status === null ? 'active' : ''}"><a href="#one" data-value="" data-toggle="tab">{:__('All')}</a></li>
+            {foreach name="statusList" item="vo"}
+            <li class="{:$Think.get.status === (string)$key ? 'active' : ''}"><a href="#one" data-value="{$key}" data-toggle="tab">{$vo}</a></li>
+            {/foreach}
+            <li><a href="#merchant-pool" data-toggle="tab" role="tab">我的产品</a></li>
+            <li><a href="#supplier-pool" data-toggle="tab" role="tab">供应商产品</a></li>
+        </ul>
+    </div>
+
+
+    <div class="panel-body">
+        <div id="myTabContent" class="tab-content">
+            <div class="tab-pane fade active in" id="one">
+                <div class="widget-body no-padding">
+                    <div id="toolbar" class="toolbar">
+                        <!-- 基础操作按钮组 -->
+                        <div class="btn-group" style="margin-right: 10px;">
+                            <a href="javascript:;" class="btn btn-primary btn-refresh" title="{:__('Refresh')}" ><i class="fa fa-refresh"></i> {:__('Refresh')}</a>
+                            <a href="javascript:;" class="btn btn-success btn-add {:$auth->check('prize/add')?'':'hide'}" title="{:__('Add')}" ><i class="fa fa-plus"></i> {:__('Add')}</a>
+                            <a href="javascript:;" class="btn btn-warning btn-batch-add {:$auth->isSuperAdmin() ? '' : 'hide'}" title="批量添加"><i class="fa fa-plus-square"></i> 批量添加</a>
+                            <a href="javascript:;" class="btn btn-danger btn-del {:$auth->check('prize/del')?'':'hide'}" title="批量删除"><i class="fa fa-trash"></i> 批量删除</a>
+                            <a href="javascript:;" class="btn btn-info btn-check-consistency {:$auth->isSuperAdmin() ? '' : 'hide'}" title="数据一致性检查"><i class="fa fa-check-circle"></i> 数据一致性检查</a>
+                        </div>
+                        
+                        <!-- 分润配置筛选器 -->
+                        <div class="form-group" style="display: inline-block; margin: 0 10px;">
+                            <select id="profit-config-filter" class="form-control" style="width: 200px; display: inline-block;">
+                                <option value="">选择抽奖价格分类</option>
+                            </select>
+                        </div>
+
+                        <!-- 只看我的筛选 -->
+                        <div class="checkbox" style="display: inline-block; margin: 0 10px; vertical-align: middle;">
+                            <label>
+                                <input type="checkbox" id="only-mine-filter" /> 只看我的
+                            </label>
+                        </div>
+
+                        
+
+                        <!-- 产品统计信息 -->
+                        <div class="pull-right" style="margin-left: 10px;">
+                            <!-- 总产品数量 -->
+                            <div id="total-product-stats" class="btn-group" style="margin-right: 10px;">
+                                <span class="btn btn-info btn-sm">
+                                    <i class="fa fa-cubes"></i> 总产品: <span class="badge" id="total-count">0</span>
+                                </span>
+                            </div>
+                            
+                            <!-- 产品分类统计（已移除低/中/高价格区显示） -->
+                            <!-- 已删除 id="price-range-stats" 相关元素 -->
+                        </div>
+                    </div>
+                    <table id="table" class="table table-striped table-bordered table-hover table-nowrap"
+                           data-operate-edit="{:$auth->check('prize/edit')}"
+                           data-operate-del="{:$auth->check('prize/del')}"
+                           width="100%">
+                    </table>
+                    <!-- 批量添加弹窗选项注入模板（隐藏，不影响视觉） -->
+                    <div id="supplier-list-data" style="display:none;">
+                        {volist name="supplierList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </div>
+                    <div id="merchant-list-data" style="display:none;">
+                        {volist name="merchantList" id="user"}
+                        <option value="{$user.id}">{$user.nickname|default=$user.username}</option>
+                        {/volist}
+                    </div>
+                </div>
+            </div>
+
+            <!-- 我的产品标签页 -->
+            <div class="tab-pane fade" id="merchant-pool">
+                <div class="widget-body no-padding">
+                    <!-- 简化的信息栏，不重复按钮 -->
+                    <div class="alert alert-info" style="margin: 10px; border-radius: 4px;">
+                        <div class="pull-left">
+                            <i class="fa fa-info-circle"></i> 只显示您创建的产品
+                        </div>
+                        <div class="pull-right">
+                            <span class="label label-primary">
+                                <i class="fa fa-cubes"></i> 我的产品: <span id="merchant-count">0</span>
+                            </span>
+                        </div>
+                        <div class="clearfix"></div>
+                    </div>
+                    <!-- 使用相同的表格，通过查询参数过滤 -->
+                    <table id="merchant-table" class="table table-striped table-bordered table-hover table-nowrap"
+                           data-operate-edit="{:$auth->check('prize/edit')}"
+                           data-operate-del="{:$auth->check('prize/del')}"
+                           width="100%">
+                    </table>
+                </div>
+            </div>
+
+            <!-- 供应商产品标签页 -->
+            <div class="tab-pane fade" id="supplier-pool">
+                <div class="widget-body no-padding">
+                    <!-- 简化的信息栏，不重复按钮 -->
+                    <div class="alert alert-warning" style="margin: 10px; border-radius: 4px;">
+                        <div class="pull-left">
+                            <i class="fa fa-info-circle"></i> 点击表格中的"使用"按钮来选择产品
+                        </div>
+                        <div class="pull-right">
+                            <span class="label label-primary">
+                                <i class="fa fa-cubes"></i> 供应商产品: <span id="supplier-count">0</span>
+                            </span>
+                        </div>
+                        <div class="clearfix"></div>
+                    </div>
+                    <!-- 供应商产品便捷筛选栏 -->
+                    <div id="supplier-toolbar" class="toolbar" style="padding: 10px;">
+                        <div class="checkbox" style="display: inline-block; margin-right: 10px;">
+                            <label>
+                                <input type="checkbox" id="supplier-enabled-only" /> 只看启用
+                            </label>
+                        </div>
+                        <a href="javascript:;" class="btn btn-primary" id="supplier-refresh" style="margin-left: 10px;">
+                            <i class="fa fa-refresh"></i> 刷新
+                        </a>
+                    </div>
+                    <!-- 使用相同的表格，通过查询参数过滤 -->
+                    <table id="supplier-table" class="table table-striped table-bordered table-hover table-nowrap"
+                           width="100%">
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<div id="env-injector" data-role="{$CURRENT_ROLE|default=''}" data-uid="{$CURRENT_UID|default=0}" style="display:none"></div>
+<script type="text/javascript">
+// 将后端渲染的当前角色与用户ID通过数据属性安全注入到前端脚本，避免模板语法与JS解析冲突
+(function(){
+    var el = document.getElementById('env-injector');
+    if (el) {
+        var role = el.getAttribute('data-role') || '';
+        var uid = el.getAttribute('data-uid') || '0';
+        window.CURRENT_ROLE = role;
+        window.CURRENT_UID = parseInt(uid, 10) || 0;
+    } else {
+        window.CURRENT_ROLE = window.CURRENT_ROLE || '';
+        window.CURRENT_UID = window.CURRENT_UID || 0;
+    }
+})();
+
+// 根据角色设置“只看我的”的默认行为
+(function(){
+    var role = window.CURRENT_ROLE || '';
+    var onlyMineEl = document.getElementById('only-mine-filter');
+    if (onlyMineEl) {
+        var shouldDefaultMine = (role === 'merchant' || role === 'supplier');
+        if (shouldDefaultMine) {
+            // 默认选中并触发刷新
+            onlyMineEl.checked = true;
+            var evt = document.createEvent('HTMLEvents');
+            evt.initEvent('change', true, false);
+            onlyMineEl.dispatchEvent(evt);
+        }
+    }
+})();
+</script>

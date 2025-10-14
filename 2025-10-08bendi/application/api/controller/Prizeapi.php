@@ -41,9 +41,20 @@ class Prizeapi extends Api
                 return json(['code' => 0, 'msg' => '缺少必需参数：device_id', 'data' => null]);
             }
 
-            // 强制要求config_id参数
+            // 要求提供config_id参数；若缺省则尝试根据设备当前展示配置兜底
             if (empty($config_id)) {
-                return json(['code' => 0, 'msg' => '缺少必需参数：config_id', 'data' => null]);
+                \think\Log::warning('Prizeapi::list 缺少config_id参数，尝试根据设备currentConfig兜底');
+                $cc = (new \app\api\controller\Device())->currentConfig();
+                $ccData = null;
+                if ($cc instanceof \think\response\Json) {
+                    $ccPayload = $cc->getData();
+                    if (is_array($ccPayload) && isset($ccPayload['data'])) { $ccData = $ccPayload['data']; }
+                }
+                if (is_array($ccData) && !empty($ccData['config_id'])) {
+                    $config_id = intval($ccData['config_id']);
+                } else {
+                    return json(['code' => 0, 'msg' => '缺少参数：config_id', 'data' => null]);
+                }
             }
 
             // 检查设备信息
@@ -53,30 +64,28 @@ class Prizeapi extends Api
                 return json(['code' => 0, 'msg' => '设备不存在', 'data' => null]);
             }
 
-            // 检查设备是否绑定了分润配置
-            $profitConfigIds = [];
-            if (!empty($device['profit_config_ids'])) {
-                try {
-                    $profitConfigIds = json_decode($device['profit_config_ids'], true);
-                    if (!is_array($profitConfigIds)) {
-                        $profitConfigIds = [];
-                    }
-                } catch (\Exception $e) {
-                    $profitConfigIds = [];
-                }
-            }
-
-            // 检查设备是否绑定了指定的分润配置
-            $profitConfigIdsInt = array_map('intval', $profitConfigIds);
-            $hasBoundConfig = in_array(intval($config_id), $profitConfigIdsInt);
-
-            // 测试设备允许使用默认奖池（无需绑定），register 时写入 is_debug=1
+            // 调试设备允许不绑定分润配置（开发联调用）
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
 
-            // 放宽校验：若设备未绑定该配置但配置存在且启用，则允许返回奖品（便于快速联调与演示）
-            // 仅在完全找不到设备绑定且非调试设备时，继续但记录警告，不阻断业务
-            if (!$hasBoundConfig && !$isDebugDevice) {
-                \think\Log::warning('设备 ' . $device_id . ' 未绑定分润配置ID ' . $config_id . '，已放宽校验按配置ID返回奖品');
+            // 检查设备是否绑定了分润配置（非调试设备严格校验）
+            // 放宽校验：允许设备未绑定时按指定配置ID返回奖品（非调试设备亦可），仅记录警告日志
+            if (empty($device['profit_config_ids']) && !$isDebugDevice) {
+                \think\Log::warning('设备 ' . $device_id . ' 未绑定任何分润配置，已按指定 config_id=' . $config_id . ' 返回奖品');
+            }
+
+            // 解析分润配置ID数组（调试设备无此字段也可继续）
+            $profitConfigIds = [];
+            if (!empty($device['profit_config_ids'])) {
+                $profitConfigIds = json_decode($device['profit_config_ids'], true);
+            }
+            if (empty($profitConfigIds) && !$isDebugDevice) {
+                return json(['code' => 0, 'msg' => '该设备分润配置格式异常，无法获取奖品', 'data' => null]);
+            }
+
+            // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
+            $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
+            if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
+                \think\Log::warning('设备 ' . $device_id . ' 未绑定指定分润配置ID ' . $config_id . '，允许放宽返回以保障前端可用');
             }
 
             // 获取指定分润配置中的奖品数据
@@ -113,10 +122,45 @@ class Prizeapi extends Api
             // 根据status过滤（如果指定了）
             if ($status !== null) {
                 $allPrizes = array_filter($allPrizes, function($prize) use ($status) {
-                    // 分润配置中的奖品默认都是启用状态，这里可以根据需要调整
-                    return $status == 1; // 暂时认为分润配置中的奖品都是启用的
+                    // 优先以数据库真实状态为准
+                    if (isset($prize['id'])) {
+                        try {
+                            $detail = \think\Db::name('prize')->where('id', intval($prize['id']))->field('status')->find();
+                            if ($detail) {
+                                return intval($detail['status']) === intval($status);
+                            }
+                        } catch (\Exception $e) {
+                            // 忽略状态查询异常，回退到默认判断
+                        }
+                    }
+                    return intval($status) === 1; // 默认启用
                 });
             }
+
+            // 过滤占位/默认产品（fallback图片）以及禁用的奖品
+            $allPrizes = array_values(array_filter($allPrizes, function($prize) {
+                // 占位图过滤 - 临时注释掉，允许fallback_prizes图片通过
+                $img = '';
+                if (isset($prize['image'])) { $img = (string)$prize['image']; }
+                elseif (isset($prize['pic_url'])) { $img = (string)$prize['pic_url']; }
+                elseif (isset($prize['prize_image'])) { $img = (string)$prize['prize_image']; }
+                // $isFallbackImg = ($img !== '' && (strpos($img, '/assets/fallback_prizes/') !== false || strpos($img, 'fallback_prize_') !== false));
+                // if ($isFallbackImg) {
+                //     return false;
+                // }
+                // 禁用奖品过滤（以数据库真实状态为准）
+                if (isset($prize['id'])) {
+                    try {
+                        $detail = \think\Db::name('prize')->where('id', intval($prize['id']))->field('status')->find();
+                        if ($detail && intval($detail['status']) !== 1) {
+                            return false;
+                        }
+                    } catch (\Exception $e) {
+                        // 忽略查询异常，保留该奖品
+                    }
+                }
+                return true;
+            }));
 
             // 分页处理
             $count = count($allPrizes);
@@ -151,6 +195,7 @@ class Prizeapi extends Api
                     if ($prizeId > 0) {
                         $detail = \think\Db::name('prize')
                             ->where('id', $prizeId)
+                            ->where('status', 1)
                             ->field('prize_name,prize_image,original_price,activity_price,stock_quantity,status')
                             ->find();
                         if ($detail) {
@@ -284,34 +329,35 @@ class Prizeapi extends Api
         $status = $this->request->param('status', null);
         $device_id = $this->request->param('device_id', ''); // 必需的设备ID参数
         $config_id = $this->request->param('config_id', 0, 'intval'); // 分润配置ID参数
-
+        $allowFallback = $this->request->param('allow_fallback', 1, 'intval'); // 默认允许占位图在后台设备编辑页显示
+    
         try {
             // 强制要求设备ID参数
             if (empty($device_id)) {
                 return json(['code' => 0, 'msg' => '缺少必需参数：device_id', 'data' => null]);
             }
-
-            // 强制要求config_id参数
+    
+            // 强制要求config_id参数，缺省则报错（不允许默认回退）
             if (empty($config_id)) {
                 return json(['code' => 0, 'msg' => '缺少必需参数：config_id', 'data' => null]);
             }
-
+    
             // 检查设备信息
             $device = \think\Db::name('device')->where('device_id', $device_id)->find();
             
             if (!$device) {
                 return json(['code' => 0, 'msg' => '设备不存在', 'data' => null]);
             }
-
+    
             // 调试设备允许不绑定分润配置（开发联调用）
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
-
+    
             // 检查设备是否绑定了分润配置（非调试设备严格校验）
             // 放宽校验：允许设备未绑定时按指定配置ID返回奖品（非调试设备亦可），仅记录警告日志
             if (empty($device['profit_config_ids']) && !$isDebugDevice) {
                 \think\Log::warning('设备 ' . $device_id . ' 未绑定任何分润配置，已按指定 config_id=' . $config_id . ' 返回奖品');
             }
-
+    
             // 解析分润配置ID数组（调试设备无此字段也可继续）
             $profitConfigIds = [];
             if (!empty($device['profit_config_ids'])) {
@@ -320,20 +366,20 @@ class Prizeapi extends Api
             if (empty($profitConfigIds) && !$isDebugDevice) {
                 return json(['code' => 0, 'msg' => '该设备分润配置格式异常，无法获取奖品', 'data' => null]);
             }
-
+    
             // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
             $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
             if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
                 \think\Log::warning('设备 ' . $device_id . ' 未绑定指定分润配置ID ' . $config_id . '，允许放宽返回以保障前端可用');
             }
-
+    
             // 获取指定分润配置中的奖品数据
             $profitConfig = \think\Db::name('profit_config')->where('id', $config_id)->find();
             
             if (!$profitConfig || empty($profitConfig['config_data'])) {
                 return json(['code' => 0, 'msg' => '分润配置数据异常，无法获取奖品', 'data' => null]);
             }
-
+    
             // 解析配置中的奖品数据
             $configData = json_decode($profitConfig['config_data'], true);
             $supplierPrizes = [];
@@ -341,6 +387,12 @@ class Prizeapi extends Api
             // 记录价池金额与配置名称，供前端限制选择与展示
             $lotteryAmount = isset($profitConfig['lottery_amount']) ? floatval($profitConfig['lottery_amount']) : 0.0;
             $configName = isset($profitConfig['config_name']) ? (string)$profitConfig['config_name'] : '';
+            // 允许通过请求参数覆盖价池金额（以扫码价为准）
+            $reqLotteryAmount = $this->request->param('lottery_amount', null);
+            if ($reqLotteryAmount !== null && is_numeric($reqLotteryAmount)) {
+                $val = floatval($reqLotteryAmount);
+                if ($val > 0) { $lotteryAmount = $val; }
+            }
             
             if (isset($configData['prizes'])) {
                 // 获取商家奖品
@@ -353,7 +405,7 @@ class Prizeapi extends Api
                     $supplierPrizes = $configData['prizes']['supplier']['data'];
                 }
             }
-
+    
             // 根据来源优先级选择奖品：默认自动合并（不需要人为选择）
             $source = $this->request->param('source', 'auto'); // 可选: merchant | supplier | auto（默认auto）
             $allPrizes = [];
@@ -392,17 +444,166 @@ class Prizeapi extends Api
             } else { // auto：原合并逻辑
                 $allPrizes = \app\common\library\PrizeSortHelper::mergeAndSortPrizes($supplierPrizes, $merchantPrizes);
             }
-
+    
+            // 当配置数据为空或不足16个时，回退到数据库按 profit_config_id 拉取真实奖品（严格遵循当前 config_id）
+            if (empty($allPrizes) || count($allPrizes) < 16) {
+                try {
+                    $rows = \think\Db::name('prize')
+                        ->where('profit_config_id', intval($config_id))
+                        ->where('status', 1)
+                        ->field('id,prize_name,prize_image,original_price,activity_price,stock_quantity,status,position')
+                        ->order('position', 'asc')
+                        ->select();
+    
+                    $filtered = [];
+                    foreach ((array)$rows as $r) {
+                        // 价池限制：仅允许活动价等于当前分润配置金额（例如 0.01 专区）
+                        $ap = isset($r['activity_price']) ? floatval($r['activity_price']) : null;
+                        if ($lotteryAmount > 0 && $ap !== null) {
+                            if (abs($ap - $lotteryAmount) > 0.000001) { continue; }
+                        }
+                        $filtered[] = [
+                            'id' => intval($r['id']),
+                            'name' => (string)($r['prize_name'] ?? ''),
+                            'prize_name' => (string)($r['prize_name'] ?? ''),
+                            'image' => (string)($r['prize_image'] ?? ''),
+                            'prize_image' => (string)($r['prize_image'] ?? ''),
+                            'original_price' => (string)($r['original_price'] ?? '0.00'),
+                            'activity_price' => (string)($r['activity_price'] ?? '0.00'),
+                            'stock_quantity' => intval($r['stock_quantity'] ?? 0),
+                            'status' => $r['status'],
+                            'position' => isset($r['position']) ? intval($r['position']) : null,
+                            'type' => 'merchant',
+                            'supplier' => '系统默认',
+                        ];
+                    }
+    
+                    // 合并到现有列表并按位置排序，同时以ID去重
+                    $merged = \app\common\library\PrizeSortHelper::sortPrizesByPosition($filtered);
+                    $ids = [];
+                    foreach ($allPrizes as $p) { if (isset($p['id'])) { $ids[intval($p['id'])] = true; } }
+                    foreach ($merged as $p) {
+                        $pid = isset($p['id']) ? intval($p['id']) : 0;
+                        if ($pid > 0 && !isset($ids[$pid])) { $allPrizes[] = $p; $ids[$pid] = true; }
+                        if (count($allPrizes) >= 16) { break; }
+                    }
+                } catch (\Exception $e) {
+                    \think\Log::warning('list_fenrun 回退DB失败: ' . $e->getMessage());
+                }
+            }
+    
             if (empty($allPrizes)) {
                 return json(['code' => 0, 'msg' => '指定分润配置中没有配置奖品', 'data' => null]);
             }
-
+    
             // 根据status过滤（如果指定了）
             if ($status !== null) {
                 $allPrizes = array_filter($allPrizes, function($prize) use ($status) {
-                    // 分润配置中的奖品默认都是启用状态，这里可以根据需要调整
-                    return $status == 1; // 暂时认为分润配置中的奖品都是启用的
+                    // 优先以数据库真实状态为准
+                    if (isset($prize['id'])) {
+                        try {
+                            $detail = \think\Db::name('prize')->where('id', intval($prize['id']))->field('status')->find();
+                            if ($detail) {
+                                return intval($detail['status']) === intval($status);
+                            }
+                        } catch (\Exception $e) { /* 忽略 */ }
+                    }
+                    return intval($status) === 1; // 默认启用
                 });
+            }
+    
+            // 过滤占位/默认产品（fallback图片）以及禁用的奖品（当 allow_fallback=1 时不过滤占位图）
+            $allPrizes = array_values(array_filter($allPrizes, function($prize) use ($allowFallback) {
+                // 占位图过滤（仅当 allow_fallback=0 时进行过滤）
+                if (intval($allowFallback) === 0) {
+                    $img = '';
+                    if (isset($prize['image'])) { $img = (string)$prize['image']; }
+                    elseif (isset($prize['pic_url'])) { $img = (string)$prize['pic_url']; }
+                    elseif (isset($prize['prize_image'])) { $img = (string)$prize['prize_image']; }
+                    $isFallbackImg = ($img !== '' && (strpos($img, '/assets/fallback_prizes/') !== false || strpos($img, 'fallback_prize_') !== false));
+                    if ($isFallbackImg) { return false; }
+                }
+                // 禁用奖品过滤（以数据库真实状态为准）
+                if (isset($prize['id'])) {
+                    try {
+                        $detail = \think\Db::name('prize')->where('id', intval($prize['id']))->field('status')->find();
+                        if ($detail && intval($detail['status']) !== 1) { return false; }
+                    } catch (\Exception $e) { /* 忽略 */ }
+                }
+                return true;
+            }));
+    
+            // 新增：按扫码价过滤，仅保留活动价等于扫码价的奖品（与前端“仅允许活动价等于扫码价”一致）
+            if ($lotteryAmount > 0) {
+                $allPrizes = array_values(array_filter($allPrizes, function($prize) use ($lotteryAmount) {
+                    $ap = null;
+                    if (isset($prize['activity_price'])) {
+                        $ap = floatval($prize['activity_price']);
+                    } elseif (isset($prize['activityPrice'])) {
+                        $ap = floatval($prize['activityPrice']);
+                    } elseif (isset($prize['price'])) {
+                        $ap = floatval($prize['price']);
+                    }
+                    return ($ap !== null) && (abs($ap - $lotteryAmount) <= 0.000001);
+                }));
+            }
+
+            // 新增：在过滤后若不足16个，则按当前 config_id 从数据库补齐（保留已有顺序、按 position 排序、ID 去重，并遵循扫码价限制与占位图开关）
+            if (count($allPrizes) < 16) {
+                try {
+                    $rows = \think\Db::name('prize')
+                        ->where('profit_config_id', intval($config_id))
+                        ->where('status', 1)
+                        ->field('id,prize_name,prize_image,original_price,activity_price,stock_quantity,status,position')
+                        ->order('position', 'asc')
+                        ->select();
+
+                    $ids = [];
+                    foreach ($allPrizes as $p) { if (isset($p['id'])) { $ids[intval($p['id'])] = true; } }
+
+                    $supplement = [];
+                    foreach ((array)$rows as $r) {
+                        // 价池限制：仅允许活动价等于当前分润配置金额（例如 0.01、10.00 专区）
+                        $ap = isset($r['activity_price']) ? floatval($r['activity_price']) : null;
+                        if ($lotteryAmount > 0 && $ap !== null) {
+                            if (abs($ap - $lotteryAmount) > 0.000001) { continue; }
+                        }
+                        // 当 allow_fallback=0 时过滤占位图；否则允许显示
+                        if (intval($allowFallback) === 0) {
+                            $img = (string)($r['prize_image'] ?? '');
+                            $isFallbackImg = ($img !== '' && (strpos($img, '/assets/fallback_prizes/') !== false || strpos($img, 'fallback_prize_') !== false));
+                            if ($isFallbackImg) { continue; }
+                        }
+                        $pid = intval($r['id']);
+                        if ($pid > 0 && !isset($ids[$pid])) {
+                            $supplement[] = [
+                                'id' => $pid,
+                                'name' => (string)($r['prize_name'] ?? ''),
+                                'prize_name' => (string)($r['prize_name'] ?? ''),
+                                'image' => (string)($r['prize_image'] ?? ''),
+                                'prize_image' => (string)($r['prize_image'] ?? ''),
+                                'original_price' => (string)($r['original_price'] ?? '0.00'),
+                                'activity_price' => (string)($r['activity_price'] ?? '0.00'),
+                                'stock_quantity' => intval($r['stock_quantity'] ?? 0),
+                                'status' => $r['status'],
+                                'position' => isset($r['position']) ? intval($r['position']) : null,
+                                'type' => 'merchant',
+                                'supplier' => '系统默认',
+                            ];
+                            $ids[$pid] = true;
+                        }
+                        if (count($supplement) >= (16 - count($allPrizes))) { break; }
+                    }
+
+                    // 合并补齐并按 position 排序
+                    if (!empty($supplement)) {
+                        $merged = \app\common\library\PrizeSortHelper::sortPrizesByPosition(array_merge($allPrizes, $supplement));
+                        // 重新裁剪到16个
+                        $allPrizes = array_slice($merged, 0, 16);
+                    }
+                } catch (\Exception $e) {
+                    \think\Log::warning('list_fenrun 过滤后回退DB补齐失败: ' . $e->getMessage());
+                }
             }
 
             // 先对全部去重再限制为16个，避免切片后再去重导致不足16
@@ -428,9 +629,36 @@ class Prizeapi extends Api
             } catch (\Exception $e) {
                 // 忽略去重异常，继续使用原列表
             }
-
+    
             // 限制为16个格子（第一页，无分页），$offset仅用于后续sort/占位图计算
             $list = array_slice($allPrizes, 0, $limit);
+            
+            // 新增：检测是否为系统兜底设备或其分润配置，强制无限库存
+            $forceInfinite = false;
+            // 新增：允许通过参数强制视为库存充足（联调/应急用）
+            $forceParam = $this->request->param('force_stock', 0, 'intval');
+            try {
+                $fallback = \think\Db::name('device')
+                    ->where('device_id', 'DEV_TEST_DEFAULT')
+                    ->field('profit_config_ids')
+                    ->find();
+                $fallbackIds = [];
+                if ($fallback && !empty($fallback['profit_config_ids'])) {
+                    $decoded = json_decode($fallback['profit_config_ids'], true);
+                    $fallbackIds = is_array($decoded) ? array_map('intval', $decoded) : [];
+                }
+                // 调试设备直接视为兜底
+                if ($isDebugDevice) {
+                    $forceInfinite = true;
+                }
+                $forceInfinite = $forceInfinite
+                    || ($device_id === 'DEV_TEST_DEFAULT')
+                    || in_array(intval($config_id), $fallbackIds)
+                    || ($forceParam === 1);
+            } catch (\Exception $e) { /* 忽略兜底判定异常 */ }
+            
+            // 统一默认库存（用于字段缺失的情况）
+            $defaultStock = $this->request->param('default_stock', 999, 'intval');
             
             // 格式化奖品数据并设置sort字段
             foreach ($list as $index => &$item) {
@@ -504,7 +732,7 @@ class Prizeapi extends Api
                 }
                 // 确保库存字段最终存在（若上游补齐失败）
                 if (!isset($item['stock_quantity'])) {
-                    $item['stock_quantity'] = 0;
+                    $item['stock_quantity'] = $defaultStock;
                 }
                 // 检查库存状态，添加is_depleted和status_text字段
                 $stockQuantity = isset($item['stock_quantity']) ? intval($item['stock_quantity']) : 0;
@@ -513,6 +741,13 @@ class Prizeapi extends Api
                 if ($item['is_depleted'] == 1) {
                     $item['status_text'] = '奖池已送完';
                 } else {
+                    $item['status_text'] = '启用';
+                }
+                // 新增：系统兜底设备或其配置，强制视为无限库存
+                if ($forceInfinite) {
+                    $defaultStock = $this->request->param('default_stock', 999, 'intval');
+                    $item['stock_quantity'] = max(intval($item['stock_quantity']), $defaultStock);
+                    $item['is_depleted'] = 0;
                     $item['status_text'] = '启用';
                 }
                 // 提供统一的 price 字段，便于前端兼容显示
@@ -582,7 +817,7 @@ class Prizeapi extends Api
                         }
                     }
                     if (!$hasImg) {
-                        $row['image'] = cdnurl('/assets/img/default_prize.png', true);
+                        $row['image'] = cdnurl('/assets/img/default-avatar.svg', true);
                     }
                 }
                 unset($row);
@@ -590,14 +825,58 @@ class Prizeapi extends Api
                 // 忽略图片处理异常
             }
 
+            // 已移除占位奖品补齐逻辑：仅返回真实配置/数据库中的奖品
+
+            // 新增：按类型分组奖品数据，以匹配前端期望的数据格式
+            $supplierGroups = [];
+            $merchantPrizes = [];
+            $supplierPrizesBySupplier = [];
+            
+            foreach ($list as $prize) {
+                $prizeType = isset($prize['type']) ? $prize['type'] : 'merchant';
+                $supplierName = isset($prize['supplier']) ? $prize['supplier'] : '系统默认';
+                
+                if ($prizeType === 'supplier') {
+                    // 按供应商分组
+                    if (!isset($supplierPrizesBySupplier[$supplierName])) {
+                        $supplierPrizesBySupplier[$supplierName] = [
+                            'supplier_id' => md5($supplierName), // 生成唯一ID
+                            'supplier_name' => $supplierName,
+                            'prizes' => []
+                        ];
+                    }
+                    $supplierPrizesBySupplier[$supplierName]['prizes'][] = $prize;
+                } else {
+                    // 商家奖品
+                    $merchantPrizes[] = $prize;
+                }
+            }
+            
+            // 转换供应商分组为数组格式
+            foreach ($supplierPrizesBySupplier as $group) {
+                $supplierGroups[] = $group;
+            }
+            
+            // 计算统计数据
+            $totalSupplierPrizes = 0;
+            foreach ($supplierGroups as $group) {
+                $totalSupplierPrizes += count($group['prizes']);
+            }
+            $totalMerchantPrizes = count($merchantPrizes);
+
             return json([
                 'code' => 1,
                 'msg' => '获取成功',
                 'data' => [
                     'total' => $count,
-                    'list' => $list,
+                    'list' => $list, // 保持向后兼容
                     'page' => $page,
                     'limit' => $limit,
+                    // 新增：前端期望的分组数据格式
+                    'supplier_groups' => $supplierGroups,
+                    'merchant_prizes' => $merchantPrizes,
+                    'total_supplier_prizes' => $totalSupplierPrizes,
+                    'total_merchant_prizes' => $totalMerchantPrizes,
                     // 补充分润配置元信息，便于前端进行金额上限校验
                     'meta' => [
                         'config_id' => intval($config_id),
