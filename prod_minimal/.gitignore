@@ -1,0 +1,26 @@
+# backend/prod_minimal .gitignore
+
+# 运行时与日志（不跟踪）
+runtime/
+logs/
+*.log
+websocket/logs/
+websocket/*.log
+
+# 缓存/临时文件
+.cache/
+temp/
+tmp/
+
+# 本地环境配置（示例文件另存）
+.env
+.env.local
+.env.*.local
+
+# IDE/系统杂项
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

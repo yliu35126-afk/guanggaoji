@@ -75,3 +75,126 @@
 [ info ] [ PARAM ] array (
 )
 [ info ] [ LOG ] INIT File
+---------------------------------------------------------------
+[ 2025-10-14T20:43:59+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?ref=addtabs
+[ error ] error_not_login message=请登录后操作 current_url=/gWRGDVqZTd.php/prize?ref=addtabs path=prize/index ip=127.0.0.1
+---------------------------------------------------------------
+[ 2025-10-14T20:44:06+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?ref=addtabs
+[ error ] redirect_addtabs to index/index referer=/gWRGDVqZTd.php/prize path=prize/index isAjax=0 ip=127.0.0.1
+---------------------------------------------------------------
+[ 2025-10-14T20:44:07+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=0 isAddtabs=1 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:07+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:07+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 查询到的奖品数量: 66
+---------------------------------------------------------------
+[ 2025-10-14T20:44:07+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:09+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/order?ref=addtabs
+[ error ] redirect_addtabs to index/index referer=/gWRGDVqZTd.php/order path=order/index isAjax=0 ip=127.0.0.1
+---------------------------------------------------------------
+[ 2025-10-14T20:44:11+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?ref=addtabs
+[ error ] redirect_addtabs to index/index referer=/gWRGDVqZTd.php/prize path=prize/index isAjax=0 ip=127.0.0.1
+---------------------------------------------------------------
+[ 2025-10-14T20:44:12+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=0 isAddtabs=1 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:12+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:12+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 查询到的奖品数量: 66
+---------------------------------------------------------------
+[ 2025-10-14T20:44:12+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize?addtabs=1
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:16+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854028
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=1 isAddtabs=0 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:16+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854028
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:16+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854028
+[ debug ] 查询到的奖品数量: 66
+---------------------------------------------------------------
+[ 2025-10-14T20:44:16+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854028
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:17+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854030
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=1 isAddtabs=0 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:17+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854030
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:17+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854030
+[ debug ] 查询到的奖品数量: 66
+---------------------------------------------------------------
+[ 2025-10-14T20:44:17+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854030
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:18+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854031
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=1 isAddtabs=0 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:18+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854031
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:18+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854031
+[ debug ] 查询到的奖品数量: 66
+---------------------------------------------------------------
+[ 2025-10-14T20:44:18+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854031
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:33+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/devtools/seedProducts16?count=2&price=10&supplier_id=0&merchant_id=1012&use_fallback_images=1
+[ info ] PricePoolService::assignPricePool 等值匹配到配置ID: 30 金额: 10
+---------------------------------------------------------------
+[ 2025-10-14T20:44:33+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854032
+[ debug ] perm_check_pre path=prize/index noNeedLogin=["checkconsistency"] noNeedRight=["index","previewPricePool","getPriceRangeStats","getProfitAssociation","updateProfitAssociation","getBatchProfitManageData","batchProfitManage","useSupplierProduct","getProfitConfigs","batchAddToMyProducts","checkConsistency"] isAjax=1 isAddtabs=0 referer=
+[ debug ] 用户ID: 1, 是否管理员: 是, 是否供应商: 否, 是否商家: 否
+---------------------------------------------------------------
+[ 2025-10-14T20:44:33+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854032
+[ debug ] 构建的查询条件: [["p.status","=",1]]
+---------------------------------------------------------------
+[ 2025-10-14T20:44:33+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854032
+[ debug ] 查询到的奖品数量: 68
+---------------------------------------------------------------
+[ 2025-10-14T20:44:33+08:00 ] 127.0.0.1 GET localhost:8000/gWRGDVqZTd.php/prize/index?sort=id&order=desc&offset=0&limit=10&filter=%7B%7D&op=%7B%7D&_=1760445854032
+[ debug ] 最终执行的SQL: SELECT p.*, 
+                     su.nickname as supplier_user_text, su.username as supplier_username,
+                     mu.nickname as merchant_user_text, mu.username as merchant_username,
+                     pc.config_name as price_pool_name, pc.lottery_amount as price_pool_amount,
+                     CONCAT("￥", FORMAT(p.original_price, 2)) as original_price_text,
+                     CONCAT("￥", FORMAT(p.activity_price, 2)) as activity_price_text FROM `fa_prize` `p` LEFT JOIN `fa_admin` `su` ON `p`.`supplier_user_id`=`su`.`id` LEFT JOIN `fa_admin` `mu` ON `p`.`merchant_user_id`=`mu`.`id` LEFT JOIN `fa_profit_config` `pc` ON `p`.`price_pool`=`pc`.`id` WHERE  `p`.`status` = 1 ORDER BY `p`.`id` DESC LIMIT 0,10

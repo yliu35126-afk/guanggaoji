@@ -9,8 +9,8 @@ const ENV_MODE = (process.env.ENV_MODE || 'local').trim();
 const WS_PORT = parseInt(process.env.WS_PORT || process.env.PORT || (ENV_MODE === 'local' ? '3001' : '2025'), 10);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const API_PORT = process.env.API_PORT || '8000';
-// 统一使用 index.php/api，避免错误的 /api 入口；非local默认走线上域名
-const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/index.php/api` : 'https://3.yiqilishi.com.cn/api.php');
+// 统一使用 api.php 入口；非 local 默认走线上域名
+const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/api.php` : 'https://3.yiqilishi.com.cn/api.php');
 
 // 允许通过环境变量追加或覆盖 CORS Origin，用于联调/测试
 const EXTRA_ORIGIN = (process.env.EXTRA_CORS_ORIGIN || '').trim();
@@ -32,10 +32,6 @@ const config = {
       list = [
         `http://localhost:${API_PORT}`,
         `http://127.0.0.1:${API_PORT}`,
-        'http://127.0.0.1:3001',
-        // 局域网联调默认IP
-        `http://192.168.1.2:${API_PORT}`,
-        'http://192.168.1.2:3001',
         // 微信小程序调试端的默认 Origin
         'https://servicewechat.com'
       ];

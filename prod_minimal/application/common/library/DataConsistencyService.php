@@ -88,24 +88,31 @@ class DataConsistencyService
     private static function calculatePrizeStats($prizes)
     {
         $stats = ['total' => 0, 'merchant' => 0, 'supplier' => 0, 'by_price' => []];
-        
+
         foreach ($prizes as $prize) {
+            // 与 autoFix 保持一致的类型归属逻辑：优先商户，其次供应商，其他跳过
+            $prizeType = null;
+            if (!empty($prize['merchant_user_id']) && empty($prize['supplier_user_id'])) {
+                $prizeType = 'merchant';
+            } elseif (!empty($prize['supplier_user_id']) && empty($prize['merchant_user_id'])) {
+                $prizeType = 'supplier';
+            } elseif (!empty($prize['merchant_user_id']) && !empty($prize['supplier_user_id'])) {
+                $prizeType = 'merchant';
+            } else {
+                // 既无商户也无供应商归属，不计入统计
+                continue;
+            }
+
             $stats['total']++;
             $price = floatval($prize['activity_price']);
-            
             if (!isset($stats['by_price'][$price])) {
                 $stats['by_price'][$price] = 0;
             }
             $stats['by_price'][$price]++;
-            
-            if (!empty($prize['merchant_user_id'])) {
-                $stats['merchant']++;
-            }
-            if (!empty($prize['supplier_user_id'])) {
-                $stats['supplier']++;
-            }
+
+            $stats[$prizeType]++;
         }
-        
+
         return $stats;
     }
     
