@@ -655,12 +655,13 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      * - 用已有有效奖品复制填充缺失的 sort，确保返回 16 个且 sort 唯一
      */
     private fun sanitizeAndFillPrizesTo16(rawPrizes: List<Prize>): List<Prize> {
-        // 1) 基础过滤与修正
+        // 1) 基础过滤与修正（避免因可为空字段导致的NPE）
         val filtered = rawPrizes.mapNotNull { p ->
             try {
                 if (p.id <= 0) return@mapNotNull null
                 if (p.prizeName.isBlank()) return@mapNotNull null
                 val clamped = p.sort.coerceIn(0, 15)
+                // 使用copy调整sort，supplier为可空已避免NPE
                 p.copy(sort = clamped)
             } catch (e: Exception) {
                 Log.w("MainActivity", "sanitize: 跳过异常奖品记录: ${e.message}")
@@ -673,14 +674,29 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 2) 按 sort 放入 16 槽位，处理重复
         val slots = arrayOfNulls<Prize>(16)
         filtered.forEach { prize ->
-            val idx = prize.sort
-            if (slots[idx] == null) {
-                slots[idx] = prize
+            var targetIdx = prize.sort
+            if (slots[targetIdx] == null) {
+                slots[targetIdx] = prize
             } else {
-                Log.w(
-                    "MainActivity",
-                    "sanitize: 发现重复sort=${idx}，保留 ${slots[idx]?.prizeName}，丢弃 ${prize.prizeName}"
-                )
+                // 将重复的奖品移动到下一个可用槽位，避免丢弃中奖奖品
+                var placed = false
+                for (i in 0..15) {
+                    if (slots[i] == null) {
+                        slots[i] = prize.copy(sort = i)
+                        Log.w(
+                            "MainActivity",
+                            "sanitize: 重复sort=${targetIdx}，将 ${prize.prizeName} 重新放置到空槽位 ${i}"
+                        )
+                        placed = true
+                        break
+                    }
+                }
+                if (!placed) {
+                    Log.w(
+                        "MainActivity",
+                        "sanitize: 槽位已满，无法放置重复奖品 ${prize.prizeName}"
+                    )
+                }
             }
         }
 

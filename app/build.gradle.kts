@@ -15,12 +15,25 @@ android {
 
     defaultConfig {
         applicationId = "com.yiqilishi.lottery.app"  // 使用项目专用的包名
-        minSdk = 21  // 恢复到21，保持稳定性
+        minSdk = 21  // 标准包保持21
         targetSdk = 33  // 满足Google Play要求的最低版本
         versionCode = 5
         versionName = "1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // 为老机顶盒/电视盒子提供 API19（Android 4.4）兼容包
+    flavorDimensions += listOf("api")
+    productFlavors {
+        create("legacy19") {
+            dimension = "api"
+            minSdk = 19
+        }
+        create("standard21") {
+            dimension = "api"
+            minSdk = 21
+        }
     }
 
     signingConfigs {
@@ -41,10 +54,11 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
             // 本地联调：明确指向 API 根（含 index.php/api/ 且尾部斜杠）
+            // 模拟器访问宿主机必须使用 10.0.2.2
             buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
         }
         release {
             isMinifyEnabled = false
@@ -54,8 +68,8 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn:3001\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         // 线上安装备用包（避免已安装不同签名导致“无法安装”）：增加包名后缀
@@ -67,8 +81,8 @@ android {
             versionNameSuffix = "-prod"
             matchingFallbacks += listOf("release")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn:3001\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
         // 可安装的测试版本：使用调试签名，避免签名冲突并便于联调安装
@@ -88,7 +102,7 @@ android {
             buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
             buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
+            buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
         }
         // 备用安装方案：更改包名后缀，规避已安装不同签名导致的“App 未安装”
         create("portable") {
@@ -100,8 +114,9 @@ android {
             matchingFallbacks += listOf("debug")
             // 真机联调安装包：统一使用线上地址
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
+            // 走 443 反代，避免网络屏蔽 3001 端口
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
+            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
         }
     }
@@ -175,7 +190,8 @@ tasks.configureEach {
     if (name == "assembleInstallable") {
         finalizedBy("renameInstallableApk")
     }
-    if (name == "assemblePortable") {
+    // 兼容引入 flavors 后的任务命名（如 assembleLegacy19Portable）
+    if (name.endsWith("Portable")) {
         finalizedBy("renamePortableApk")
     }
 }
@@ -189,11 +205,15 @@ dependencies {
     implementation("androidx.cardview:cardview:1.0.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     
-    // 网络请求相关依赖
+    // 网络请求相关依赖（按 API 等级分组以兼容 4.4 设备）
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.11.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.11.0")
+    // 标准 21+ 使用 OkHttp 4.x
+    add("standard21Implementation", "com.squareup.okhttp3:okhttp:4.11.0")
+    add("standard21Implementation", "com.squareup.okhttp3:logging-interceptor:4.11.0")
+    // 兼容 19 使用 OkHttp 3.12.x（最后一个支持 API19 的版本）
+    add("legacy19Implementation", "com.squareup.okhttp3:okhttp:3.12.13")
+    add("legacy19Implementation", "com.squareup.okhttp3:logging-interceptor:3.12.13")
     implementation("com.google.code.gson:gson:2.10.1")
     
     // WebSocket相关依赖

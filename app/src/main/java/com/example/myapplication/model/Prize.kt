@@ -10,7 +10,7 @@ data class Prize(
     val id: Int = 0,
 
     @SerializedName("supplier")
-    val supplier: String = "系统默认",
+    val supplier: String? = "系统默认",
 
     @SerializedName(value = "name", alternate = ["prize_name"])
     val prizeName: String = "",
