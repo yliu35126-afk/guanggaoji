@@ -20,7 +20,12 @@ class Referral extends Backend
 {
     protected $model = null;
     protected $noNeedLogin = [];
-    protected $noNeedRight = [];
+    // 对所有已登录角色开放的动作：推荐关系列表、推荐奖励列表、统计、推荐主页面
+    // 以及建立关系、生成推荐码与二维码、扫码确认绑定
+    protected $noNeedRight = [
+        'index', 'reward', 'stats', 'referral',
+        'add', 'createRelation', 'generateCode', 'qrcode', 'confirmbind'
+    ];
 
     public function _initialize()
     {

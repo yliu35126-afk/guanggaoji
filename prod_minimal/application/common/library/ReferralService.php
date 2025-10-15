@@ -703,6 +703,8 @@ class ReferralService
                     'msg' => '生成成功',
                     'data' => [
                         'qrcode_url' => $result['data']['qrcode_url'],
+                        // 透传后端返回的base64，便于前端内联展示避免跨域/重定向问题
+                        'qrcode_base64' => isset($result['data']['qrcode_base64']) ? $result['data']['qrcode_base64'] : null,
                         'landing_url' => $frontLanding,
                         'admin_landing_url' => $adminLanding,
                         'page' => $page,

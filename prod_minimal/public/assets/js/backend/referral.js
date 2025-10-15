@@ -1,4 +1,7 @@
 define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefined, Backend, Table, Form) {
+    // 调试助手：开启开关并提供统一日志入口
+    window.__REF_DEBUG__ = true;
+    function __ref_dbg(){ try{ if(window.__REF_DEBUG__ && window.console){ console.log.apply(console, ['[Referral]'].concat([].slice.call(arguments))); } }catch(e){} }
 
     var Controller = {
         index: function () {
@@ -42,6 +45,21 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
             // 为表格绑定事件
             Table.api.bindevent(table);
+            try { __ref_dbg('index table bound', $.fn.bootstrapTable.defaults.extend.index_url); } catch(e) {}
+
+            // 追加：监听表格数据加载成功/失败，抓取XHR数据形态
+            try {
+                table.on('load-success.bs.table', function (e, data) {
+                    try {
+                        var total = (data && typeof data.total !== 'undefined') ? data.total : undefined;
+                        var rowsLen = (data && data.rows && data.rows.length) ? data.rows.length : 0;
+                        __ref_dbg('table load success', { total: total, rowsLen: rowsLen, sampleRow: (data && data.rows && data.rows[0]) });
+                    } catch (ex) {}
+                });
+                table.on('load-error.bs.table', function (e, status, res) {
+                    try { __ref_dbg('table load error', status, res); } catch (ex) {}
+                });
+            } catch (ex) {}
 
             // 在工具栏添加“生成推荐二维码”按钮（基于选中行）
             var $toolbar = $('#toolbar');
@@ -50,6 +68,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 $toolbar.append($btn);
 
                 $btn.on('click', function () {
+                    try { __ref_dbg('toolbar qrcode btn clicked'); } catch(e) {}
                     var selections = table.bootstrapTable('getSelections');
                     if (!selections || selections.length === 0) {
                         Toastr.warning('请先在列表中勾选一条记录');
@@ -66,17 +85,24 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         url: 'referral/qrcode',
                         data: { referral_code: code, page: 'pages/index/index' }
                     }, function (ret) {
+                        try { __ref_dbg('qrcode success (toolbar)', ret); } catch(e) {}
                         var data = (ret && ret.data) ? ret.data : ret;
-                        var imgUrl = (data && data.qrcode_url) ? data.qrcode_url : '';
+                        var rawUrl = (data && data.qrcode_url) ? data.qrcode_url : '';
+                        var b64 = (data && data.qrcode_base64) ? data.qrcode_base64 : '';
                         var landUrl = (data && data.landing_url) ? data.landing_url : '';
-                        if (!imgUrl) {
+                        if (!rawUrl) {
                             Toastr.error('二维码生成失败');
                             return false;
                         }
 
+                        // 优先 base64；否则URL加时间戳防缓存
+                        var imgUrl = rawUrl + (rawUrl.indexOf('?') === -1 ? ('?t=' + Date.now()) : ('&t=' + Date.now()));
+                        var imgSrc = b64 ? b64 : imgUrl;
+
                         var html = ''
                             + '<div style="text-align:center;padding:10px;">'
-                            + '<img src="' + imgUrl + '" alt="推荐二维码" style="max-width:280px;border:1px solid #eee;padding:6px;border-radius:6px;" />'
+                            + '<img src="' + imgSrc + '" alt="推荐二维码" style="max-width:280px;border:1px solid #eee;padding:6px;border-radius:6px;" onerror="this.onerror=null;this.style.display=\'none\';document.getElementById(\'ref-qrcode-fallback\').style.display=\'block\';" />'
+                            + '<div id="ref-qrcode-fallback" style="display:none;margin-top:10px;" class="text-warning">图片未能显示，您可 <a href="' + imgUrl + '" target="_blank">在新窗口打开</a> 查看。</div>'
                             + '</div>'
                             + (landUrl ? ('<div class="input-group" style="margin-top:10px;">'
                             + '<input type="text" class="form-control referral-landing-url" value="' + landUrl + '" readonly />'
@@ -99,12 +125,25 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
                         return false;
                     }, function (err) {
+                        try { __ref_dbg('qrcode error (toolbar)', err); } catch(e) {}
                         var msg = (err && err.msg) ? err.msg : '生成失败';
                         Toastr.error(msg);
                         return false;
                     });
                 });
             }
+
+            // 当动作回退到 index 时，保证弹窗打开即可自动绑定二维码生成与预览
+            try {
+                $(document).off('shown.bs.modal.referralAuto').on('shown.bs.modal.referralAuto', function (e) {
+                    var $modal = $(e.target);
+                    if ($modal && $modal.find('#generate-code-form').length) {
+                        try { __ref_dbg('auto bind generateCode on modal show'); } catch (ex) {}
+                        // 触发一次绑定，确保表单提交成功后渲染预览与按钮
+                        Controller.generateCode();
+                    }
+                });
+            } catch (ex) {}
         },
         referral: function () {
             // 初始化表格
@@ -291,14 +330,22 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
         edit: function () {
             Controller.generateCode();
         },
-        // 新增：视图动作 generate_code 对应方法
+        // 兼容多种动作命名：generateCode / generate_code / generatecode
         generate_code: function () {
+            Controller.generateCode();
+        },
+        generateCodeAction: function () {
+            Controller.generateCode();
+        },
+        generatecode: function () {
             Controller.generateCode();
         },
         generateCode: function () {
             // 使用精确的表单选择器并提供成功/失败回调，避免弹窗直接显示JSON
             var $form = $('#generate-code-form');
+            try { __ref_dbg('generateCode bind form', $form && $form.length); } catch(e) {}
             Form.api.bindevent($form, function (data, ret) {
+                try { __ref_dbg('form success ret', ret); } catch(e) {}
                 try {
                     // 成功生成或返回推荐码，渲染二维码按钮与预览，并阻止默认关闭弹窗
                     var code = ret && ret.data && ret.data.referral_code ? ret.data.referral_code : '';
@@ -306,47 +353,100 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         var m = ret.msg.match(/已有推荐码\s*[:：]\s*(\w+)/);
                         code = m && m[1] ? m[1] : '';
                     }
-                    if (code) {
-                        var $container = $('.form-group:last');
-                        if ($container.find('.btn-generate-ref-qrcode').length === 0) {
-                            $container.append('<button type="button" class="btn btn-info btn-embossed btn-generate-ref-qrcode" style="margin-left:10px;">生成推荐二维码</button>');
+                    // 若解析出了推荐码，补充到按钮 data；但不论是否解析成功，都绑定点击事件，支持从表单/列表回退
+                    var $container = $form.find('.form-group').first();
+                    if (code && $container.find('.btn-generate-ref-qrcode').length === 0) {
+                        $container.append('<button type="button" class="btn btn-info btn-embossed btn-generate-ref-qrcode" data-code="' + code + '" style="margin-left:10px;">生成推荐二维码</button>');
+                    }
+                    $(document).off('click.genRefQrcode').on('click.genRefQrcode', '.btn-generate-ref-qrcode', function () {
+                        try { __ref_dbg('modal qrcode btn clicked'); } catch(e) {}
+                        var page = 'pages/index/index';
+                        var useCode = $(this).data('code') || code || '';
+                        // 回退：尝试从列表选中行获取推荐码
+                        if (!useCode) {
+                            try {
+                                var $table = $('#table');
+                                var selections = $table.length ? $table.bootstrapTable('getSelections') : [];
+                                if (selections && selections.length > 0) {
+                                    var row = selections[0];
+                                    useCode = row.referral_code || row.code || '';
+                                }
+                            } catch (e) {}
                         }
-                        $(document).off('click.genRefQrcode').on('click.genRefQrcode', '.btn-generate-ref-qrcode', function () {
-                            var page = 'pages/index/index';
-                            Fast.api.ajax({
-                                url: 'referral/qrcode',
-                                data: { referral_code: code, page: page },
-                            }, function (resp) {
-                                if (resp.code === 1 && resp.data && resp.data.qrcode_url) {
+                        // 进一步回退：若仍无推荐码，使用弹窗表单选择的用户ID，让服务层自行取码
+                        var useUserId = 0;
+                        try {
+                            var uidVal = $form.find('[name="user_id"]').val();
+                            useUserId = uidVal ? parseInt(uidVal, 10) : 0;
+                        } catch (e) {}
+                        if (!useUserId && !useCode) {
+                            try {
+                                var $table2 = $('#table');
+                                var selections2 = $table2.length ? $table2.bootstrapTable('getSelections') : [];
+                                if (selections2 && selections2.length > 0) {
+                                    var row2 = selections2[0];
+                                    useUserId = parseInt(row2.user_id || row2.id || 0, 10) || 0;
+                                }
+                            } catch (e) {}
+                        }
+                        if (!useCode && !useUserId) { Toastr.error('缺少推荐码或用户ID，无法生成二维码'); return false; }
+                        var payload = { page: page };
+                        if (useCode) payload.referral_code = useCode;
+                        if (useUserId) payload.user_id = useUserId;
+                        Fast.api.ajax({
+                            url: 'referral/qrcode',
+                            data: payload,
+                        }, function (respData, ret) {
+                            try { __ref_dbg('qrcode success (modal)', respData, ret); } catch(e) {}
+                            if (respData && (respData.qrcode_url || respData.qrcode_base64)) {
+                                // 优先base64；否则URL附加时间戳避免缓存
+                                var rawUrl = respData.qrcode_url;
+                                var b64 = respData.qrcode_base64 || '';
+                                var imgUrl = rawUrl + (rawUrl.indexOf('?') === -1 ? ('?t=' + Date.now()) : ('&t=' + Date.now()));
+                                    var imgSrc = b64 ? b64 : imgUrl;
+                                    var landUrl = respData.landing_url || '';
                                     var html = '<div class="alert alert-success" style="margin-top:10px;">'
                                         + '<p><strong>二维码生成成功：</strong></p>'
-                                        + '<img src="' + resp.data.qrcode_url + '" alt="推荐二维码" style="max-width:300px;border:1px solid #ddd;" />'
-                                        + (resp.data.landing_url ? ('<p style="margin-top:10px;">推荐落地链接：<a href="' + resp.data.landing_url + '" target="_blank">' + resp.data.landing_url + '</a> '
-                                        + '<button type="button" class="btn btn-xs btn-primary btn-copy-landing" data-text="' + resp.data.landing_url.replace(/"/g, '&quot;') + '">复制链接</button></p>') : '')
+                                        + '<img class="ref-qrcode-img" src="' + imgSrc + '" alt="推荐二维码" style="max-width:300px;border:1px solid #ddd;" onerror="this.onerror=null;this.style.display=\'none\';document.getElementById(\'ref-qrcode-fallback\').style.display=\'block\';" />'
+                                        + '<div id="ref-qrcode-fallback" style="display:none;margin-top:10px;" class="text-warning">图片未能显示，您可 <a href="' + imgUrl + '" target="_blank">在新窗口打开</a> 查看。</div>'
+                                        + (landUrl ? ('<p style="margin-top:10px;">推荐落地链接：<a href="' + landUrl + '" target="_blank">' + landUrl + '</a> '
+                                        + '<button type="button" class="btn btn-xs btn-primary btn-copy-landing" data-text="' + landUrl.replace(/"/g, '&quot;') + '">复制链接</button>'
+                                        + ' <a class="btn btn-xs btn-default" href="' + imgUrl + '" target="_blank">在新窗口打开二维码</a>'
+                                        + '</p>') : ('<p style="margin-top:10px;">'
+                                        + ' <a class="btn btn-xs btn-default" href="' + imgUrl + '" target="_blank">在新窗口打开二维码</a>'
+                                        + '</p>'))
                                         + '</div>';
                                     $('.ref-qrcode-preview').remove();
                                     var $wrap = $('<div class="ref-qrcode-preview"></div>').html(html);
-                                    $container.append($wrap);
+                                    var $modalBody = $form.closest('.modal-body');
+                                    if ($modalBody.length) {
+                                        $modalBody.prepend($wrap);
+                                    } else {
+                                        $container.after($wrap);
+                                    }
+                                    // 复制按钮事件
                                     $(document).off('click.copyLanding').on('click.copyLanding', '.btn-copy-landing', function () {
                                         var text = $(this).data('text');
                                         var $temp = $('<input type="text" style="position:absolute;left:-9999px;">').val(text);
                                         $('body').append($temp);
                                         $temp.select();
-                                        try { document.execCommand('copy'); Backend.api.toast('复制成功'); } catch (e) { Backend.api.toast('复制失败'); }
+                                        try { document.execCommand('copy'); Toastr.success('复制成功'); } catch (e) { Toastr.error('复制失败'); }
                                         $temp.remove();
                                     });
+                                    // 让预览滚入视口
+                                    try { $wrap[0].scrollIntoView({behavior:'smooth', block:'nearest'}); } catch(e){}
                                 } else {
-                                    Backend.api.toast(resp.msg || '生成失败');
+                                    Toastr.error((ret && ret.msg) || '生成失败');
                                 }
                                 return false;
                             });
-                        });
                         // 阻止默认消息与关闭弹窗
                         return false;
-                    }
+                    });
                 } catch (e) {}
                 // 未拿到推荐码，走默认流程
             }, function (data, ret) {
+                try { __ref_dbg('form error ret', ret); } catch(e) {}
                 // 错误场景：后端返回已有推荐码等信息，也进行二维码渲染并阻止默认错误弹窗
                 try {
                     var msg = ret && ret.msg ? ret.msg : '';
@@ -355,43 +455,90 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     if (!code && ret && ret.data && ret.data.referral_code) {
                         code = ret.data.referral_code;
                     }
-                    if (code) {
-                        var $container = $('.form-group:last');
-                        if ($container.find('.btn-generate-ref-qrcode').length === 0) {
-                            $container.append('<button type="button" class="btn btn-info btn-embossed btn-generate-ref-qrcode" style="margin-left:10px;">生成推荐二维码</button>');
+                    // 错误分支也同样：尽力附加按钮 data-code，并统一绑定事件以支持回退到 user_id
+                    var $containerErr = $form.find('.form-group').first();
+                    if (code && $containerErr.find('.btn-generate-ref-qrcode').length === 0) {
+                        $containerErr.append('<button type="button" class="btn btn-info btn-embossed btn-generate-ref-qrcode" data-code="' + code + '" style="margin-left:10px;">生成推荐二维码</button>');
+                    }
+                    $(document).off('click.genRefQrcodeErr').on('click.genRefQrcodeErr', '.btn-generate-ref-qrcode', function () {
+                        var page = 'pages/index/index';
+                        var useCode = $(this).data('code') || code || '';
+                        if (!useCode) {
+                            try {
+                                var $table = $('#table');
+                                var selections = $table.length ? $table.bootstrapTable('getSelections') : [];
+                                if (selections && selections.length > 0) {
+                                    var row = selections[0];
+                                    useCode = row.referral_code || row.code || '';
+                                }
+                            } catch (e) {}
                         }
-                        $(document).off('click.genRefQrcodeErr').on('click.genRefQrcodeErr', '.btn-generate-ref-qrcode', function () {
-                            var page = 'pages/index/index';
-                            Fast.api.ajax({
-                                url: 'referral/qrcode',
-                                data: { referral_code: code, page: page },
-                            }, function (resp) {
-                                if (resp.code === 1 && resp.data && resp.data.qrcode_url) {
+                        var useUserId = 0;
+                        try {
+                            var uidVal = $form.find('[name="user_id"]').val();
+                            useUserId = uidVal ? parseInt(uidVal, 10) : 0;
+                        } catch (e) {}
+                        if (!useUserId && !useCode) {
+                            try {
+                                var $table2 = $('#table');
+                                var selections2 = $table2.length ? $table2.bootstrapTable('getSelections') : [];
+                                if (selections2 && selections2.length > 0) {
+                                    var row2 = selections2[0];
+                                    useUserId = parseInt(row2.user_id || row2.id || 0, 10) || 0;
+                                }
+                            } catch (e) {}
+                        }
+                        if (!useCode && !useUserId) { Toastr.error('缺少推荐码或用户ID，无法生成二维码'); return false; }
+                        var payload = { page: page };
+                        if (useCode) payload.referral_code = useCode;
+                        if (useUserId) payload.user_id = useUserId;
+                        Fast.api.ajax({
+                            url: 'referral/qrcode',
+                            data: payload,
+                        }, function (respData, ret) {
+                            try { __ref_dbg('qrcode success (error branch)', respData, ret); } catch(e) {}
+                            if (respData && (respData.qrcode_url || respData.qrcode_base64)) {
+                                var rawUrl = respData.qrcode_url;
+                                var b64 = respData.qrcode_base64 || '';
+                                var imgUrl = rawUrl + (rawUrl.indexOf('?') === -1 ? ('?t=' + Date.now()) : ('&t=' + Date.now()));
+                                    var imgSrc = b64 ? b64 : imgUrl;
+                                    var landUrl = respData.landing_url || '';
                                     var html = '<div class="alert alert-success" style="margin-top:10px;">'
                                         + '<p><strong>二维码生成成功：</strong></p>'
-                                        + '<img src="' + resp.data.qrcode_url + '" alt="推荐二维码" style="max-width:300px;border:1px solid #ddd;" />'
-                                        + (resp.data.landing_url ? ('<p style="margin-top:10px;">推荐落地链接：<a href="' + resp.data.landing_url + '" target="_blank">' + resp.data.landing_url + '</a> '
-                                        + '<button type="button" class="btn btn-xs btn-primary btn-copy-landing" data-text="' + resp.data.landing_url.replace(/"/g, '&quot;') + '">复制链接</button></p>') : '')
+                                        + '<img class="ref-qrcode-img" src="' + imgSrc + '" alt="推荐二维码" style="max-width:300px;border:1px solid #ddd;" onerror="this.onerror=null;this.style.display=\'none\';document.getElementById(\'ref-qrcode-fallback\').style.display=\'block\';" />'
+                                        + '<div id="ref-qrcode-fallback" style="display:none;margin-top:10px;" class="text-warning">图片未能显示，您可 <a href="' + imgUrl + '" target="_blank">在新窗口打开</a> 查看。</div>'
+                                        + (landUrl ? ('<p style="margin-top:10px;">推荐落地链接：<a href="' + landUrl + '" target="_blank">' + landUrl + '</a> '
+                                        + '<button type="button" class="btn btn-xs btn-primary btn-copy-landing" data-text="' + landUrl.replace(/"/g, '&quot;') + '">复制链接</button>'
+                                        + ' <a class="btn btn-xs btn-default" href="' + imgUrl + '" target="_blank">在新窗口打开二维码</a>'
+                                        + '</p>') : ('<p style="margin-top:10px;">'
+                                        + ' <a class="btn btn-xs btn-default" href="' + imgUrl + '" target="_blank">在新窗口打开二维码</a>'
+                                        + '</p>'))
                                         + '</div>';
                                     $('.ref-qrcode-preview').remove();
                                     var $wrap = $('<div class="ref-qrcode-preview"></div>').html(html);
-                                    $container.append($wrap);
+                                    var $modalBody2 = $form.closest('.modal-body');
+                                    if ($modalBody2.length) {
+                                        $modalBody2.prepend($wrap);
+                                    } else {
+                                        $containerErr.after($wrap);
+                                    }
                                     $(document).off('click.copyLandingErr').on('click.copyLandingErr', '.btn-copy-landing', function () {
                                         var text = $(this).data('text');
                                         var $temp = $('<input type="text" style="position:absolute;left:-9999px;">').val(text);
                                         $('body').append($temp);
                                         $temp.select();
-                                        try { document.execCommand('copy'); Backend.api.toast('复制成功'); } catch (e) { Backend.api.toast('复制失败'); }
+                                        try { document.execCommand('copy'); Toastr.success('复制成功'); } catch (e) { Toastr.error('复制失败'); }
                                         $temp.remove();
                                     });
+                                    try { $wrap[0].scrollIntoView({behavior:'smooth', block:'nearest'}); } catch(e){}
                                 } else {
-                                    Backend.api.toast(resp.msg || '生成失败');
+                                    try { __ref_dbg('qrcode not ok (error branch)', ret && ret.msg); } catch(e) {}
+                                    Toastr.error((ret && ret.msg) || '生成失败');
                                 }
                                 return false;
                             });
-                        });
                         return false;
-                    }
+                    });
                 } catch (e) {}
                 // 没有解析到推荐码，允许默认错误提示
             });
@@ -411,17 +558,18 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 data.referrer_id = referrerId;
             }
 
-            Fast.api.ajax({
-                url: url,
-                data: data,
-                success: function(data) {
-                    if (data.code === 1) {
-                        Controller.renderStats(data.data);
-                    } else {
-                        Toastr.error(data.msg);
-                    }
+            // 正确使用 Fast.api.ajax 的成功/失败回调参数
+            Fast.api.ajax(
+                { url: url, data: data },
+                function (respData, ret) {
+                    // ret.code === 1 表示成功；respData 即后端返回的 data
+                    Controller.renderStats(respData || {});
+                    return false; // 阻止默认提示
+                },
+                function (errData, ret) {
+                    Toastr.error((ret && ret.msg) ? ret.msg : '统计数据加载失败');
                 }
-            });
+            );
         },
         renderStats: function(data) {
             if (data.stats) {
@@ -515,5 +663,6 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             }
         }
     };
+    try { window.ReferralController = Controller; if (typeof __ref_dbg === 'function') { __ref_dbg('controller exposed'); } } catch(e){}
     return Controller;
 });

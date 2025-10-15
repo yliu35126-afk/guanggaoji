@@ -37,7 +37,10 @@ var DevicePrizeSelector = {
             try {
                 var needFetch = !!(opts && opts.deviceId && opts.profitConfigId && (opts.lotteryAmount == null || isNaN(parseFloat(opts.lotteryAmount))));
                 if (!needFetch) { return done && done(); }
-                var url = '/api/device/getLotteryAmounts?device_id=' + encodeURIComponent(opts.deviceId);
+                // 使用后台入口（admin模块）获取设备抽奖金额，避免在 admin 入口下请求 /api.php 造成404
+                // 与现有后台JS一致：'device/getLotteryAmounts'
+                var url = 'device/getLotteryAmounts?device_id=' + encodeURIComponent(opts.deviceId);
+                // 该路径不以 /api/ 开头，_resolveApiUrl 将保持原样（相对路径将命中当前后台入口 .php）
                 url = self._resolveApiUrl(url);
                 var xhrAmt = new XMLHttpRequest();
                 xhrAmt.open('GET', url, true);
@@ -63,6 +66,8 @@ var DevicePrizeSelector = {
                                         opts.lotteryAmount = parseFloat(found.lottery_amount);
                                     }
                                 }
+                            } else if (xhrAmt.status === 404) {
+                                try { console.warn('[getLotteryAmounts] 入口可能不匹配，后台接口 404：', url); } catch(e) {}
                             }
                         } catch(e) { /* 忽略解析错误 */ }
                         return done && done();
@@ -107,7 +112,41 @@ var DevicePrizeSelector = {
         self.currentOptions = options;
         
         // 获取奖品数据
-        var xhr = new XMLHttpRequest();
+        // 通用的入口回退请求封装：优先使用解析后的URL，如遇404自动尝试 /index.php/api/ 兼容路径
+        function __sendWithEntryFallback(finalUrl, onload){
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', finalUrl, true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.onreadystatechange = function(){
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 404) {
+                        // 404时尝试入口回退
+                        try { console.warn('[DevicePrizeSelector] 404，尝试入口回退：', finalUrl); } catch(e) {}
+                        var altUrl = finalUrl;
+                        if (altUrl.indexOf('/api.php/') === 0) {
+                            altUrl = '/index.php/api/' + altUrl.substring('/api.php/'.length);
+                        } else if (altUrl.indexOf('/api/') === 0) {
+                            altUrl = '/index.php' + altUrl;
+                        }
+                        var xhr2 = new XMLHttpRequest();
+                        xhr2.open('GET', altUrl, true);
+                        xhr2.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                        xhr2.onreadystatechange = function(){
+                            if (xhr2.readyState === 4) {
+                                // 将回退结果透传给上层处理
+                                onload && onload(xhr2);
+                            }
+                        };
+                        try { xhr2.send(); } catch(e) { onload && onload(xhr); }
+                        return;
+                    }
+                    onload && onload(xhr);
+                }
+            };
+            try { xhr.send(); } catch(e) { onload && onload(xhr); }
+        }
+
+        var xhr = null;
         var params = [];
         var url = '';
         // 若传入了分润配置与设备ID，则按分润配置的价池拉取奖品
@@ -150,70 +189,61 @@ var DevicePrizeSelector = {
             }
         }
         
-        xhr.open('GET', url, true);
-        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState === 4) {
-                if (xhr.status === 200) {
-                    var response = JSON.parse(xhr.responseText);
-                    if (response.code === 1 && response.data && ((response.data.list && response.data.list.length > 0) || (response.data.merchant_prizes && response.data.merchant_prizes.length > 0) || (response.data.supplier_groups && response.data.supplier_groups.length > 0))) {
-                        self.renderPrizeModal(response.data, callback, options, supplierUserIds);
-                    } else {
-                        // 当使用分润接口但设备未绑定该配置或返回数据为空时，自动降级到通用奖品列表
-                        if (useProfitApi) {
-                            try { Toastr.info('价池不可用或返回为空，已自动降级为通用奖品列表'); } catch (e) { console.log('已降级为通用奖品列表'); }
-                            var fallbackUrl = '/api/jiangpin/getJiangpinList';
-                            var fallbackParams = [];
-                            if (supplierUserIds && supplierUserIds.length > 0) {
-                                fallbackParams.push('supplier_user_ids=' + encodeURIComponent(JSON.stringify(supplierUserIds)));
-                            }
-                            if (options.minPrice) {
-                                fallbackParams.push('min_price=' + encodeURIComponent(options.minPrice));
-                            }
-                            if (options.maxPrice) {
-                                fallbackParams.push('max_price=' + encodeURIComponent(options.maxPrice));
-                            }
-                            if (options.merchantId) {
-                                fallbackParams.push('merchant_id=' + encodeURIComponent(options.merchantId));
-                            }
-                            if (fallbackParams.length > 0) {
-                                fallbackUrl += '?' + fallbackParams.join('&');
-                            }
-                            // 解析兜底入口
-                            fallbackUrl = self._resolveApiUrl(fallbackUrl);
-
-                            var fxhr = new XMLHttpRequest();
-                            fxhr.open('GET', fallbackUrl, true);
-                            fxhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-                            fxhr.onreadystatechange = function() {
-                                if (fxhr.readyState === 4) {
-                                    if (fxhr.status === 200) {
-                                        var fresp = JSON.parse(fxhr.responseText);
-                                        if (fresp.code === 1 && fresp.data) {
-                                            self.renderPrizeModal(fresp.data, callback, options, supplierUserIds);
-                                        } else {
-                                            try { Toastr.error('通用奖品列表加载失败，请稍后重试'); } catch (e) { console.error('通用列表加载失败'); }
-                                            alert('获取奖品列表失败: ' + (fresp.msg || response.msg || '未知错误'));
-                                        }
-                                    } else {
-                                        try { Toastr.error('网络错误，通用奖品列表加载失败（' + fxhr.status + '）'); } catch (e) { console.error('网络错误，通用列表加载失败'); }
-                                        alert('网络请求失败');
-                                    }
-                                }
-                            };
-                            fxhr.send();
-                        } else {
-                            try { Toastr.error('奖品列表加载失败，请稍后重试'); } catch (e) { console.error('奖品列表加载失败'); }
-                            alert('获取奖品列表失败: ' + (response.msg || '未知错误'));
-                        }
-                    }
+        __sendWithEntryFallback(url, function(xhr){
+            if (xhr.status === 200) {
+                var response = {};
+                try { response = JSON.parse(xhr.responseText); } catch(e) { response = {code:0,msg:'返回解析失败'}; }
+                if (response.code === 1 && response.data && ((response.data.list && response.data.list.length > 0) || (response.data.merchant_prizes && response.data.merchant_prizes.length > 0) || (response.data.supplier_groups && response.data.supplier_groups.length > 0))) {
+                    self.renderPrizeModal(response.data, callback, options, supplierUserIds);
                 } else {
-                    try { Toastr.error('网络错误（' + xhr.status + '），无法加载奖品列表'); } catch (e) { console.error('网络错误，无法加载奖品列表'); }
-                    alert('网络请求失败');
+                    // 当使用分润接口但设备未绑定该配置或返回数据为空时，自动降级到通用奖品列表
+                    if (useProfitApi) {
+                        try { Toastr.info('价池不可用或返回为空，已自动降级为通用奖品列表'); } catch (e) { console.log('已降级为通用奖品列表'); }
+                        var fallbackUrl = '/api/jiangpin/getJiangpinList';
+                        var fallbackParams = [];
+                        if (supplierUserIds && supplierUserIds.length > 0) {
+                            fallbackParams.push('supplier_user_ids=' + encodeURIComponent(JSON.stringify(supplierUserIds)));
+                        }
+                        if (options.minPrice) {
+                            fallbackParams.push('min_price=' + encodeURIComponent(options.minPrice));
+                        }
+                        if (options.maxPrice) {
+                            fallbackParams.push('max_price=' + encodeURIComponent(options.maxPrice));
+                        }
+                        if (options.merchantId) {
+                            fallbackParams.push('merchant_id=' + encodeURIComponent(options.merchantId));
+                        }
+                        if (fallbackParams.length > 0) {
+                            fallbackUrl += '?' + fallbackParams.join('&');
+                        }
+                        // 解析兜底入口
+                        fallbackUrl = self._resolveApiUrl(fallbackUrl);
+
+                        __sendWithEntryFallback(fallbackUrl, function(fxhr){
+                            if (fxhr.status === 200) {
+                                var fresp = {};
+                                try { fresp = JSON.parse(fxhr.responseText); } catch(e) { fresp = {code:0,msg:'返回解析失败'}; }
+                                if (fresp.code === 1 && fresp.data) {
+                                    self.renderPrizeModal(fresp.data, callback, options, supplierUserIds);
+                                } else {
+                                    try { Toastr.error('通用奖品列表加载失败，请稍后重试'); } catch (e) { console.error('通用列表加载失败'); }
+                                    alert('获取奖品列表失败: ' + (fresp.msg || response.msg || '未知错误'));
+                                }
+                            } else {
+                                try { Toastr.error('网络错误，通用奖品列表加载失败（' + fxhr.status + '）'); } catch (e) { console.error('网络错误，通用列表加载失败'); }
+                                alert('网络请求失败');
+                            }
+                        });
+                    } else {
+                        try { Toastr.error('奖品列表加载失败，请稍后重试'); } catch (e) { console.error('奖品列表加载失败'); }
+                        alert('获取奖品列表失败: ' + (response.msg || '未知错误'));
+                    }
                 }
+            } else {
+                try { Toastr.error('网络错误（' + xhr.status + '），无法加载奖品列表'); } catch (e) { console.error('网络错误，无法加载奖品列表'); }
+                alert('网络请求失败');
             }
-        };
-        xhr.send();
+        });
         });
     },
     

@@ -15,6 +15,7 @@ use Exception;
  */
 class Device extends Backend
 {
+    protected $noNeedRight = ['index', 'detail'];
 
     /**
      * 获取分润配置列表（AJAX接口）
@@ -22,7 +23,7 @@ class Device extends Backend
     public function getprofitconfigs()
     {
         if (!$this->request->isAjax()) {
-            $this->error(__('Invalid request'));
+            // 兼容：若未携带 Ajax 头，也允许继续执行以返回空列表，避免前端阻塞
         }
         
         // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
@@ -37,12 +38,19 @@ class Device extends Backend
         }
         
         try {
-            // 获取分润配置列表
-            $profitConfigList = Db::name('profit_config')
-                ->where('status', 1)
-                ->field('id,config_name,lottery_amount,config_data')
-                ->order('id desc')
-                ->select();
+            // 容错：最小化环境可能缺少 profit_config 表，先检测再查询
+            $profitConfigList = [];
+            try {
+                Db::name('profit_config')->getTableFields();
+                $profitConfigList = Db::name('profit_config')
+                    ->where('status', 1)
+                    ->field('id,config_name,lottery_amount,config_data')
+                    ->order('id desc')
+                    ->select();
+            } catch (\Throwable $tableEx) {
+                try { \think\Log::warning('profit_config table missing or inaccessible: ' . $tableEx->getMessage()); } catch (\Throwable $ignore) {}
+                $profitConfigList = [];
+            }
             // 过滤演示/兜底类配置：保留“系统演示模板”，排除兜底类与其它演示项
             if (is_array($profitConfigList)) {
                 $profitConfigList = array_values(array_filter($profitConfigList, function($cfg){
@@ -78,7 +86,9 @@ class Device extends Backend
             
             $this->success('获取成功', null, ['list' => $profitConfigList]);
         } catch (\Exception $e) {
-            $this->error('获取分润配置列表失败: ' . $e->getMessage());
+            // 出现异常时返回空列表以保证前端可用，并记录日志
+            try { \think\Log::error('getprofitconfigs error: ' . $e->getMessage()); } catch (\Throwable $ignore) {}
+            $this->success('获取成功', null, ['list' => []]);
         }
     }
 
@@ -794,36 +804,19 @@ class Device extends Backend
      */
     public function index()
     {
-        // 获取在线设备信息（兼容未启用cURL的环境，避免500错误）
-        $online_devices = [];
-        
-        if (function_exists('curl_init')) {
-            // 首选本地设备汇总服务
-            try {
-                $ch = curl_init();
-                curl_setopt($ch, CURLOPT_URL, 'http://127.0.0.1:3001/devices');
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 3);
-                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-                $response = curl_exec($ch);
-                $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                curl_close($ch);
-                if ($http_code === 200 && $response) {
-                    $data = json_decode($response, true);
-                    if ($data && isset($data['devices'])) {
-                        foreach ($data['devices'] as $device) {
-                            $online_devices[$device['device_id']] = $device;
-                        }
-                    }
-                }
-            } catch (\Exception $e) { /* ignore */ }
+        // 非AJAX请求仅渲染视图，避免页面加载阶段的网络依赖导致500
+        if (!$this->request->isAjax()) {
+            return $this->view->fetch();
+        }
 
-            // 若本地无结果，回退请求远程服务（先HTTP，后HTTPS）
-            if (empty($online_devices)) {
-                // 1) 远程HTTP
+        // 仅在AJAX请求中获取在线设备信息（兼容未启用cURL的环境）
+        $online_devices = [];
+        try {
+            if (function_exists('curl_init')) {
+                // 首选本地设备汇总服务
                 try {
                     $ch = curl_init();
-                    curl_setopt($ch, CURLOPT_URL, 'http://yiqilishi.com.cn:3001/devices');
+                    curl_setopt($ch, CURLOPT_URL, 'http://127.0.0.1:3001/devices');
                     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                     curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
@@ -838,18 +831,17 @@ class Device extends Backend
                             }
                         }
                     }
-                } catch (\Exception $e) { /* ignore */ }
+                } catch (\Throwable $e) { /* ignore */ }
 
-                // 2) 若HTTP无结果，再尝试HTTPS
+                // 若本地无结果，回退请求远程服务（先HTTP，后HTTPS）
                 if (empty($online_devices)) {
+                    // 1) 远程HTTP
                     try {
                         $ch = curl_init();
-                        curl_setopt($ch, CURLOPT_URL, 'https://yiqilishi.com.cn:3001/devices');
+                        curl_setopt($ch, CURLOPT_URL, 'http://yiqilishi.com.cn:3001/devices');
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-                        @curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-                        @curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
                         $response = curl_exec($ch);
                         $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                         curl_close($ch);
@@ -861,12 +853,36 @@ class Device extends Backend
                                 }
                             }
                         }
-                    } catch (\Exception $e) { /* ignore */ }
+                    } catch (\Throwable $e) { /* ignore */ }
+
+                    // 2) 若HTTP无结果，再尝试HTTPS
+                    if (empty($online_devices)) {
+                        try {
+                            $ch = curl_init();
+                            curl_setopt($ch, CURLOPT_URL, 'https://yiqilishi.com.cn:3001/devices');
+                            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+                            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+                            @curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                            @curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+                            $response = curl_exec($ch);
+                            $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                            curl_close($ch);
+                            if ($http_code === 200 && $response) {
+                                $data = json_decode($response, true);
+                                if ($data && isset($data['devices'])) {
+                                    foreach ($data['devices'] as $device) {
+                                        $online_devices[$device['device_id']] = $device;
+                                    }
+                                }
+                            }
+                        } catch (\Throwable $e) { /* ignore */ }
+                    }
                 }
             }
-        }
-        
-        // 如果是AJAX请求
+        } catch (\Throwable $e) { /* 整体兜底：保持空数组 */ }
+
+        // 以下为AJAX请求的列表逻辑
         if ($this->request->isAjax()) {
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
             
@@ -1019,8 +1035,6 @@ class Device extends Backend
             // 返回FastAdmin表格所需的纯数据结构 {total, rows}
             return json($result);
         }
-        
-        return $this->view->fetch();
     }
     
     /**
@@ -1082,6 +1096,28 @@ class Device extends Backend
                     $name = isset($cfg['config_name']) ? $cfg['config_name'] : '';
                     return !(preg_match('/(默认演示|系统演示|演示模板|系统兜底|兜底|fallback)/i', $name));
                 }));
+                // 若过滤后为空，则保留一个“系统演示模板”或兜底类配置作为兜底可选项，避免下拉无选项
+                if (count($profitConfigList) === 0) {
+                    try {
+                        $fallbackList = Db::name('profit_config')
+                            ->where('status', 1)
+                            ->where(function($q){
+                                $q->where('config_name', 'like', '%系统演示模板%')
+                                  ->whereOr('config_name', 'like', '%系统演示%')
+                                  ->whereOr('config_name', 'like', '%默认演示%')
+                                  ->whereOr('config_name', 'like', '%系统兜底%')
+                                  ->whereOr('config_name', 'like', '%兜底%')
+                                  ->whereOr('config_name', 'like', '%fallback%');
+                            })
+                            ->field('id,config_name,lottery_amount,config_data')
+                            ->order('id desc')
+                            ->limit(1)
+                            ->select();
+                        if (is_array($fallbackList) && count($fallbackList) > 0) {
+                            $profitConfigList = [$fallbackList[0]];
+                        }
+                    } catch (\Throwable $ignore) { /* 兜底查询失败时保持空 */ }
+                }
             }
             
             // 处理分润配置IDs

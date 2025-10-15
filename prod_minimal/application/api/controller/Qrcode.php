@@ -38,7 +38,20 @@ class Qrcode extends Api
             $url = $this->makeQrImage($text);
             if ($url) {
                 \think\Log::record('[Qrcode.generate] 生成成功，qrcode_url=' . $url, 'info');
-                return json(['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url]]);
+                // 读取图片内容并返回base64，便于前端内联展示
+                $root = ROOT_PATH;
+                $public = $root . 'public' . DS;
+                $dir = $public . 'uploads' . DS . 'qrcodes' . DS;
+                $filename = md5($text) . '.png';
+                $filepath = $dir . $filename;
+                $base64 = null;
+                if (is_file($filepath)) {
+                    $img = @file_get_contents($filepath);
+                    if ($img !== false && strlen($img) > 0) {
+                        $base64 = 'data:image/png;base64,' . base64_encode($img);
+                    }
+                }
+                return json(['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url, 'qrcode_base64' => $base64]]);
             }
             \think\Log::record('[Qrcode.generate] 生成失败：未得到图片URL', 'error');
             return json(['code' => 0, 'msg' => '二维码生成失败', 'data' => null]);
@@ -63,7 +76,20 @@ class Qrcode extends Api
             $url = $this->makeQrImage($text);
             if ($url) {
                 \think\Log::record('[Qrcode.generateDirect] 生成成功，qrcode_url=' . $url, 'info');
-                return ['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url]];
+                // 同步返回base64以便后台弹窗内联展示
+                $root = ROOT_PATH;
+                $public = $root . 'public' . DS;
+                $dir = $public . 'uploads' . DS . 'qrcodes' . DS;
+                $filename = md5($text) . '.png';
+                $filepath = $dir . $filename;
+                $base64 = null;
+                if (is_file($filepath)) {
+                    $img = @file_get_contents($filepath);
+                    if ($img !== false && strlen($img) > 0) {
+                        $base64 = 'data:image/png;base64,' . base64_encode($img);
+                    }
+                }
+                return ['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url, 'qrcode_base64' => $base64]];
             }
             \think\Log::record('[Qrcode.generateDirect] 生成失败：未得到图片URL', 'error');
             return ['code' => 0, 'msg' => '二维码生成失败', 'data' => null];
@@ -91,7 +117,20 @@ class Qrcode extends Api
             $url = $this->makeQrImage($text);
             if ($url) {
                 \think\Log::record('[Qrcode.verify] 生成成功，qrcode_url=' . $url, 'info');
-                return json(['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url]]);
+                // 返回base64内容，便于页面直接展示
+                $root = ROOT_PATH;
+                $public = $root . 'public' . DS;
+                $dir = $public . 'uploads' . DS . 'qrcodes' . DS;
+                $filename = md5($text) . '.png';
+                $filepath = $dir . $filename;
+                $base64 = null;
+                if (is_file($filepath)) {
+                    $img = @file_get_contents($filepath);
+                    if ($img !== false && strlen($img) > 0) {
+                        $base64 = 'data:image/png;base64,' . base64_encode($img);
+                    }
+                }
+                return json(['code' => 1, 'msg' => '生成成功', 'data' => ['qrcode_url' => $url, 'qrcode_base64' => $base64]]);
             }
             \think\Log::record('[Qrcode.verify] 生成失败：未得到图片URL', 'error');
             return json(['code' => 0, 'msg' => '二维码生成失败', 'data' => null]);

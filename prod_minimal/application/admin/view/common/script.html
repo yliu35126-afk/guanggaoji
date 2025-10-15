@@ -1,1 +1,18 @@
+<!-- 先加载全局 jQuery，避免第三方或自定义脚本出现 $ 未定义 -->
+<script src="__CDN__/assets/libs/jquery/dist/jquery.min.js?v={$site.version|htmlentities}"></script>
+
+<!-- Dialog模式兜底：若子页面未加载jQuery，则复用父窗口的jQuery -->
+<script>
+(function(){
+    try {
+        var isDialog = /(^|[?&])dialog=1($|&)/.test(window.location.search);
+        if (isDialog && typeof window.$ === 'undefined' && window.parent && window.parent.$) {
+            window.$ = window.parent.$;
+            window.jQuery = window.parent.jQuery;
+        }
+    } catch (e) { /* ignore */ }
+})();
+</script>
+
+<!-- RequireJS 主入口（后台） -->
 <script src="__CDN__/assets/js/require.min.js" data-main="__CDN__/assets/js/require-backend.js?v={$site.version|htmlentities}"></script>

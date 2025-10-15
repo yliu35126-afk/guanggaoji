@@ -506,10 +506,20 @@ class Auth extends \fast\Auth
                 continue;
             }
             $v['icon'] = $v['icon'] . ' fa-fw';
+            // 若未设置URL，默认按模块+规则名生成绝对路径
             $v['url'] = isset($v['url']) && $v['url'] ? $v['url'] : '/' . $module . '/' . $v['name'];
             $v['badge'] = $badgeList[$v['name']] ?? '';
             $v['title'] = __($v['title']);
-            $v['url'] = preg_match("/^((?:[a-z]+:)?\/\/|data:image\/)(.*)/i", $v['url']) ? $v['url'] : url($v['url']);
+            // 归一化：外链直接使用；否则确保以 "/模块/路径" 绝对形式，再交给url()处理
+            if (!preg_match("/^((?:[a-z]+:)?\/\/|data:image\/)(.*)/i", $v['url'])) {
+                if (strpos($v['url'], '/') !== 0) {
+                    $v['url'] = '/' . $module . '/' . ltrim($v['url'], '/');
+                }
+                $v['url'] = url($v['url']);
+            } else {
+                // 外链保持不变
+                $v['url'] = $v['url'];
+            }
             $v['menuclass'] = in_array($v['menutype'], ['dialog', 'ajax']) ? 'btn-' . $v['menutype'] : '';
             $v['menutabs'] = !$v['menutype'] || in_array($v['menutype'], ['default', 'addtabs']) ? 'addtabs="' . $v['id'] . '"' : '';
             $selected = $v['name'] == $fixedPage ? $v : $selected;

@@ -132,9 +132,43 @@ class DevicePermissionService
      */
     private function isSuperAdmin($userId)
     {
-        // 检查用户是否为超级管理员
-        $admin = Db::name('admin')->where('id', $userId)->find();
-        return $admin && $admin['username'] === 'admin';
+        if (!$userId) {
+            return false;
+        }
+
+        // 按分组与规则判定（不依赖运行时动态属性），适用于任意用户ID
+        try {
+            // 1) 是否属于超级管理员分组（常规为ID=1）
+            $groups = Db::name('auth_group_access')
+                ->where('uid', $userId)
+                ->column('group_id');
+            if (in_array(1, $groups, true)) {
+                return true;
+            }
+
+            if (!empty($groups)) {
+                // 2) 是否存在拥有通配符规则“*”的分组
+                $groupRows = Db::name('auth_group')
+                    ->where('id', 'in', $groups)
+                    ->where('status', 'normal')
+                    ->select();
+                foreach ($groupRows as $g) {
+                    if (isset($g['rules']) && $g['rules'] === '*') {
+                        return true;
+                    }
+                    $name = (string)($g['name'] ?? '');
+                    if ($name !== '' && (
+                        mb_strpos($name, '超级管理员') !== false ||
+                        stripos($name, 'super admin') !== false
+                    )) {
+                        return true;
+                    }
+                }
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // 不再使用用户名等于“admin”的脆弱判断
+        return false;
     }
     
     /**

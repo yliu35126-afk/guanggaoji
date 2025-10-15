@@ -1,3 +1,14 @@
+// 若页面已通过 <script> 提前加载 jQuery（例如为兼容早期全局依赖脚本），在此注册为 AMD 模块，避免重复加载
+(function(){
+    try {
+        if (window.jQuery && typeof define === 'function' && !define.amdRegisteredJQuery) {
+            define('jquery', [], function(){ return window.jQuery; });
+            // 标记避免重复注册
+            define.amdRegisteredJQuery = true;
+        }
+    } catch (e) {}
+})();
+
 require.config({
     urlArgs: "v=" + requirejs.s.contexts._.config.config.site.version,
     packages: [{
@@ -24,6 +35,7 @@ require.config({
         'adminlte': 'adminlte',
         'bootstrap-table-commonsearch': 'bootstrap-table-commonsearch',
         'bootstrap-table-template': 'bootstrap-table-template',
+        // 如果已在上面将全局 jQuery 注册为模块，则此路径不会再次触发加载；否则按需从 libs 加载
         'jquery': '../libs/jquery/dist/jquery.min',
         'bootstrap': '../libs/bootstrap/dist/js/bootstrap.min',
         'bootstrap-datetimepicker': '../libs/eonasdan-bootstrap-datetimepicker/build/js/bootstrap-datetimepicker.min',
@@ -166,11 +178,10 @@ require(['jquery', 'bootstrap'], function ($, undefined) {
                 var ctl = Config.controllername || '';
                 var prefix = 'backend/';
                 function push(name){ if (name && names.indexOf(name) === -1) names.push(name); }
+                // Prefer fully-qualified backend controller modules; avoid plain names to prevent 404s like /assets/js/index.js
                 push(jsname);
                 push(prefix + ctl);
                 push(prefix + ctl.toLowerCase());
-                push(ctl);
-                push(ctl.toLowerCase());
                 push(prefix + (ctl.replace(/\\/g,'/').toLowerCase()));
 
                 function tryLoad(index){

@@ -1,3 +1,13 @@
+// 如果页面已通过 <script> 提前加载 jQuery（例如某些非 AMD 插件依赖全局 $），注册为 AMD 模块以避免重复加载
+(function(){
+    try {
+        if (window.jQuery && typeof define === 'function' && !define.amdRegisteredJQuery) {
+            define('jquery', [], function(){ return window.jQuery; });
+            define.amdRegisteredJQuery = true;
+        }
+    } catch (e) {}
+})();
+
 require.config({
     urlArgs: "v=" + requirejs.s.contexts._.config.config.site.version,
     packages: [{

@@ -42,31 +42,36 @@ class Withdraw extends Backend
             if ($this->request->request('keyField')) {
                 return $this->selectpage();
             }
-            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+            try {
+                list($where, $sort, $order, $offset, $limit) = $this->buildparams();
 
-            // 非超级管理员：仅可见“自己相关”的提现记录
-            $isSuperAdmin = $this->auth->isSuperAdmin();
-            $currentUid = (int)$this->auth->id;
+                // 非超级管理员：仅可见“自己相关”的提现记录
+                $isSuperAdmin = $this->auth->isSuperAdmin();
+                $currentUid = (int)$this->auth->id;
 
-            $query = $this->model->with(['user', 'admin'])->where($where);
-            if (!$isSuperAdmin && $currentUid) {
-                // 仅显示 user_id 为当前管理员的记录（每个角色看自己的）
-                $query = $query->where('user_id', '=', $currentUid);
+                $query = $this->model->with(['user', 'admin'])->where($where);
+                if (!$isSuperAdmin && $currentUid) {
+                    // 仅显示 user_id 为当前管理员的记录（每个角色看自己的）
+                    $query = $query->where('user_id', '=', $currentUid);
+                }
+
+                $list = $query
+                    ->order($sort, $order)
+                    ->paginate($limit);
+
+                foreach ($list as $row) {
+                    $row->visible(['id','user_id','amount','remark','status','trade_no','payment_no','admin_id','createtime','updatetime']);
+                    $row->visible(['admin']);
+                    $row->getRelation('admin')->visible(['nickname']);
+                }
+
+                $result = array("total" => $list->total(), "rows" => $list->items());
+                return json($result);
+            } catch (\Throwable $e) {
+                // 容错：在最小化环境或数据库缺表时返回空列表，避免500
+                try { \think\Log::warning('Withdraw@index fallback empty list: ' . $e->getMessage()); } catch (\Throwable $ignore) {}
+                return json(["total" => 0, "rows" => []]);
             }
-
-            $list = $query
-                ->order($sort, $order)
-                ->paginate($limit);
-
-            foreach ($list as $row) {
-                $row->visible(['id','user_id','amount','remark','status','trade_no','payment_no','admin_id','createtime','updatetime']);
-                $row->visible(['admin']);
-                $row->getRelation('admin')->visible(['nickname']);
-            }
-
-            $result = array("total" => $list->total(), "rows" => $list->items());
-
-            return json($result);
         }
         return $this->view->fetch();
     }
@@ -168,6 +173,22 @@ class Withdraw extends Backend
                     'remark' => trim(($withdraw['remark'] ?: '') . '；状态：' . $state),
                     'updatetime' => time()
                 ]);
+
+                // 成功到账，记录支出流水（冻结已在申请阶段记录）
+                if ($localStatus === 'success') {
+                    $adminModel = new \app\admin\model\Admin();
+                    $admin = $adminModel->get($withdraw['user_id']);
+                    $balanceAfter = $admin ? $admin['balance'] : null; // 到账不再改变余额
+                    \app\admin\model\FinanceLedger::record(
+                        (int)$withdraw['user_id'],
+                        'expense',
+                        $withdraw['amount'],
+                        'withdraw',
+                        (int)$withdraw['id'],
+                        '提现成功支出',
+                        $balanceAfter
+                    );
+                }
             }
 
             $this->success('查询成功', '', [
@@ -229,7 +250,19 @@ class Withdraw extends Backend
                 $adminModel = new \app\admin\model\Admin();
                 $admin = $adminModel->get($withdraw['user_id']);
                 if ($admin) {
-                    $admin->save(['balance' => $admin['balance'] + $withdraw['amount']]);
+                    $afterBalanceUnfreeze = $admin['balance'] + $withdraw['amount'];
+                    $admin->save(['balance' => $afterBalanceUnfreeze]);
+
+                    // 写入资金流水：解冻
+                    \app\admin\model\FinanceLedger::record(
+                        (int)$withdraw['user_id'],
+                        'unfreeze',
+                        $withdraw['amount'],
+                        'withdraw',
+                        (int)$withdraw['id'],
+                        '取消转账解冻',
+                        $afterBalanceUnfreeze
+                    );
                 }
 
                 \think\Db::commit();
@@ -257,6 +290,20 @@ class Withdraw extends Backend
             $this->error('记录不存在');
         }
         $row->save(['status' => 'success', 'updatetime' => time(), 'remark' => trim(($row['remark'] ?: '') . '；手动标记成功')]);
+
+        // 记录支出流水
+        $adminModel = new \app\admin\model\Admin();
+        $admin = $adminModel->get($row['user_id']);
+        $balanceAfter = $admin ? $admin['balance'] : null;
+        \app\admin\model\FinanceLedger::record(
+            (int)$row['user_id'],
+            'expense',
+            $row['amount'],
+            'withdraw',
+            (int)$row['id'],
+            '手动标记成功支出',
+            $balanceAfter
+        );
         $this->success('已标记成功');
     }
 

@@ -1,6 +1,20 @@
 define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], function ($, undefined, Backend, undefined, AdminLTE, Form) {
     var Controller = {
         index: function () {
+            // 安全封装：在 AdminLTE.pushMenu.expandOnHover 可用前延迟调用，避免读取未定义属性
+            var safeExpandOnHover = (function(){
+                var maxTries = 50, tried = 0;
+                function attempt(){
+                    try {
+                        if ($ && $.AdminLTE && $.AdminLTE.pushMenu && typeof $.AdminLTE.pushMenu.expandOnHover === 'function') {
+                            $.AdminLTE.pushMenu.expandOnHover();
+                            return;
+                        }
+                    } catch (e) {}
+                    if (tried++ < maxTries) setTimeout(attempt, 50);
+                }
+                return attempt;
+            })();
             //双击重新加载页面
             $(document).on("dblclick", ".sidebar-menu li > a", function (e) {
                 $("#con_" + $(this).attr("addtabs") + " iframe").attr('src', function (i, val) {
@@ -295,18 +309,18 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
             $("[data-controlsidebar]").on('click', function () {
                 var cls = $(this).data('controlsidebar');
                 $("body").toggleClass(cls);
-                AdminLTE.layout.fixSidebar();
+                $.AdminLTE.layout.fixSidebar();
                 //Fix the problem with right sidebar and layout boxed
                 if (cls == "layout-boxed")
-                    AdminLTE.controlSidebar._fix($(".control-sidebar-bg"));
+                    $.AdminLTE.controlSidebar._fix($(".control-sidebar-bg"));
                 if ($('body').hasClass('fixed') && cls == 'fixed') {
-                    AdminLTE.pushMenu.expandOnHover();
-                    AdminLTE.layout.activate();
+                    safeExpandOnHover();
+                    $.AdminLTE.layout.activate();
                 }
-                AdminLTE.controlSidebar._fix($(".control-sidebar-bg"));
-                AdminLTE.controlSidebar._fix($(".control-sidebar"));
-                var slide = !AdminLTE.options.controlSidebarOptions.slide;
-                AdminLTE.options.controlSidebarOptions.slide = slide;
+                $.AdminLTE.controlSidebar._fix($(".control-sidebar-bg"));
+                $.AdminLTE.controlSidebar._fix($(".control-sidebar"));
+                var slide = !$.AdminLTE.options.controlSidebarOptions.slide;
+                $.AdminLTE.options.controlSidebarOptions.slide = slide;
                 if (!slide)
                     $('.control-sidebar').removeClass('control-sidebar-open');
             });
@@ -327,7 +341,7 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
             $("[data-enable='expandOnHover']").on('click', function () {
                 $.AdminLTE.options.sidebarExpandOnHover = $(this).prop("checked") ? 1 : 0;
                 localStorage.setItem('sidebarExpandOnHover', $.AdminLTE.options.sidebarExpandOnHover);
-                AdminLTE.pushMenu.expandOnHover();
+                safeExpandOnHover();
                 $.AdminLTE.layout.fixSidebar();
             });
 
@@ -372,7 +386,18 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
 
             var sidebarExpandOnHover = localStorage.getItem('sidebarExpandOnHover');
             if (sidebarExpandOnHover == '1') {
-                $("[data-enable='expandOnHover']").trigger("click");
+                var ensureExpandOnHover = function(){
+                    if ($.AdminLTE && $.AdminLTE.pushMenu && typeof $.AdminLTE.pushMenu.expandOnHover === 'function') {
+                        $("[data-enable='expandOnHover']").prop('checked', true);
+                        $.AdminLTE.options.sidebarExpandOnHover = 1;
+                        localStorage.setItem('sidebarExpandOnHover', 1);
+                        safeExpandOnHover();
+                        $.AdminLTE.layout.fixSidebar();
+                    } else {
+                        setTimeout(ensureExpandOnHover, 50);
+                    }
+                };
+                ensureExpandOnHover();
             }
 
             $.each(my_skins, function (i, j) {

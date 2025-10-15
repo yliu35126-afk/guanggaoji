@@ -4,7 +4,7 @@ return array (
   'name' => '广告机系统',
   'beian' => '',
   'cdnurl' => '',
-  'version' => '1.0.179',
+  'version' => '1.0.192',
   'timezone' => 'Asia/Shanghai',
   'forbiddenip' => '',
   'languages' => 
@@ -42,7 +42,7 @@ return array (
     'category2' => 'Category2',
     'custom' => 'Custom',
   ),
-  'lottery_amount' => '20',
+  'lottery_amount' => '0.01',
   'wechat_official_appid' => '',
   'wechat_official_secret' => '',
   'wechat_oauth_callback' => 'https://yiqilishi.com.cn/gWRGDVqZTd.php/index/wechat/oauthCallbackForAdmin',

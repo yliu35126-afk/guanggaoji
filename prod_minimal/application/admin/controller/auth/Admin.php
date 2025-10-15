@@ -431,12 +431,24 @@ class Admin extends Backend
             $withdrawId = $withdrawModel->id;
             
             // 2. 扣减余额
+            $afterBalanceFreeze = $admin['balance'] - $amount;
             $admin->save([
-                'balance' => $admin['balance'] - $amount,
+                'balance' => $afterBalanceFreeze,
                 'openid' => $openid
             ]);
             
             $this->model->commit();
+
+            // 写入资金流水：冻结
+            \app\admin\model\FinanceLedger::record(
+                $admin['id'],
+                'freeze',
+                $amount,
+                'withdraw',
+                (int)$withdrawId,
+                '管理员提现冻结',
+                $afterBalanceFreeze
+            );
             
             // 3. 调用微信转账（新模式 - 需要用户确认）
             $transfer = new \app\admin\library\WechatTransfer();
@@ -477,13 +489,25 @@ class Admin extends Backend
                 // 转账未完成或被微信拒绝，回滚余额
                 $this->model->startTrans();
                 try {
-                    $admin->save(['balance' => $admin['balance'] + $amount]);
+                    $afterBalanceUnfreeze = $admin['balance'] + $amount;
+                    $admin->save(['balance' => $afterBalanceUnfreeze]);
                     $withdrawModel->save([
                         'status' => 'failed',
                         'remark' => $withdrawData['remark'] . '；未完成原因：' . $transferResult['message'],
                         'updatetime' => time()
                     ]);
                     $this->model->commit();
+
+                    // 写入资金流水：解冻
+                    \app\admin\model\FinanceLedger::record(
+                        $admin['id'],
+                        'unfreeze',
+                        $amount,
+                        'withdraw',
+                        (int)$withdrawId,
+                        '提现失败解冻',
+                        $afterBalanceUnfreeze
+                    );
                 } catch (\Exception $e) {
                     $this->model->rollback();
                     \think\Log::error('提现失败回滚异常：' . $e->getMessage());
