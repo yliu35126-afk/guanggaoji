@@ -26,8 +26,8 @@ return array (
     'serial_no' => '',
     'apiv3_key' => '',
     'transfer_mode' => 'confirm_v3',
-    // 本地支付回调地址（统一入口 api.php）
-    'notify_url' => 'http://127.0.0.1:8082/api.php/pay/notify',
+    // 支付回调地址（统一入口 api.php）改为线上
+    'notify_url' => 'https://yiqilishi.com.cn/index.php/api/pay/notify',
   ),
   'token' =>
   array (

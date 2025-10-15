@@ -39,8 +39,10 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                             var text = count >= 16 ? (count + ' 个，已满足') : (count + ' 个，需≥16');
                             return '<span class="' + labelClass + '">' + text + '</span>';
                         }},
-                        // 操作列：移除启用/禁用按钮，仅保留基础操作
-                        {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
+                        // 操作列：恢复默认格式化器，保持按钮完整显示
+                        {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, formatter: function (value, row, index) {
+                            return Table.api.formatter.operate.call(this, value, row, index);
+                        }}
                     ]
                 ]
             });

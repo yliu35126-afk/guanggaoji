@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 namespace app\api\controller;
 
@@ -674,6 +674,30 @@ class Pay extends Api
                 } else {
                     return UnifiedResponse::error('订单不存在');
                 }
+            } elseif (in_array(($wxResult['trade_state'] ?? ''), ['REFUND','REVOKED','CLOSED'])) {
+                $order = Db::name('order')->where('order_id', $orderId)->find();
+                if (!$order) {
+                    return UnifiedResponse::error('订单不存在');
+                }
+                $refundQuery = null;
+                try {
+                    $refundQuery = $this->queryWechatRefund($orderId);
+                } catch (\Exception $e2) {
+                    Log::warning('查询退款信息异常: ' . $e2->getMessage());
+                }
+                $refundId = $refundQuery['refund_id'] ?? ($wxResult['refund_id'] ?? '');
+                $res = \app\common\service\OrderStatusService::handleRefund((int)$order['id'], $refundId);
+                if (!empty($res['success'])) {
+                    return UnifiedResponse::success('订单已退款', [
+                        'orderId' => $orderId,
+                        'status' => 'refunded',
+                        'refundId' => $refundId,
+                        'refundedTime' => time(),
+                        'tradeState' => $wxResult['trade_state'] ?? ''
+                    ]);
+                }
+                Log::error('退款状态更新失败：' . ($res['message'] ?? 'unknown'));
+                return UnifiedResponse::error('退款状态更新失败');
             } else {
                 return UnifiedResponse::success('订单未支付', [
                     'orderId' => $orderId,
@@ -1347,4 +1371,117 @@ class Pay extends Api
     {
         return strtoupper(substr(md5(uniqid(rand(), true)), 0, 8));
     }
-}
+
+    /**
+     * 微信退款结果通知（v2）
+     */
+        /**
+     * 微信退款结果通知（v2）
+     */
+    public function refundNotify()
+    {
+        try {
+            $xml = file_get_contents('php://input');
+            $outer = $this->xmlToArray($xml);
+
+            if (!isset($outer['return_code']) || $outer['return_code'] !== 'SUCCESS') {
+                Log::error('退款通知失败：return_code 非 SUCCESS');
+                echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '参数错误']);
+                return;
+            }
+
+            $reqInfoBase64 = $outer['req_info'] ?? '';
+            if (!$reqInfoBase64) {
+                Log::error('退款通知缺少 req_info');
+                echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '缺少req_info']);
+                return;
+            }
+
+            $info = $this->decryptRefundReqInfo($reqInfoBase64);
+            if (!$info || !is_array($info)) {
+                Log::error('退款通知解密失败或格式错误');
+                echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '解密失败']);
+                return;
+            }
+
+            $orderId = $info['out_trade_no'] ?? '';
+            $refundId = $info['refund_id'] ?? '';
+            $refundStatus = $info['refund_status'] ?? 'SUCCESS';
+
+            // 兼容继续支付后缀：ORDER_xxx_R123 -> ORDER_xxx
+            $actualOrderId = $orderId;
+            if (strpos($orderId, '_REPAY_') !== false) {
+                $actualOrderId = substr($orderId, 0, strpos($orderId, '_REPAY_'));
+            } elseif (preg_match('/^(.+)_R\d+$/', $orderId, $m)) {
+                $actualOrderId = $m[1];
+            }
+
+            $order = Db::name('order')->where('order_id', $actualOrderId)->find();
+            if (!$order) {
+                Log::error('退款通知未找到订单：' . $actualOrderId);
+                echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '订单不存在']);
+                return;
+            }
+
+            $res = \app\common\service\OrderStatusService::handleRefund((int)$order['id'], $refundId);
+            if (isset($res['success']) && $res['success']) {
+                Log::info("订单 {$actualOrderId} 已更新为退款，refund_id={$refundId}, status={$refundStatus}");
+                echo $this->arrayToXml(['return_code' => 'SUCCESS', 'return_msg' => 'OK']);
+                return;
+            }
+
+            Log::error('订单退款状态更新失败：' . ($res['message'] ?? ''));
+            echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '更新失败']);
+        } catch (\Exception $e) {
+            Log::error('退款通知处理异常: ' . $e->getMessage());
+            echo $this->arrayToXml(['return_code' => 'FAIL', 'return_msg' => '处理异常']);
+        }
+    }    /**
+     * 查询微信退款详情（v2 refundquery）
+     */
+    private function queryWechatRefund($orderId)
+    {
+        try {
+            $cfg = $this->getWechatPayConfig();
+            $params = [
+                'appid' => (string)$cfg['appid'],
+                'mch_id' => (string)$cfg['mch_id'],
+                'out_trade_no' => (string)$orderId,
+                'nonce_str' => $this->generateNonceStr(),
+            ];
+            $params['sign'] = $this->generateSign($params, (string)$cfg['key']);
+            $xml = $this->arrayToXml($params);
+            $resp = $this->httpPost('https://api.mch.weixin.qq.com/pay/refundquery', $xml);
+            $result = $this->xmlToArray($resp);
+            if (($result['return_code'] ?? '') === 'SUCCESS' && ($result['result_code'] ?? '') === 'SUCCESS') {
+                $refundId = $result['refund_id'] ?? null;
+                if (!$refundId) {
+                    foreach ($result as $k => $v) {
+                        if (strpos($k, 'refund_id_') === 0 && $v) { $refundId = $v; break; }
+                    }
+                }
+                $result['refund_id'] = $refundId ?: '';
+                return $result;
+            }
+        } catch (\Exception $e) {
+            Log::warning('查询退款详情异常: ' . $e->getMessage());
+        }
+        return null;
+    }    /**
+     * 解密 v2 退款通知 req_info
+     */
+    private function decryptRefundReqInfo($reqInfoBase64)
+    {
+        try {
+            $cfg = $this->getWechatPayConfig();
+            $key = md5((string)$cfg['key']);
+            $cipher = base64_decode($reqInfoBase64);
+            $plain = openssl_decrypt($cipher, 'AES-256-ECB', $key, OPENSSL_RAW_DATA);
+            if (!$plain) { return null; }
+            return $this->xmlToArray($plain);
+        } catch (\Exception $e) {
+            Log::error('退款通知解密异常: ' . $e->getMessage());
+            return null;
+        }
+    }
+

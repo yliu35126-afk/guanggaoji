@@ -1,5 +1,4 @@
-<?php
-
+﻿<?php
 use think\Route;
 
 // 微信相关
@@ -13,6 +12,7 @@ Route::post('minicode/demo', 'minicode/demo');          // 演示版本
 Route::post('pay/create', 'pay/create');        // 创建支付订单
 Route::post('pay/query', 'pay/query');          // 查询支付状态
 Route::post('pay/notify', 'pay/notify');        // 微信支付回调（无需token）
+Route::post('pay/refund_notify', 'pay/refundNotify'); // 微信退款回调（无需token）
 
 // 调试辅助接口
 if (function_exists('config') && config('app_debug') === true) {

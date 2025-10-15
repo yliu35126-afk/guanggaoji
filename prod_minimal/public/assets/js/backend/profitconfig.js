@@ -39,8 +39,18 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                             var text = count >= 16 ? (count + ' 个，已满足') : (count + ' 个，需≥16');
                             return '<span class="' + labelClass + '">' + text + '</span>';
                         }},
-                        // 操作列：移除启用/禁用按钮，仅保留基础操作
-                        {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
+                        // 操作列：默认格式化器；对ID=26隐藏删除按钮，避免误删尝试
+                        {field: 'operate', title: __('Operate'), table: table, events: Table.api.events.operate, formatter: function (value, row, index) {
+                            var html = Table.api.formatter.operate.call(this, value, row, index);
+                            try {
+                                var id = (row && (row.id !== undefined)) ? parseInt(row.id) : 0;
+                                if (id === 26 && typeof html === 'string') {
+                                    // 移除单行删除按钮（包含 btn-delone 标识）
+                                    html = html.replace(/<a[^>]*btn-delone[^>]*>.*?<\/a>/ig, '');
+                                }
+                            } catch (e) { /* noop */ }
+                            return html;
+                        }}
                     ]
                 ]
             });

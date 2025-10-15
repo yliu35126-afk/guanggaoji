@@ -93,7 +93,67 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
             Form.api.bindevent($("form[role=form]"));
         },
         withdraw: function () {
-            Form.api.bindevent($("form[role=form]"));
+            var form = $("#withdraw-form").length ? $("#withdraw-form") : $("form[role=form]");
+            var submitBtn = form.find('button[type=submit]');
+            Form.api.bindevent(form, function (data, ret) {
+                var message = ret && ret.msg ? ret.msg : '转账申请成功';
+                var isWaitConfirm = false;
+                var billNo = '';
+                var amountText = '';
+                if (ret && ret.data) {
+                    billNo = ret.data.transfer_bill_no || '';
+                    if (ret.data.state === 'WAIT_USER_CONFIRM') {
+                        isWaitConfirm = true;
+                        message += '<br><br><strong>重要提醒：</strong><br>';
+                        message += '• 请通知用户到微信查看转账消息或到小程序“我的提现”页确认收款<br>';
+                        message += '• 用户需要点击确认收款<br>';
+                        message += '• 24小时内未确认将自动关闭';
+                        if (billNo) {
+                            message += '<br><br>微信转账单号：' + billNo;
+                        }
+                    }
+                    if (ret.data.wechat_response && ret.data.wechat_response.amount) {
+                        amountText = ret.data.wechat_response.amount + '元';
+                    }
+                }
+
+                // 已移除“复制提醒文案”功能，改为单按钮提示
+
+                if (isWaitConfirm) {
+                    Layer.alert(message, {icon: 1, title: '转账申请成功', btn: ['知道了']}, function () {
+                        try { Fast.api.close(); } catch (e) {}
+                        try { parent.$ && parent.$('.btn-refresh').length && parent.$('.btn-refresh').trigger('click'); } catch (e) {}
+                    });
+                } else {
+                    Layer.alert(message, {icon: 1, title: '转账申请成功', btn: ['知道了']}, function () {
+                        try { Fast.api.close(); } catch (e) {}
+                        try { parent.$ && parent.$('.btn-refresh').length && parent.$('.btn-refresh').trigger('click'); } catch (e) {}
+                    });
+                }
+                return false;
+            }, function (data, ret) {
+                var raw = ret && ret.msg ? ret.msg : '申请未完成：请到微信确认或升级到最新版本';
+                var friendly = raw;
+                try {
+                    // 去除“失败”字样并统一为“申请未完成”
+                    friendly = friendly.replace(/提现失败/g, '申请未完成')
+                                       .replace(/失败/g, '未完成')
+                                       .replace(/^提现未?完成[:：]?/, '申请未完成：');
+                } catch (e) {}
+
+                // 追加操作引导
+                var guidance = '<br><br>请引导用户：<br>' +
+                    '• 打开微信，点击收到的“转账到零钱”消息或进入小程序“我的提现”页面完成确认。<br>' +
+                    '• 注意：24小时内未确认会自动关闭。';
+                if (/版本|过低|更新/.test(raw)) {
+                    guidance += '<br>• 若提示微信版本过低，请升级到最新版本后再确认。';
+                }
+
+                Layer.alert((friendly + guidance), {icon: 0, title: '申请未完成', btn: ['知道了']}, function(){ /* no-op */ });
+
+                submitBtn.prop('disabled', false).text('发起转账申请');
+                return false;
+            });
         }
     };
     return Controller;

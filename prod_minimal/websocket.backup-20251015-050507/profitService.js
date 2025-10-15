@@ -153,84 +153,79 @@ async function getProfitConfigByDeviceAndAmount(deviceId, lotteryAmount) {
     }
 }
 
-// 根据config_id获取设备分润配置（新增）
+// 根据config_id获取设备分润配置（新增，支持ID=26作为全局兜底）
 async function getProfitConfigById(deviceId, configId) {
     const connection = await pool.getConnection();
     try {
-        // 1. 获取设备绑定的分润配置IDs
+        const configIdNum = parseInt(configId);
+        const useGlobalFallback = configIdNum === 26; // 26为系统默认兜底模板
+
+        // 1. 获取设备绑定的分润配置IDs（若为空则仅在useGlobalFallback时继续）
         const [deviceRows] = await connection.execute(
             'SELECT profit_config_ids FROM fa_device WHERE device_id = ?',
             [deviceId]
         );
-        
-        if (deviceRows.length === 0 || !deviceRows[0].profit_config_ids) {
-            console.warn(`⚠️ 设备${deviceId}未绑定分润配置`);
-            return null;
+
+        let profitConfigIds = [];
+        if (deviceRows.length && deviceRows[0].profit_config_ids) {
+            try {
+                profitConfigIds = JSON.parse(deviceRows[0].profit_config_ids) || [];
+            } catch (_) {
+                profitConfigIds = [];
+            }
         }
-        
-        const profitConfigIds = JSON.parse(deviceRows[0].profit_config_ids);
-        if (!Array.isArray(profitConfigIds) || profitConfigIds.length === 0) {
-            console.warn(`⚠️ 设备${deviceId}分润配置ID数组为空`);
-            return null;
-        }
-        
-        console.log(`🔍 设备${deviceId}绑定的分润配置IDs:`, profitConfigIds);
-        console.log(`🎯 验证config_id=${configId} (类型: ${typeof configId})`);
-        
-        // 2. 验证config_id是否在设备绑定的配置列表中
-        // 处理字符串和数字的匹配问题
-        const configIdNum = parseInt(configId);
-        const configIdStr = String(configId);
-        const isIncluded = profitConfigIds.includes(configIdNum) || profitConfigIds.includes(configIdStr);
-        
-        if (!isIncluded) {
-            console.warn(`⚠️ 设备${deviceId}未绑定分润配置ID=${configId}, 绑定的配置: [${profitConfigIds.join(', ')}]`);
-            return null;
-        }
-        
-        // 3. 根据config_id直接查找分润配置
-        const [configRows] = await connection.execute(
-            'SELECT id, config_name, lottery_amount, config_data FROM fa_profit_config WHERE id = ? AND status = 1',
-            [configId]
+
+        const configIdStr = String(configIdNum);
+        const isIncluded = Array.isArray(profitConfigIds) && (
+            profitConfigIds.includes(configIdNum) || profitConfigIds.includes(configIdStr)
         );
-        
-        if (configRows.length === 0) {
-            console.warn(`⚠️ 分润配置ID=${configId}不存在或已禁用`);
+
+        if (!isIncluded && !useGlobalFallback) {
+            console.warn(`❌ 分润配置ID=${configIdNum}不属于设备${deviceId}绑定列表`);
             return null;
         }
-        
+
+        // 2. 获取分润配置详情（当useGlobalFallback为true时，跳过设备绑定校验）
+        const [configRows] = await connection.execute(
+            'SELECT id, config_name, lottery_amount, config_data FROM fa_profit_config WHERE id = ? AND status IN (1, "normal") LIMIT 1',
+            [configIdNum]
+        );
+
+        if (configRows.length === 0) {
+            console.warn(`❌ 分润配置ID=${configIdNum}不存在或未启用`);
+            return null;
+        }
+
         const config = configRows[0];
         const configData = JSON.parse(config.config_data);
-        
-        // 4. 转换配置数据为分润角色映射
+
+        // 3. 转换配置数据为分润角色映射
         const profitConfig = {};
-        
-        // 遍历config_data中的角色配置（排除prizes部分）
         Object.keys(configData).forEach(key => {
             if (key !== 'prizes' && configData[key].role_name && configData[key].amount !== undefined) {
                 const roleData = configData[key];
-                
-                // 直接使用配置项的key作为角色标识，同时保存role_id
                 if (parseFloat(roleData.amount) > 0) {
                     const roleAmount = parseFloat(roleData.amount);
-                    
                     profitConfig[key] = {
                         role_id: roleData.role_id,
                         role_name: roleData.role_name,
-                        amount: roleAmount // 统一使用decimal格式，不除以100
+                        amount: roleAmount
                     };
                 }
             }
         });
-        
-        console.log(`✅ 获取设备${deviceId}分润配置ID=${configId}成功:`, profitConfig);
+
+        if (useGlobalFallback && !isIncluded) {
+            console.log(`✅ 使用全局兜底: 设备${deviceId}未绑定，但允许ID=26`);
+        }
+
+        console.log(`✅ 获取设备${deviceId}分润配置ID=${configIdNum}成功`);
         return {
             config_id: config.id,
             config_name: config.config_name,
             lottery_amount: parseFloat(config.lottery_amount),
             profit_config: profitConfig
         };
-        
     } catch (error) {
         console.error(`❌ 获取设备${deviceId}分润配置ID=${configId}失败:`, error);
         return null;

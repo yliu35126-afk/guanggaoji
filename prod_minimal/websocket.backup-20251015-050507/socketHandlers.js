@@ -1,7 +1,9 @@
 const { devices, users, deviceRooms, setDeviceBusy, releaseDevice, isDeviceBusy, getDeviceStatus } = require('./deviceManager');
 const { findAvailableOrder, updateOrderStatus } = require('./orderService');
 const { getProfitConfigById } = require('./profitService');
-const { updateOrderPrize, updateDeviceOnlineStatus, verifyDevice } = require('./database');
+const { updateDeviceOnlineStatus, verifyDevice } = require('./database');
+const axios = require('axios');
+const config = require('./config');
 
 // Socket事件处理模块
 
@@ -115,32 +117,33 @@ function handleSocketEvents(io, socket) {
             return;
         }
         
-        // 检查设备是否正在游戏中（先到先得）
+        // 检查设备是否正忙；若为该用户的预约占位则允许继续
         if (isDeviceBusy(device_id)) {
             const currentStatus = getDeviceStatus(device_id);
             const busyDuration = Math.round((Date.now() - currentStatus.startTime) / 1000);
-            
-            socket.emit('error', { 
-                message: '设备正在游戏中，请稍后再试',
-                code: 'DEVICE_BUSY',
-                current_user: currentStatus.currentUser.user_id,
-                busy_duration: busyDuration
-            });
-            console.log(`⚠️ 设备${device_id}正忙，拒绝用户${user_id}的抽奖请求，当前用户：${currentStatus.currentUser.user_id}，已持续${busyDuration}秒`);
-            return;
+            const isReservedBySelf = !!(currentStatus && currentStatus.currentUser && currentStatus.currentUser.user_id === user_id && currentStatus.currentUser.reservation_only);
+            if (!isReservedBySelf) {
+                socket.emit('error', {
+                    message: '设备正在游戏中，请稍后再试',
+                    code: 'DEVICE_BUSY',
+                    current_user: currentStatus.currentUser.user_id,
+                    busy_duration: busyDuration
+                });
+                console.log(`⚠️ 设备${device_id}正忙，拒绝用户${user_id}的抽奖请求，当前用户：${currentStatus.currentUser.user_id}，已持续${busyDuration}秒`);
+                return;
+            }
         }
         
-        // 验证config_id（如果提供）
+        // 验证config_id（如果提供）；无效则仅警告并继续，不阻断抽奖流程
         if (config_id) {
             const configResult = await getProfitConfigById(device_id, config_id);
             if (!configResult) {
-                socket.emit('error', { 
-                    message: `分润配置ID=${config_id}无效或不属于该设备`,
-                    code: 'INVALID_CONFIG_ID'
-                });
-                return;
+                console.warn(`⚠️ 分润配置ID=${config_id}无效或不属于设备${device_id}，将按缺省策略继续`);
+                // 置空以便后续按订单或金额回退策略处理
+                config_id = null;
+            } else {
+                console.log(`✅ 验证分润配置成功: ID=${config_id}, 名称=${configResult.config_name}, 金额=${configResult.lottery_amount}元`);
             }
-            console.log(`✅ 验证分润配置成功: ID=${config_id}, 名称=${configResult.config_name}, 金额=${configResult.lottery_amount}元`);
         }
         
         // 自动将用户加入到设备房间（简化流程）
@@ -163,8 +166,8 @@ function handleSocketEvents(io, socket) {
                 return;
             }
             
-            // 使用已支付订单
-            const saveResult = { success: true, order_id: existingOrder.id };
+            // 使用已支付订单（统一为外部订单号）
+            const saveResult = { success: true, order_id: existingOrder.order_id };
             const orderAmount = parseFloat(existingOrder.order_amount);
             const orderConfigId = existingOrder.config_id || config_id; // 优先使用订单中的config_id
             console.log(`🎮 使用已支付订单: 订单ID=${existingOrder.id}, 金额=${orderAmount}元, 配置ID=${orderConfigId}`);
@@ -182,7 +185,7 @@ function handleSocketEvents(io, socket) {
                 joined_at: new Date()
             };
             
-            // 设置设备为忙碌状态（先到先得，抢占设备）
+            // 设置设备为忙碌状态（接续预约或直接占用）
             setDeviceBusy(device_id, userInfo);
             
             // 保存用户信息
@@ -212,9 +215,19 @@ function handleSocketEvents(io, socket) {
             };
 
             console.log(`用户发起抽奖: ${device_id}`, lotteryData);
+            // 统一进度态：已支付→等待设备响应
+            io.to(userInfo.user_id).emit('progress_update', {
+                status: 'paid',
+                device_id,
+                order_id: saveResult.order_id,
+                ts: new Date().toISOString()
+            });
 
-            // 发送抽奖指令给设备
-            socket.to(targetRoomName).emit('lottery_command', lotteryData);
+            // 发送抽奖指令给设备（统一事件名为 lottery_start）
+            socket.to(targetRoomName).emit('lottery_start', lotteryData);
+            // 统一进度态：设备已开始→抽奖中
+            io.to(userInfo.user_id).emit('progress_update', { status: 'device_started', device_id, order_id: saveResult.order_id, ts: new Date().toISOString() });
+            io.to(userInfo.user_id).emit('progress_update', { status: 'lottery_running', device_id, order_id: saveResult.order_id, ts: new Date().toISOString() });
             
             // 同时发送给所有连接到该设备的客户端
             io.to(roomName).emit('game_started', {
@@ -240,7 +253,7 @@ function handleSocketEvents(io, socket) {
         }
     });
     
-    // 设备返回抽奖结果
+    // 设备返回抽奖结果（改造为调用后端回调，强制100%中奖）
     socket.on('lottery_result', async (data) => {
         const device = devices.get(socket.id);
         if (!device) {
@@ -295,18 +308,26 @@ function handleSocketEvents(io, socket) {
                 }
             }
 
-            // 如果中奖且找到了订单ID，更新订单奖品信息
-            if (result === 'win' && prize_info && targetOrderId) {
-                const updateResult = await updateOrderPrize(targetOrderId, prize_info);
-                if (updateResult.success) {
-                    data.order_id = targetOrderId;
-                    console.log(`🎁 订单奖品更新成功: 用户=${user_id}, 奖品=${prize_info.name}, 订单ID=${targetOrderId}`);
+            // WS不再直写库，统一POST到PHP回调；强制处理为win
+            const ensuredPrize = prize_info || { id: 0, name: '未命名奖品' };
+            const payload = {
+                device_id: device.device_id,
+                order_id: targetOrderId || 0,
+                user_id: user_id || 0,
+                lottery_record_id,
+                prize_id: ensuredPrize.id || 0,
+                prize_name: ensuredPrize.name || '',
+                amount: orderAmount || 0,
+                result: 'win'
+            };
+            try {
+                console.log(`📨 调用后端回调: ${config.apiBaseUrl}${config.lotteryCallbackEndpoint}`, payload);
+                const resp = await axios.post(`${config.apiBaseUrl}${config.lotteryCallbackEndpoint}`, payload, { timeout: 10000 });
+                if (resp && resp.data && resp.data.order_id) {
+                    payload.order_id = resp.data.order_id;
                 }
-            } else if (targetOrderId) {
-                // 未中奖也要更新订单状态为已完成
-                await updateOrderStatus(targetOrderId, 3, 0);
-                console.log(`📝 订单状态更新为已完成: 订单ID=${targetOrderId} (未中奖)`);
-                data.order_id = targetOrderId;
+            } catch (err) {
+                console.error('❌ 回调后端失败:', err && err.message ? err.message : err);
             }
 
             // 清理用户状态和释放设备
@@ -325,12 +346,19 @@ function handleSocketEvents(io, socket) {
                 // 直接向用户的socket发送消息
                 io.to(userSocketId).emit('lottery_result', {
                     success: true,
-                    result,
-                    prize_info,
+                    result: 'win',
+                    prize_info: ensuredPrize,
                     lottery_record_id,
                     device_id: device.device_id,
-                    order_id: data.order_id,
+                    order_id: payload.order_id || targetOrderId || 0,
                     timestamp: new Date().toISOString()
+                });
+                // 统一进度态：结果生成
+                io.to(userSocketId).emit('progress_update', {
+                    status: 'result_generated',
+                    device_id: device.device_id,
+                    order_id: payload.order_id || targetOrderId || 0,
+                    ts: new Date().toISOString()
                 });
                 console.log(`🎯 中奖结果已发送给用户: ${user_id} (socket: ${userSocketId})`);
             } else {
@@ -339,8 +367,8 @@ function handleSocketEvents(io, socket) {
 
             // 广播给房间内所有用户（用于大屏显示）
             socket.to(roomName).emit('lottery_broadcast', {
-                result,
-                prize_info,
+                result: 'win',
+                prize_info: ensuredPrize,
                 device_id: device.device_id,
                 timestamp: new Date().toISOString()
             });

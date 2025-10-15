@@ -7,6 +7,7 @@ use think\exception\ValidateException;
 use think\exception\PDOException;
 use Exception;
 use app\common\library\OrderService;
+use think\Db;
 
 /**
  * 订单管理管理
@@ -415,4 +416,187 @@ class Order extends Backend
         return $this->view->fetch();
     }
 
+    /**
+     * 后台退款
+     */
+    public function refund()
+    {
+        $id = $this->request->param('id');
+        if (!$id) {
+            return json(['code' => 0, 'msg' => '缺少订单ID']);
+        }
+
+        $order = $this->model->get($id);
+        if (!$order) {
+            return json(['code' => 0, 'msg' => '订单不存在']);
+        }
+
+        // 校验退款条件：已支付、未核销、存在微信交易号
+        if ($order->pay_status !== 'paid') {
+            return json(['code' => 0, 'msg' => '该订单未支付或状态不支持退款']);
+        }
+        if (intval($order->verification_status) === 1) {
+            return json(['code' => 0, 'msg' => '已核销订单不可退款']);
+        }
+        if (empty($order->wx_transaction_id)) {
+            return json(['code' => 0, 'msg' => '缺少微信交易号，无法退款']);
+        }
+
+        // 调用微信退款
+        try {
+            $refundResult = $this->processWechatRefundAdmin($order, '后台发起退款');
+            if (!isset($refundResult['success']) || !$refundResult['success']) {
+                $msg = $refundResult['error_msg'] ?? '微信退款失败';
+                return json(['code' => 0, 'msg' => $msg]);
+            }
+
+            // 更新订单状态为已退款
+            $statusService = new \app\common\service\OrderStatusService();
+            $res = $statusService::handleRefund($order->id, $refundResult['refund_id'] ?? '');
+            if (isset($res['success']) && $res['success']) {
+                return json([
+                    'code' => 1,
+                    'msg' => '退款成功',
+                    'data' => [
+                        'refund_id' => $refundResult['refund_id'] ?? '',
+                        'refund_amount' => $refundResult['refund_amount'] ?? $order->order_amount,
+                        'refund_time' => date('Y-m-d H:i:s')
+                    ]
+                ]);
+            }
+            return json(['code' => 0, 'msg' => '退款状态更新失败：' . ($res['message'] ?? '未知错误')]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '退款异常：' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 管理后台微信退款实现（复制自API逻辑，保持一致）
+     */
+    private function processWechatRefundAdmin($order, $reason = '')
+    {
+        $cfg = $this->getWechatConfig();
+        if (!$cfg) {
+            return [ 'success' => false, 'error_msg' => '微信支付配置未加载' ];
+        }
+
+        $appid  = trim($cfg['app_id'] ?? '');
+        $mch_id = trim($cfg['mch_id'] ?? '');
+        $key    = (string)($cfg['key'] ?? '');
+        $isTest = (bool)($cfg['sandbox'] ?? false);
+        
+        if (!$appid || !$mch_id || !$key) {
+            return [ 'success' => false, 'error_msg' => '微信支付配置缺失（appid/mch_id/key）' ];
+        }
+        
+        // 测试模式：直接模拟退款成功
+        if ($isTest) {
+            return [
+                'success' => true,
+                'refund_id' => 'TEST-REFUND-' . uniqid(),
+                'refund_amount' => $order->order_amount
+            ];
+        }
+        
+        $refundNo = 'TK' . date('YmdHis') . rand(1000, 9999);
+        $refundAmount = intval($order->order_amount * 100);
+        $nonce_str = md5(uniqid());
+        
+        $params = [
+            'appid' => $appid,
+            'mch_id' => $mch_id,
+            'nonce_str' => $nonce_str,
+            'transaction_id' => $order->wx_transaction_id,
+            'out_refund_no' => $refundNo,
+            'total_fee' => $refundAmount,
+            'refund_fee' => $refundAmount,
+            'refund_desc' => $reason ?: '后台发起退款'
+        ];
+        
+        ksort($params);
+        $signStr = '';
+        foreach ($params as $k => $v) {
+            $signStr .= $k . '=' . $v . '&';
+        }
+        $signStr .= 'key=' . $key;
+        $sign = strtoupper(md5($signStr));
+        $params['sign'] = $sign;
+        
+        $xml = '<xml>';
+        foreach ($params as $k => $v) {
+            $xml .= '<' . $k . '><![CDATA[' . $v . ']]></' . $k . '>';
+        }
+        $xml .= '</xml>';
+        
+        $url = 'https://api.mch.weixin.qq.com/secapi/pay/refund';
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $xml);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+        
+        if (isset($cfg['cert_path']) && isset($cfg['key_path'])) {
+            curl_setopt($ch, CURLOPT_SSLCERT, $cfg['cert_path']);
+            curl_setopt($ch, CURLOPT_SSLKEY, $cfg['key_path']);
+        } else {
+            return [ 'success' => false, 'error_msg' => '未配置退款证书路径（cert_path/key_path）' ];
+        }
+        
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+        
+        if ($error) {
+            return [ 'success' => false, 'error_msg' => 'CURL错误：' . $error ];
+        }
+        if ($httpCode != 200) {
+            return [ 'success' => false, 'error_msg' => 'HTTP错误：' . $httpCode ];
+        }
+        
+        $result = simplexml_load_string($response, 'SimpleXMLElement', LIBXML_NOCDATA);
+        $result = json_decode(json_encode($result), true);
+        
+        if ($result['return_code'] == 'SUCCESS' && $result['result_code'] == 'SUCCESS') {
+            return [
+                'success' => true,
+                'refund_id' => $result['refund_id'],
+                'refund_amount' => $order->order_amount
+            ];
+        }
+        return [ 'success' => false, 'error_msg' => ($result['return_msg'] ?? $result['err_code_des'] ?? '退款失败') ];
+    }
+
+    /**
+     * 获取微信支付配置（与API保持一致）
+     */
+    private function getWechatConfig()
+    {
+        $config = config('wechat');
+        if (!$config || !isset($config['pay'])) {
+            return false;
+        }
+
+        $payConfig = $config['pay'];
+        $miniprogramConfig = $config['miniprogram'];
+
+        $wechatConfig = [
+            'app_id' => $miniprogramConfig['appid'] ?? '',
+            'mch_id' => $payConfig['mch_id'] ?? '',
+            'key' => $payConfig['key'] ?? '',
+            'notify_url' => $payConfig['notify_url'] ?? '',
+            'sandbox' => $payConfig['test_mode'] ?? false,
+        ];
+
+        if (!empty($payConfig['cert_path']) && file_exists($payConfig['cert_path'])) {
+            $wechatConfig['cert_path'] = $payConfig['cert_path'];
+        }
+        if (!empty($payConfig['key_path']) && file_exists($payConfig['key_path'])) {
+            $wechatConfig['key_path'] = $payConfig['key_path'];
+        }
+
+        return $wechatConfig;
+    }
 }

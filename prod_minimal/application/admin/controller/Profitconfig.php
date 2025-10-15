@@ -295,12 +295,25 @@ class Profitconfig extends Backend
      */
     public function del($ids = null)
     {
+        // 确保系统演示模板(ID=26)处于可见状态（若被软删则自动恢复）
+        $this->ensureSystemDemoConfig26();
         if (!$this->request->isPost()) {
             $this->error(__("Invalid parameters"));
         }
         $ids = $ids ?: $this->request->post("ids");
         if (empty($ids)) {
             $this->error(__('Parameter %s can not be empty', 'ids'));
+        }
+
+        // 硬性保护：ID为26的系统分润配置禁止删除（无论单删或批量）
+        try {
+            $rawIds = is_array($ids) ? $ids : explode(',', (string)$ids);
+            $intIds = array_map(function($v){ return intval($v); }, $rawIds);
+            if (in_array(26, $intIds, true)) {
+                $this->error('系统分润配置不可删除');
+            }
+        } catch (\Throwable $e) {
+            // 忽略解析异常，继续后续保护逻辑
         }
 
         $pk = $this->model->getPk();
@@ -332,7 +345,7 @@ class Profitconfig extends Backend
             $isFallbackName = (stripos($name, '兜底') !== false) || (stripos($name, '系统兜底') !== false) || (stripos($name, 'fallback') !== false);
             $isReferencedByFallback = $id > 0 && in_array($id, $fallbackIds, true);
             if ($isFallbackName || $isReferencedByFallback) {
-                $this->error('系统兜底模板不可删除');
+                $this->error('系统分润配置不可删除');
             }
         }
 
@@ -352,6 +365,78 @@ class Profitconfig extends Backend
         $this->success("删除成功" . $count . "条");
     }
 
+    /**
+     * 真实删除（永久删除，含兜底保护与ID=26硬保护）
+     */
+    public function destroy($ids = null)
+    {
+        // 确保系统演示模板(ID=26)处于可见状态（若被软删则自动恢复）
+        $this->ensureSystemDemoConfig26();
+        if (!$this->request->isPost()) {
+            $this->error(__("Invalid parameters"));
+        }
+        $ids = $ids ?: $this->request->post('ids');
+        if (empty($ids)) {
+            $this->error(__('Parameter %s can not be empty', 'ids'));
+        }
+
+        // 硬性保护：ID为26禁止彻底删除
+        try {
+            $rawIds = is_array($ids) ? $ids : explode(',', (string)$ids);
+            $intIds = array_map(function($v){ return intval($v); }, $rawIds);
+            if (in_array(26, $intIds, true)) {
+                $this->error('系统分润配置不可彻底删除');
+            }
+        } catch (\Throwable $e) { /* noop */ }
+
+        $pk = $this->model->getPk();
+        // 预取仅在回收站中的记录，且限定在本次选择的IDs
+        $list = $this->model->onlyTrashed()->where($pk, 'in', $ids)->select();
+
+        // 读取兜底设备绑定的模板IDs，用于保护被引用的模板
+        $fallbackIds = [];
+        try {
+            $fallback = Db::name('device')
+                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->field('profit_config_ids')
+                ->find();
+            if ($fallback && !empty($fallback['profit_config_ids'])) {
+                $arr = json_decode($fallback['profit_config_ids'], true);
+                if (is_array($arr)) {
+                    $fallbackIds = array_map('intval', $arr);
+                }
+            }
+        } catch (\Throwable $e) { /* noop */ }
+
+        // 兜底保护：名称/引用命中即禁止彻底删除
+        foreach ($list as $config) {
+            $id = isset($config[$pk]) ? intval($config[$pk]) : 0;
+            $name = isset($config['config_name']) ? (string)$config['config_name'] : '';
+            $isFallbackName = (stripos($name, '兜底') !== false) || (stripos($name, '系统兜底') !== false) || (stripos($name, 'fallback') !== false);
+            $isReferencedByFallback = $id > 0 && in_array($id, $fallbackIds, true);
+            if ($isFallbackName || $isReferencedByFallback) {
+                $this->error('系统分润配置不可彻底删除');
+            }
+        }
+
+        // 执行永久删除
+        $count = 0;
+        Db::startTrans();
+        try {
+            foreach ($list as $item) {
+                $count += $item->delete(true);
+            }
+            Db::commit();
+        } catch (Exception $e) {
+            Db::rollback();
+            $this->error($e->getMessage());
+        }
+
+        if ($count) {
+            $this->success('彻底删除成功' . $count . '条');
+        }
+        $this->error(__('No rows were deleted'));
+    }
 
     /**
      * 查看（隐藏系统兜底模板）
@@ -359,14 +444,19 @@ class Profitconfig extends Backend
     public function index()
     {
         if ($this->request->isAjax()) {
+            // 列表加载前确保系统演示模板(ID=26)可见（软删自动恢复）
+            $this->ensureSystemDemoConfig26();
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
             $model = $this->model;
             
             // 隐藏系统兜底模板：名称包含“兜底/系统兜底/fallback”的不展示
+            // 特例：始终包含ID=26，便于验证演示配置
             $model = $model->where(function($q) {
-                $q->where('config_name', 'not like', '%兜底%')
-                  ->where('config_name', 'not like', '%系统兜底%')
-                  ->where('config_name', 'not like', '%fallback%');
+                $q->where(function($q2){
+                    $q2->where('config_name', 'not like', '%兜底%')
+                       ->where('config_name', 'not like', '%系统兜底%')
+                       ->where('config_name', 'not like', '%fallback%');
+                })->whereOr('id', 26);
             });
             
             // 隐藏被系统兜底设备 DEV_TEST_DEFAULT 引用的模板
@@ -379,7 +469,11 @@ class Profitconfig extends Backend
                     $arr = json_decode($fallback['profit_config_ids'], true);
                     if (is_array($arr) && !empty($arr)) {
                         $ids = array_map('intval', $arr);
-                        $model = $model->where('id', 'not in', $ids);
+                        // 过滤兜底设备引用的模板，但保留ID=26作为可见特例
+                        $model = $model->where(function($q) use ($ids) {
+                            $q->where('id', 'not in', $ids)
+                              ->whereOr('id', 26);
+                        });
                     }
                 }
             } catch (\Throwable $ignore) { /* noop */ }
@@ -407,6 +501,77 @@ class Profitconfig extends Backend
             return json($result);
         }
         return $this->view->fetch();
+    }
+
+    /**
+     * 确保系统演示模板(ID=26)存在且未被软删；若处于回收站则自动 restore
+     */
+    protected function ensureSystemDemoConfig26()
+    {
+        try {
+            $pk = $this->model->getPk();
+            // 尝试在包含软删除的集合中查询
+            $row = $this->model->withTrashed()->where($pk, 26)->find();
+            if ($row) {
+                // 如果存在且处于软删除状态，自动恢复
+                if (method_exists($row, 'getAttr')) {
+                    $deletetime = $row->getAttr('deletetime');
+                } else {
+                    $deletetime = isset($row['deletetime']) ? $row['deletetime'] : null;
+                }
+                if (!empty($deletetime)) {
+                    try { $row->restore(); } catch (\Throwable $e) { /* noop */ }
+                }
+                // 已存在：确保抽奖金额为0.01，补全必要的配置结构
+                try {
+                    $lotteryAmount = method_exists($row, 'getAttr') ? $row->getAttr('lottery_amount') : (isset($row['lottery_amount']) ? $row['lottery_amount'] : null);
+                    $configDataRaw = method_exists($row, 'getAttr') ? $row->getAttr('config_data') : (isset($row['config_data']) ? $row['config_data'] : null);
+                    $cfg = [];
+                    if (!empty($configDataRaw)) {
+                        try { $cfg = json_decode($configDataRaw, true) ?: []; } catch (\Throwable $e) { $cfg = []; }
+                    }
+                    $needUpdate = false;
+                    if ((string)$lotteryAmount !== '0.01') {
+                        $needUpdate = true;
+                    }
+                    if (!isset($cfg['roles'])) { $cfg['roles'] = []; $needUpdate = true; }
+                    if (!isset($cfg['prizes'])) {
+                        $cfg['prizes'] = [
+                            'supplier' => ['data' => []],
+                            'merchant' => ['data' => []],
+                        ];
+                        $needUpdate = true;
+                    }
+                    if ($needUpdate) {
+                        \think\Db::name('profit_config')->where('id', 26)->update([
+                            'lottery_amount' => 0.01,
+                            'config_data' => json_encode($cfg, JSON_UNESCAPED_UNICODE),
+                            'updatetime' => time(),
+                            'status' => 1,
+                        ]);
+                    }
+                } catch (\Throwable $e) { /* noop */ }
+                return; // 已存在则不再插入新记录
+            }
+
+            // 若不存在（可能被彻底删除），尝试以最小必需字段重建一个演示模板
+            // 注意：若表结构中有非空约束字段，请按默认值插入；失败将被静默忽略
+            try {
+                \think\Db::name('profit_config')->insert([
+                    'id' => 26,
+                    'config_name' => '系统演示模板',
+                    'lottery_amount' => 0.01,
+                    'config_data' => json_encode([
+                        'roles' => [],
+                        'prizes' => [
+                            'supplier' => ['data' => []],
+                            'merchant' => ['data' => []],
+                        ],
+                    ], JSON_UNESCAPED_UNICODE),
+                    'status' => 1,
+                ]);
+            } catch (\Throwable $e) { /* noop */ }
+        } catch (\Throwable $ignore) { /* noop */ }
     }
 
     /**

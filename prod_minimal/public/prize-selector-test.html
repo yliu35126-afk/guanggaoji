@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>奖品选择器加载测试</title>
+  <link rel="stylesheet" href="assets/libs/bootstrap/dist/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="assets/libs/fastadmin-layer/dist/theme/default/layer.css" />
+  <style>
+    body { padding: 20px; }
+    #status { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h3>奖品选择器加载测试</h3>
+  <p>用于验证 <code>backend/device-prize-selector</code> 模块是否能正确加载。</p>
+
+  <div>
+    <button id="btnCheck" class="btn btn-primary">检查并加载奖品选择器</button>
+    <div id="status" class="text-muted">未检查</div>
+  </div>
+
+  <script src="assets/js/require.js"></script>
+  <script>
+    // 最小化配置，满足 require-backend.js 的依赖
+    require.config({
+      config: {
+        site: { cdnurl: '', version: 'dev' },
+        moduleurl: '/gWRGDVqZTd.php',
+        controllername: 'device',
+        actionname: 'edit',
+        jsname: '',
+        language: 'zh-cn'
+      }
+    });
+  </script>
+  <script src="assets/js/require-backend.js"></script>
+  <script>
+    document.getElementById('btnCheck').addEventListener('click', function(){
+      var statusEl = document.getElementById('status');
+      statusEl.textContent = '正在加载模块...';
+      try {
+        if (typeof DevicePrizeSelector !== 'undefined') {
+          statusEl.textContent = '已存在：DevicePrizeSelector 已定义';
+          return;
+        }
+        require(['backend/device-prize-selector'], function(Selector){
+          try { window.DevicePrizeSelector = Selector; } catch(e){}
+          statusEl.textContent = '加载成功：DevicePrizeSelector 已定义';
+        }, function(err){
+          console.error(err);
+          statusEl.textContent = '加载失败：' + (err && err.message ? err.message : '未知错误');
+        });
+      } catch (e) {
+        console.error(e);
+        statusEl.textContent = '异常：' + e.message;
+      }
+    });
+  </script>
+</body>
+</html>

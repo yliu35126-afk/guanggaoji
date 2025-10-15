@@ -964,13 +964,38 @@ io.on('connection', (socket) => {
         // 抽奖时不立即分润，等中奖结果确定后再分润
         console.log(`⏰ 延迟分润: 等待抽奖结果确定后再进行分润处理`);
 
+        // 统一确保抽奖指令包含有效的 config_id：优先使用传入，其次按金额查找，最后回退到 26
+        let effectiveConfigId = config_id || null;
+        try {
+            if (!effectiveConfigId) {
+                const byAmount = await getProfitConfigByDeviceAndAmount(device_id, orderAmount);
+                if (byAmount && byAmount.config_id) {
+                    effectiveConfigId = byAmount.config_id;
+                    console.log(`🔁 按金额${orderAmount}匹配到分润配置ID=${effectiveConfigId}`);
+                }
+            }
+            if (!effectiveConfigId) {
+                const demo = await getProfitConfigById(device_id, 26);
+                if (demo && demo.config_id) {
+                    effectiveConfigId = demo.config_id;
+                    console.warn(`⚠️ 缺失config_id且金额未匹配，回退到系统演示模板ID=26`);
+                } else {
+                    effectiveConfigId = 26;
+                    console.warn(`⚠️ 未获取到演示模板详情，仍传递config_id=26用于端侧兜底`);
+                }
+            }
+        } catch (e) {
+            effectiveConfigId = 26;
+            console.warn(`⚠️ 计算有效config_id异常，回退到26`, e && e.message ? e.message : e);
+        }
+
         // 更新用户信息，包含订单ID、openid和config_id
         users.set(socket.id, {
             device_id: device_id,
             user_id: effectiveUserId,
             openid: openid || '',
             game_type: game_type,
-            config_id: config_id || null, // 新增：保存分润配置ID
+            config_id: effectiveConfigId, // 保存最终分润配置ID（含兜底）
             order_id: saveResult.order_id, // 内部订单ID
             order_no: existingOrder.order_id, // 外部订单号
             order_amount: orderAmount, // 保存订单金额，用于后续分润
@@ -997,7 +1022,7 @@ io.on('connection', (socket) => {
             user_phone,
             order_id: saveResult.order_id,
             order_amount: orderAmount,
-            config_id: config_id, // 新增：传递分润配置ID给安卓端
+            config_id: effectiveConfigId, // 传递最终分润配置ID给安卓端
             timestamp: new Date().toISOString()
         };
 
@@ -1417,6 +1442,31 @@ app.post('/api/start-lottery', async (req, res) => {
             }
         }
 
+        // 计算有效的 config_id：优先传入，其次按金额匹配，最后回退到 26
+        let effectiveConfigId = (config_id && String(config_id)) || null;
+        try {
+            if (!effectiveConfigId) {
+                const byAmount = await getProfitConfigByDeviceAndAmount(device_id, parseFloat(amount) || 20.00);
+                if (byAmount && byAmount.config_id) {
+                    effectiveConfigId = String(byAmount.config_id);
+                    console.log(`🔁 HTTP: 按金额${amount}匹配到分润配置ID=${effectiveConfigId}`);
+                }
+            }
+            if (!effectiveConfigId) {
+                const demo = await getProfitConfigById(device_id, 26);
+                if (demo && demo.config_id) {
+                    effectiveConfigId = String(demo.config_id);
+                    console.warn(`⚠️ HTTP: 缺失config_id且金额未匹配，回退到演示模板ID=26`);
+                } else {
+                    effectiveConfigId = '26';
+                    console.warn(`⚠️ HTTP: 未获取到演示模板详情，仍传递config_id=26用于端侧兜底`);
+                }
+            }
+        } catch (e) {
+            effectiveConfigId = '26';
+            console.warn(`⚠️ HTTP: 计算有效config_id异常，回退到26`, e && e.message ? e.message : e);
+        }
+
         // 构建抽奖数据
         const lotteryData = {
             device_id,
@@ -1427,8 +1477,7 @@ app.post('/api/start-lottery', async (req, res) => {
             // 兼容客户端字段：同时提供 order_amount 与 lottery_type
             order_amount: parseFloat(amount) || 20.00,
             lottery_type: 1,
-            // 设备端校验依赖的配置ID，缺省时不再强制回退到26，由设备当前配置或前端逻辑兜底
-config_id: (config_id && String(config_id)) || null,
+            config_id: effectiveConfigId,
             // 补充游戏类型，便于端上日志与分支判断
             game_type: 'lottery',
             user_name: '',
@@ -1468,8 +1517,10 @@ server.listen(config.port, HOST, async () => {
     console.log(`📱 设备列表: http://127.0.0.1:${config.port}/devices`);
     console.log(`⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}`);
     
-    // 测试数据库连接
-    await testDBConnection();
+    // 测试数据库连接（仅在启用直连写库时进行）
+    if (config.enableNodeDirectHeartbeatWrite) {
+        await testDBConnection();
+    }
 });
 
 // 定期清理心跳超时的连接

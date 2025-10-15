@@ -1,0 +1,41 @@
+# 一键打包说明（Windows PowerShell）
+# 目标：生成本地联调包（4秒时长，指向 127.0.0.1）并复制到此目录；可选生成线上包。
+
+# 0) 进入项目根目录（包含 gradlew.bat 的目录）
+Set-Location "F:\fuwuqi09-26\extracted\app"
+
+# 1) 设置 JDK（如已在系统环境变量中设置可省略）
+$env:JAVA_HOME = "F:\jdk17\jdk-17.0.16+8"
+
+# 2) 清理旧构建（可选）
+./gradlew.bat :app:clean
+
+# 3) 构建本地联调 APK（已配置：API=http://127.0.0.1:8000/index.php/api/，WS=http://127.0.0.1:3001，抽奖时长=4000ms）
+#    可选择其中任意一个：
+#    - debug 变体（用于开发调试）
+./gradlew.bat :app:assembleDebug
+#    - installable 变体（用于便于安装的联调包，签名兼容性好）
+./gradlew.bat :app:assembleInstallable
+
+# 4) 将生成的 APK 复制到本目录（backend\apk），并按时间重命名
+$ts = (Get-Date).ToString('yyyyMMdd-HHmm')
+$srcDebug = "F:\fuwuqi09-26\extracted\app\app\build\outputs\apk\debug\app-debug.apk"
+$srcInstallable = "F:\fuwuqi09-26\extracted\app\app\build\outputs\apk\installable\app-installable.apk"
+$dstDir = "F:\fuwuqi09-26\extracted\backend\apk"
+if (Test-Path $srcDebug) { Copy-Item $srcDebug (Join-Path $dstDir "bendi-$ts-debug.apk") -Force }
+if (Test-Path $srcInstallable) { Copy-Item $srcInstallable (Join-Path $dstDir "bendi-$ts-installable.apk") -Force }
+
+# 5) 可选：构建线上包（地址指向 https://yiqilishi.com.cn，抽奖时长保持 9000ms）
+#    如需线上包，执行以下命令并复制：
+#    - release 变体（正式包）
+./gradlew.bat :app:assembleRelease
+$srcRelease = "F:\fuwuqi09-26\extracted\app\app\build\outputs\apk\release\app-release.apk"
+if (Test-Path $srcRelease) { Copy-Item $srcRelease (Join-Path $dstDir "xianshang-$ts-release.apk") -Force }
+
+# 6) 安装到设备（示例，需启用 ADB）：
+# adb install -r "F:\fuwuqi09-26\extracted\backend\apk\bendi-$ts-installable.apk"
+
+# 备注：
+# - 本地联调包默认连接 127.0.0.1:8000 与 127.0.0.1:3001，请确保本机已启动 PHP 与 WebSocket 服务。
+# - PHP 本地服务示例（已在后台终端运行）：http://127.0.0.1:8000/index.php/api/
+# - WebSocket 本地服务示例：ws://127.0.0.1:3001/socket.io/

@@ -366,6 +366,18 @@ class PrizeService
         if (!$this->canEditPrize($model, $userId)) {
             throw new Exception('无权限删除此奖品');
         }
+
+        // 硬性保护：配置ID为26的奖品禁止删除（演示/系统保护）
+        try {
+            if (intval($model->profit_config_id) === 26) {
+                throw new Exception('配置ID为26的奖品不可删除');
+            }
+        } catch (\Throwable $e) {
+            // 明确的保护异常直接抛出
+            if (strpos($e->getMessage(), '不可删除') !== false) {
+                throw $e;
+            }
+        }
         
         // 兜底设备默认奖品锁定：只有真正的系统测试奖品不可删除
         try {

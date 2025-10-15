@@ -11,9 +11,9 @@ class Lottery extends Api
 {
 
     // 无需登录的接口
-    protected $noNeedLogin = ['records', 'stats', 'recent', 'scan'];
+    protected $noNeedLogin = ['records', 'stats', 'recent', 'scan', 'callback'];
     // 无需鉴权的接口
-    protected $noNeedRight = ['records', 'stats', 'recent', 'scan'];
+    protected $noNeedRight = ['records', 'stats', 'recent', 'scan', 'callback'];
 
     /**
      * 获取抽奖记录列表
@@ -62,6 +62,132 @@ class Lottery extends Api
 
         } catch (\Exception $e) {
             return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 抽奖结果统一回调（WS改为调用该接口，不直接写库）
+     * POST /api.php/lottery/callback
+     * 入参（JSON或x-www-form-urlencoded）：
+     * - device_id, order_id, user_id, lottery_record_id
+     * - prize_id, prize_name, amount, result
+     * 幂等依据：order_id + lottery_record_id（若表结构不支持则基于订单现有奖品信息兜底）
+     */
+    public function callback()
+    {
+        // 允许未登录访问（前面已加入 noNeedLogin/noNeedRight）
+        try {
+            $raw = $this->request->getContent();
+            $ct = strtolower($this->request->header('content-type') ?? '');
+            $isJson = (strpos($ct, 'application/json') !== false) || (is_string($raw) && strlen($raw) > 0 && ($raw[0] === '{' || $raw[0] === '['));
+            $input = $isJson ? json_decode($raw, true) : $this->request->post();
+            if (!is_array($input)) { $input = $this->request->post(); }
+            $orderNo = trim($input['order_id'] ?? '');
+            if ($orderNo === '') {
+                return json(['code' => 0, 'msg' => '缺少参数：order_id', 'data' => null]);
+            }
+
+            $deviceId = trim($input['device_id'] ?? '');
+            $userId = intval($input['user_id'] ?? 0);
+            $lotteryRecordId = trim($input['lottery_record_id'] ?? '');
+            $prizeId = intval($input['prize_id'] ?? 0);
+            $prizeName = trim($input['prize_name'] ?? '');
+            $amount = floatval($input['amount'] ?? 0);
+            $result = strtolower(trim($input['result'] ?? 'winner'));
+
+            // 查询订单主键ID
+            $order = \think\Db::name('order')->where('order_id', $orderNo)->find();
+            if (!$order) {
+                return json(['code' => 0, 'msg' => '订单不存在', 'data' => null]);
+            }
+
+            $orderId = intval($order['id']);
+
+            // 幂等判断：如果订单已有奖品，且与当前回调一致，则直接返回成功
+            $existingPrizeId = intval($order['prize_id'] ?? 0);
+            $existingPrizeName = trim($order['prize_name'] ?? '');
+            if (($existingPrizeId > 0 || $existingPrizeName !== '') && ($prizeId == 0 || $prizeId == $existingPrizeId)) {
+                return json(['code' => 1, 'msg' => '已处理（幂等返回）', 'data' => [
+                    'order_internal_id' => (string)$orderId,
+                    'order_id' => $orderNo,
+                    'prize_id' => $existingPrizeId,
+                    'prize_name' => $existingPrizeName,
+                    'order_status' => intval($order['order_status'] ?? 1)
+                ]]);
+            }
+
+            // 写入抽奖记录表（尽力而为，动态过滤不存在字段）
+            try {
+                $fields = \think\Db::name('lottery_record')->getTableFields();
+                $recordData = [
+                    'device_id' => $deviceId,
+                    'order_id' => $orderNo,
+                    'user_id' => $userId,
+                    'lottery_record_id' => $lotteryRecordId,
+                    'lottery_type' => 'device',
+                    'is_claimed' => 0,
+                    'result' => $result,
+                    'amount' => $amount,
+                    'createtime' => time()
+                ];
+                $recordData = array_intersect_key($recordData, array_flip($fields));
+                if (!empty($recordData)) {
+                    // 幂等：若存在唯一键则优先更新，否则插入
+                    if (in_array('lottery_record_id', $fields) && $lotteryRecordId !== '') {
+                        $exists = \think\Db::name('lottery_record')->where('lottery_record_id', $lotteryRecordId)->find();
+                        if ($exists) {
+                            \think\Db::name('lottery_record')->where('id', $exists['id'])->update(array_merge($recordData, ['updatetime' => time()]));
+                        } else {
+                            \think\Db::name('lottery_record')->insert($recordData);
+                        }
+                    } else {
+                        \think\Db::name('lottery_record')->insert($recordData);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // 记录失败不影响主流程
+                \think\Log::error('写入抽奖记录失败: ' . $e->getMessage());
+            }
+
+            // 统一更新订单状态（集中写库与审计）
+            try {
+                $service = new \app\common\service\OrderStatusService();
+                $update = $service::handleLotteryComplete($orderId, $prizeId, $prizeName);
+                if (!$update['success']) {
+                    return json(['code' => 0, 'msg' => '状态更新失败: ' . $update['message'], 'data' => null]);
+                }
+            } catch (\Throwable $e) {
+                return json(['code' => 0, 'msg' => '状态更新异常: ' . $e->getMessage(), 'data' => null]);
+            }
+
+            // 触发后续分润/消息推送（尽力而为）
+            try {
+                // 示例：记录业务监控指标（抽奖成功率/设备在线率可在定时任务中统计）
+                \app\common\service\BusinessMonitorService::recordEvent(
+                    \app\common\service\BusinessMonitorService::MONITOR_ORDER_STATUS_ABNORMAL,
+                    \app\common\service\BusinessMonitorService::LEVEL_INFO,
+                    '抽奖结果回调',
+                    '订单' . $orderNo . ' 抽奖结果已入库',
+                    $orderId,
+                    $deviceId
+                );
+            } catch (\Throwable $e) {
+                // 忽略后续处理异常
+            }
+
+            return json([
+                'code' => 1,
+                'msg' => '回调处理成功',
+                'data' => [
+                    'order_internal_id' => (string)$orderId,
+                    'order_id' => $orderNo,
+                    'prize_id' => $prizeId,
+                    'prize_name' => $prizeName,
+                    'order_status' => $service::getActualOrderStatus(\think\Db::name('order')->where('id', $orderId)->find())
+                ]
+            ]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '回调处理异常: ' . $e->getMessage(), 'data' => null]);
         }
     }
 

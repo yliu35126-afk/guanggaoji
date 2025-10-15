@@ -1220,9 +1220,18 @@ class Pay extends Api
                 Log::error("订单 {$orderId} 支付后分润计算异常: " . $e->getMessage());
             }
 
-            // 支付成功后通过WebSocket发送抽奖指令
+            // 支付成功后通过WebSocket发送抽奖指令（受开关控制）
             try {
-                $this->sendLotteryCommand($order);
+                // 开关：LOTTERY_AUTO_START（默认开启）。
+                // 当 .env 设置为 false/0/off/no 时，不自动触发抽奖，由前端或页面交互主动发起。
+                $autoStartEnv = strtolower((string)getenv('LOTTERY_AUTO_START'));
+                $autoStart = $autoStartEnv === '' ? true : in_array($autoStartEnv, ['1', 'true', 'yes', 'on']);
+
+                if ($autoStart) {
+                    $this->sendLotteryCommand($order);
+                } else {
+                    Log::info("订单 {$orderId} 已支付，自动抽奖关闭（LOTTERY_AUTO_START=false），未发送设备抽奖指令");
+                }
             } catch (\Exception $e) {
                 Log::error("订单 {$orderId} 发送抽奖指令异常: " . $e->getMessage());
             }

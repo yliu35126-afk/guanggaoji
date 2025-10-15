@@ -1186,6 +1186,7 @@ function quickAddConfig() {
     // 重新渲染
     renderSelectedConfigs();
     updateCurrentProfitConfig();
+    updateQuickSelect();
     
     // 重置选择
     select.val('');
@@ -1205,6 +1206,7 @@ function quickRemoveConfig(configId) {
     
     renderSelectedConfigs();
     updateCurrentProfitConfig();
+    updateQuickSelect();
     
     // 若删除的是当前高亮或当前高亮已不存在，自动切换到剩余选择中的最后一个
     try {
@@ -1258,6 +1260,9 @@ function clearAllConfigs() {
         updatePrizePreviewForConfig();
     } catch (e) { /* noop */ }
     
+    // 清空后强制刷新一次下拉选项
+    updateQuickSelect();
+    refreshProfitConfigOptions();
     Toastr.success('已清空所有配置');
 }
 
@@ -1343,6 +1348,7 @@ function refreshProfitConfigOptions() {
             
             // 刷新完成后重新渲染已选择的配置
             renderSelectedConfigs();
+            updateQuickSelect();
         }
     }, function(data, ret) {
         console.error('刷新分润配置列表失败:', ret.msg);
@@ -1398,6 +1404,7 @@ function initializeDeviceEdit() {
         $('#c-profit_config_id').on('change', function(){
             renderSelectedConfigs();
             updateCurrentProfitConfig();
+            updateQuickSelect();
             // 选择分润配置后，自动刷新右侧奖品预览
             updatePrizePreviewForConfig();
         });

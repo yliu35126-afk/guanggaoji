@@ -114,6 +114,8 @@ $files = [
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '20251012_001_disable_fallback_prizes.sql',
     // 新增：核心表结构（设备与奖品）
     $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '20251013_001_create_core_tables.sql',
+    // 新增：为订单表增加退款字段
+    $root . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'alter_add_refund_fields_to_order.sql',
 ];
 
 $applied = 0;

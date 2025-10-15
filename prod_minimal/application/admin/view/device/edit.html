@@ -1005,7 +1005,25 @@ function showPrizeModal(configId) {
             lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null)
         });
     } else {
-        Toastr.error('奖品选择器未加载，请检查资源引入');
+        // 懒加载回退：在未定义时动态加载模块并重试
+        try {
+            if (typeof require === 'function') {
+                try { if (window.toastr) toastr.info('正在加载奖品选择器资源...'); } catch (e) {}
+                require(['backend/device-prize-selector'], function (Selector) {
+                    try { window.DevicePrizeSelector = Selector; } catch (e) {}
+                    // 模块加载完成后再次调用以打开弹窗
+                    try { showPrizeModal(configId); } catch (e) { console.error('重试打开奖品选择器失败', e); }
+                }, function (err) {
+                    console.error('加载奖品选择器模块失败', err);
+                    try { if (window.toastr) toastr.error('奖品选择器资源加载失败'); } catch (e) {}
+                });
+            } else {
+                Toastr.error('奖品选择器未加载，请检查资源引入');
+            }
+        } catch (e) {
+            console.error('奖品选择器加载异常', e);
+            Toastr.error('奖品选择器未加载，请检查资源引入');
+        }
     }
 }
 
@@ -1186,6 +1204,7 @@ function quickAddConfig() {
     // 重新渲染
     renderSelectedConfigs();
     updateCurrentProfitConfig();
+    updateQuickSelect();
     
     // 重置选择
     select.val('');
@@ -1205,6 +1224,7 @@ function quickRemoveConfig(configId) {
     
     renderSelectedConfigs();
     updateCurrentProfitConfig();
+    updateQuickSelect();
     
     // 若删除的是当前高亮或当前高亮已不存在，自动切换到剩余选择中的最后一个
     try {
@@ -1258,6 +1278,9 @@ function clearAllConfigs() {
         updatePrizePreviewForConfig();
     } catch (e) { /* noop */ }
     
+    // 清空后强制刷新一次下拉选项
+    updateQuickSelect();
+    refreshProfitConfigOptions();
     Toastr.success('已清空所有配置');
 }
 
@@ -1301,7 +1324,7 @@ function addProfitConfig() { quickAddConfig(); }
 // 刷新分润配置下拉框数据
 function refreshProfitConfigOptions() {
     Fast.api.ajax({
-        url: '/gWRGDVqZTd.php?s=admin/device/getprofitconfigs',
+        url: Fast.api.fixurl('device/getprofitconfigs'),
         type: 'GET'
     }, function(data, ret) {
         if (data && data.list) {
@@ -1343,6 +1366,8 @@ function refreshProfitConfigOptions() {
             
             // 刷新完成后重新渲染已选择的配置
             renderSelectedConfigs();
+            // 根据当前选择隐藏对应快速选项
+            updateQuickSelect();
         }
     }, function(data, ret) {
         console.error('刷新分润配置列表失败:', ret.msg);
@@ -1355,22 +1380,32 @@ function setProfitConfigDefault(configId) {
         Toastr.error('配置ID不能为空');
         return;
     }
+    var deviceId = $('#c-device_id').val();
+    if (!deviceId) {
+        Toastr.error('设备ID缺失');
+        return;
+    }
     
     if (!confirm('确定要将此配置设为默认吗？')) {
         return;
     }
     
     Fast.api.ajax({
-        url: 'profitconfig/setdefault',
-        data: {ids: configId},
+        url: '/index.php/api/device/setCurrentConfig',
+        data: { device_id: deviceId, config_id: configId },
         type: 'POST'
-    }, function(data, ret) {
+    }, function(res, ret) {
         Toastr.success('设置默认成功');
-        // 刷新下拉框数据并重新渲染配置列表
-        refreshProfitConfigOptions();
-        renderSelectedConfigs();
+        // 更新本页的高亮显示
+        try {
+            window.currentConfigId = String(configId);
+            window.currentProfitConfigId = String(configId);
+            fetchAndHighlightCurrentConfig();
+        } catch (e) { /* noop */ }
+        // 阻止Fast.api的默认成功提示（避免出现两条提示）
+        return false;
     }, function(data, ret) {
-        Toastr.error(ret.msg || '设置默认失败');
+        Toastr.error(ret.msg || '设置失败');
     });
 }
 
@@ -1393,11 +1428,14 @@ function initializeDeviceEdit() {
         // 初始化页面
         renderSelectedConfigs();
         updateQuickSelect();
+        // 首次加载与后端同步一次，确保演示项被过滤
+        refreshProfitConfigOptions();
         
         // 绑定事件
         $('#c-profit_config_id').on('change', function(){
             renderSelectedConfigs();
             updateCurrentProfitConfig();
+            updateQuickSelect();
             // 选择分润配置后，自动刷新右侧奖品预览
             updatePrizePreviewForConfig();
         });
@@ -2155,7 +2193,7 @@ function loadSavedPrizesFromAPI(deviceId, positionToSort) {
     
     var apiXhr = new XMLHttpRequest();
     // 使用新的奖品排序API接口，确保排序与实际接口一致
-    var apiUrl = '/api/prizeapi/list_fenrun?device_id=' + encodeURIComponent(deviceId) + '&config_id=' + encodeURIComponent(currentProfitConfigId) + '&page=1&limit=100';
+            var apiUrl = '/index.php/api/prizeapi/list_fenrun?device_id=' + encodeURIComponent(deviceId) + '&config_id=' + encodeURIComponent(currentProfitConfigId) + '&page=1&limit=100';
     console.log('调用奖品预览API:', apiUrl);
     
     apiXhr.open('GET', apiUrl, true);
@@ -2507,15 +2545,23 @@ function savePrizeSelection() {
 
 // 关闭模态框
 function closeModal() {
-    document.getElementById('prizeModal').style.display = 'none';
-    document.getElementById('prizeModal').classList.remove('in');
-    document.body.classList.remove('modal-open');
-    
-    // 移除背景遮罩
-    var backdrop = document.getElementById('modal-backdrop');
-    if (backdrop) {
-        backdrop.remove();
-    }
+    try {
+        var modal = document.getElementById('prizeModal');
+        if (modal) {
+            modal.style.display = 'none';
+            modal.classList.remove('in');
+        }
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('padding-right');
+    } catch (e) {}
+
+    // 移除所有可能的遮罩（静态/动态/Bootstrap）
+    try {
+        var ids = ['modal-backdrop', 'prizeModalBackdrop'];
+        ids.forEach(function(id){ var el = document.getElementById(id); if (el) { el.parentNode && el.parentNode.removeChild(el); } });
+        var stray = document.querySelectorAll('.modal-backdrop');
+        stray.forEach(function(el){ el.parentNode && el.parentNode.removeChild(el); });
+    } catch (e) {}
 }
 
 // 价格类型选择函数

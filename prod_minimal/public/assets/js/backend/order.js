@@ -46,7 +46,9 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'order_status', title: __('Order_status'), searchList: {"0":__('Order_status 0'),"1":__('Order_status 1'),"2":__('Order_status 2'),"3":__('Order_status 3'),"4":__('Order_status 4')}, formatter: Table.api.formatter.status},
                         {field: 'pay_status', title: __('Pay_status'), searchList: {"pending":__('Pay_status pending'),"paid":__('Pay_status paid'),"cancelled":__('Pay_status cancelled'),"refunded":__('Pay_status refunded')}, formatter: Table.api.formatter.status},
                         {field: 'wx_transaction_id', title: __('Wx_transaction_id'), operate: 'LIKE'},
+                        {field: 'refund_id', title: __('Refund_id'), operate: 'LIKE'},
                         {field: 'paid_time', title: __('Paid_time'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'refund_time', title: __('Refund_time'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
                         {field: 'verification_code', title: '核销码', operate: 'LIKE', 
                          formatter: function(value, row, index) {
                              if (!value) {
@@ -77,8 +79,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                              if (row.verification_status == 1) {
                                  operate += '<a href="javascript:;" class="btn btn-xs btn-warning btn-verify" data-id="' + row.id + '" data-action="unverify" title="取消核销"><i class="fa fa-undo"></i></a> ';
                              }
-                             
-                             return operate;
+
+                             // 退款按钮：仅在已支付、未核销且存在微信交易号时显示
+                             var canRefund = (row.pay_status === 'paid' && parseInt(row.verification_status) === 0 && row.wx_transaction_id);
+                             if (canRefund) {
+                                 operate += '<a href="javascript:;" class="btn btn-xs btn-danger btn-refund" data-id="' + row.id + '" title="退款"><i class="fa fa-credit-card"></i></a> ';
+                             }
+                              
+                              return operate;
                          }
                         }
                     ]
@@ -135,6 +143,32 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                                 Toastr.error(ret.msg);
                             }
                             Layer.close(index);
+                        }
+                    });
+                });
+            });
+
+            // 退款按钮事件
+            $(document).on('click', '.btn-refund', function () {
+                var id = $(this).data('id');
+                Layer.confirm('确定对该订单发起退款吗？该操作将调用微信退款接口。', function (index) {
+                    $.ajax({
+                        url: 'order/refund',
+                        type: 'post',
+                        dataType: 'json',
+                        data: {id: id},
+                        success: function (ret) {
+                            if (ret.code == 1) {
+                                table.bootstrapTable('refresh');
+                                Toastr.success(ret.msg || '退款成功');
+                            } else {
+                                Toastr.error(ret.msg || '退款失败');
+                            }
+                            Layer.close(index);
+                        },
+                        error: function () {
+                            Layer.close(index);
+                            Toastr.error('请求失败，请稍后重试');
                         }
                     });
                 });

@@ -4,6 +4,8 @@
 
 use think\exception\HttpResponseException;
 use think\Response;
+use think\Db;
+use think\Log;
 
 if (!function_exists('__')) {
 
@@ -170,19 +172,21 @@ if (!function_exists('copydirs')) {
         if (!is_dir($dest)) {
             mkdir($dest, 0755, true);
         }
-        foreach (
-            $iterator = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($source, RecursiveDirectoryIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::SELF_FIRST
-            ) as $item
-        ) {
+        // Intelephense 对在 foreach 表达式中赋值迭代器的写法类型推断不完善，
+        // 改为显式创建迭代器再遍历，避免 "Undefined method getSubPathname" 的静态检查误报。
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($source, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $item) {
             if ($item->isDir()) {
-                $sontDir = $dest . DS . $iterator->getSubPathName();
+                // 修正为标准方法名 getSubPathname（小写n），避免IDE与运行时兼容问题
+                $sontDir = $dest . DS . $iterator->getSubPathname();
                 if (!is_dir($sontDir)) {
                     mkdir($sontDir, 0755, true);
                 }
             } else {
-                copy($item, $dest . DS . $iterator->getSubPathName());
+                copy($item, $dest . DS . $iterator->getSubPathname());
             }
         }
     }
@@ -506,4 +510,92 @@ if (!function_exists('build_suffix_image')) {
 EOT;
         return $icon;
     }
+}
+
+// —— 自动数据库结构补丁：为订单表增加退款字段 ——
+if (!function_exists('ensure_order_refund_schema')) {
+    /**
+     * 检查并自动为订单表添加退款相关字段与索引（幂等）
+     * - refund_id VARCHAR(64) NULL DEFAULT NULL
+     * - refund_time INT NULL DEFAULT NULL
+     * - 索引：idx_order_refund_id(refund_id)
+     */
+    function ensure_order_refund_schema()
+    {
+        try {
+            $connection = Db::connect();
+            $prefix = $connection->getConfig('prefix') ?: '';
+            $table = $prefix . 'order';
+
+            // 确认表是否存在
+            $exists = false;
+            try {
+                $res = Db::query("SHOW TABLES LIKE '" . $table . "'");
+                $exists = !empty($res);
+            } catch (\Throwable $e) {
+                $exists = false;
+            }
+            if (!$exists) {
+                Log::warning('[SchemaPatch] 订单表不存在，跳过退款字段补丁：' . $table);
+                return;
+            }
+
+            // 获取现有字段列表
+            $columns = [];
+            try {
+                $cols = Db::query('SHOW COLUMNS FROM `' . $table . '`');
+                foreach ($cols as $col) {
+                    $fieldName = strtolower($col['Field'] ?? $col['COLUMN_NAME'] ?? '');
+                    if ($fieldName) {
+                        $columns[] = $fieldName;
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::error('[SchemaPatch] 获取订单表字段失败：' . $e->getMessage());
+                return;
+            }
+
+            // 按需执行ALTER TABLE（幂等）
+            $alterSqls = [];
+            if (!in_array('refund_id', $columns, true)) {
+                $alterSqls[] = "ALTER TABLE `{$table}` ADD COLUMN `refund_id` VARCHAR(64) NULL DEFAULT NULL COMMENT '微信退款单号'";
+            }
+            if (!in_array('refund_time', $columns, true)) {
+                $alterSqls[] = "ALTER TABLE `{$table}` ADD COLUMN `refund_time` INT NULL DEFAULT NULL COMMENT '退款时间Unix时间戳'";
+            }
+
+            foreach ($alterSqls as $sql) {
+                try {
+                    Db::execute($sql);
+                    Log::info('[SchemaPatch] 执行成功：' . $sql);
+                } catch (\Throwable $e) {
+                    Log::error('[SchemaPatch] 执行失败：' . $e->getMessage() . '，SQL=' . $sql);
+                }
+            }
+
+            // 创建索引（如不存在）
+            try {
+                $indexes = Db::query('SHOW INDEX FROM `' . $table . '`');
+                $hasRefundIdIndex = false;
+                foreach ($indexes as $idx) {
+                    $keyName = strtolower($idx['Key_name'] ?? $idx['KEY_NAME'] ?? '');
+                    $colName = strtolower($idx['Column_name'] ?? $idx['COLUMN_NAME'] ?? '');
+                    if ($colName === 'refund_id') {
+                        $hasRefundIdIndex = true; break;
+                    }
+                }
+                if (!$hasRefundIdIndex) {
+                    Db::execute('CREATE INDEX `idx_order_refund_id` ON `' . $table . '` (`refund_id`)');
+                    Log::info('[SchemaPatch] 创建索引成功：idx_order_refund_id(' . $table . '.refund_id)');
+                }
+            } catch (\Throwable $e) {
+                Log::error('[SchemaPatch] 创建索引失败：' . $e->getMessage());
+            }
+        } catch (\Throwable $e) {
+            Log::error('订单表退款字段自动补丁异常：' . $e->getMessage());
+        }
+    }
+
+    // 在公共函数加载时触发一次检查（每次请求运行且幂等）
+    ensure_order_refund_schema();
 }

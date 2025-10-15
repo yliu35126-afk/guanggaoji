@@ -87,6 +87,11 @@ class OrderStatusService
             return self::ORDER_STATUS_CANCELLED;
         }
 
+        // 修正：未核销的订单不应显示为“已完成”，应为“处理中”
+        if ($orderStatus == self::ORDER_STATUS_COMPLETED && $verificationStatus != self::VERIFICATION_STATUS_VERIFIED) {
+            return self::ORDER_STATUS_PROCESSING;
+        }
+
         return $orderStatus;
     }
 
@@ -122,8 +127,27 @@ class OrderStatusService
                 $updateData['pay_status'] = $newPayStatus;
             }
 
-            // 合并额外数据
-            $updateData = array_merge($updateData, $extraData);
+            // 合并额外数据（仅合并真实存在的表字段，避免因环境差异导致更新失败）
+            if (!empty($extraData)) {
+                try {
+                    // 获取当前表字段集合（已自动带前缀，例如fa_order）
+                    $fields = Db::name('order')->getTableFields();
+                } catch (\Throwable $e) {
+                    $fields = [];
+                }
+
+                if (!empty($fields)) {
+                    // 仅保留在表结构中存在的键
+                    $extraData = array_intersect_key($extraData, array_flip($fields));
+                } else {
+                    // 获取字段失败时，谨慎起见不合并额外字段，避免出现“fields not exists”
+                    $extraData = [];
+                }
+
+                if (!empty($extraData)) {
+                    $updateData = array_merge($updateData, $extraData);
+                }
+            }
 
             // 更新订单状态
             Db::name('order')->where('id', $orderId)->update($updateData);
@@ -516,9 +540,10 @@ class OrderStatusService
             $extraData['prize_name'] = $prizeName;
         }
 
+        // 抽奖结果生成后，应进入“处理中”，等待核销或退款
         return self::updateOrderStatus(
             $orderId, 
-            self::ORDER_STATUS_COMPLETED, 
+            self::ORDER_STATUS_PROCESSING, 
             null, 
             $prizeId > 0 ? '抽奖中奖' : '抽奖未中奖',
             $extraData

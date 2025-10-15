@@ -130,17 +130,16 @@ function handleSocketEvents(io, socket) {
             return;
         }
         
-        // 验证config_id（如果提供）
+        // 验证config_id（如果提供）；无效则仅警告并继续，不阻断抽奖流程
         if (config_id) {
             const configResult = await getProfitConfigById(device_id, config_id);
             if (!configResult) {
-                socket.emit('error', { 
-                    message: `分润配置ID=${config_id}无效或不属于该设备`,
-                    code: 'INVALID_CONFIG_ID'
-                });
-                return;
+                console.warn(`⚠️ 分润配置ID=${config_id}无效或不属于设备${device_id}，将按缺省策略继续`);
+                // 置空以便后续按订单或金额回退策略处理
+                config_id = null;
+            } else {
+                console.log(`✅ 验证分润配置成功: ID=${config_id}, 名称=${configResult.config_name}, 金额=${configResult.lottery_amount}元`);
             }
-            console.log(`✅ 验证分润配置成功: ID=${config_id}, 名称=${configResult.config_name}, 金额=${configResult.lottery_amount}元`);
         }
         
         // 自动将用户加入到设备房间（简化流程）

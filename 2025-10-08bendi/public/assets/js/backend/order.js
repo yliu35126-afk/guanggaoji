@@ -46,7 +46,9 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'order_status', title: __('Order_status'), searchList: {"0":__('Order_status 0'),"1":__('Order_status 1'),"2":__('Order_status 2'),"3":__('Order_status 3'),"4":__('Order_status 4')}, formatter: Table.api.formatter.status},
                         {field: 'pay_status', title: __('Pay_status'), searchList: {"pending":__('Pay_status pending'),"paid":__('Pay_status paid'),"cancelled":__('Pay_status cancelled'),"refunded":__('Pay_status refunded')}, formatter: Table.api.formatter.status},
                         {field: 'wx_transaction_id', title: __('Wx_transaction_id'), operate: 'LIKE'},
+                        {field: 'refund_id', title: __('Refund_id'), operate: 'LIKE'},
                         {field: 'paid_time', title: __('Paid_time'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
+                        {field: 'refund_time', title: __('Refund_time'), operate:'RANGE', addclass:'datetimerange', autocomplete:false, formatter: Table.api.formatter.datetime},
                         {field: 'verification_code', title: '核销码', operate: 'LIKE', 
                          formatter: function(value, row, index) {
                              if (!value) {

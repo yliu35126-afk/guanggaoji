@@ -1,6 +1,6 @@
 # 启动 WebSocket 服务脚本
 param(
-    [string]$Port = "2025"
+    [string]$Port = "3001"
 )
 
 Write-Host "Starting WebSocket server on port $Port..."

@@ -30,6 +30,28 @@ class Order extends Model
         'verification_status_text',
         'verification_qrcode_display'
     ];
+
+    /**
+     * 设置器：将表单传入的支付时间统一转换为时间戳（int）
+     * - 支持直接传秒级时间戳
+     * - 支持传入格式化日期字符串，例如：YYYY-MM-DD HH:mm:ss
+     * - 为空字符串或 null 时返回 null，避免写入非法值
+     */
+    public function setPaidTimeAttr($value)
+    {
+        if ($value === '' || $value === null) {
+            return null;
+        }
+        if (is_numeric($value)) {
+            return intval($value);
+        }
+        $val = trim((string)$value);
+        if ($val === '') {
+            return null;
+        }
+        $ts = @strtotime($val);
+        return $ts ? intval($ts) : null;
+    }
     
 
     

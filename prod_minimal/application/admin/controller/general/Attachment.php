@@ -132,6 +132,20 @@ class Attachment extends Backend
                 }
             }
 
+            // 新增保护：禁止删除被分润配置ID=26的奖品引用的图片（不影响其他正常业务）
+            foreach ($attachmentlist as $attachment) {
+                $url = (string)$attachment['url'];
+                try {
+                    $usedByConfig26 = \think\Db::name('prize')
+                        ->where('profit_config_id', 26)
+                        ->where('prize_image', $url)
+                        ->count();
+                    if (intval($usedByConfig26) > 0) {
+                        $this->error('配置ID=26引用的图片禁止删除');
+                    }
+                } catch (\Throwable $e) { /* 忽略查询异常，避免影响其他删除 */ }
+            }
+
             \think\Hook::add('upload_delete', function ($params) {
                 // 兜底保护：如果是 fallback_prizes 目录，则不删除文件
                 $urlLower = strtolower($params['url']);

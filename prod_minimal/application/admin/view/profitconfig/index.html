@@ -36,10 +36,8 @@
     </div>
 </div>
 <!-- 分润模板配置模式 END -->
-
+<!-- 页面数据承载：通过 data 属性向前端传递 isAdmin -->
+<div id="profitconfig-page-data" data-is-admin="{:$isAdmin?1:0}"></div>
 {block name="script"}
-<script>
-    // 将权限信息传递给JavaScript
-    window.isAdmin = {$isAdmin ? 'true' : 'false'};
-</script>
+<script src="/assets/js/profitconfig/index.js"></script>
 {/block}

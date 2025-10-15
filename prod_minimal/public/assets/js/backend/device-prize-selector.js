@@ -1,6 +1,32 @@
 define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefined, Backend, Table, Form) {
 // 设备管理 - 奖品选择器 (纯原生JS版本)
 var DevicePrizeSelector = {
+    // 根据当前页面入口自动选择 API 前缀（/api 或 /api.php）
+    _resolveApiUrl: function (url) {
+        try {
+            // 仅处理以 /api/ 开头的相对路径
+            if (typeof url === 'string' && url.indexOf('/api/') === 0) {
+                var path = url.substring('/api/'.length); // 移除前缀，保留后续路径
+                // 若当前页面是以某个 .php 入口访问（如 gWRGDVqZTd.php），通常需要使用 api.php 入口
+                var curPath = (window.location && window.location.pathname) ? window.location.pathname : '';
+                var isPhpEntry = /\.php/i.test(curPath);
+                var isApiPhp = /api\.php/i.test(curPath);
+                // 在 admin 入口（非 api.php）下，优先切换到 /api.php/
+                if (isPhpEntry && !isApiPhp) {
+                    return '/api.php/' + path;
+                }
+                // 允许通过全局变量强制指定入口
+                if (typeof window !== 'undefined' && window.API_ENTRY_PREFIX) {
+                    var pre = String(window.API_ENTRY_PREFIX);
+                    if (pre === '/api.php') { return '/api.php/' + path; }
+                    if (pre === '/api') { return '/api/' + path; }
+                }
+                // 默认保留 /api/ 前缀
+                return '/api/' + path;
+            }
+        } catch (e) { /* 忽略错误，返回原值 */ }
+        return url;
+    },
     // 显示奖品选择器弹窗
     showPrizeSelector: function(supplierUserIds, callback, options) {
         var self = this;
@@ -12,6 +38,7 @@ var DevicePrizeSelector = {
                 var needFetch = !!(opts && opts.deviceId && opts.profitConfigId && (opts.lotteryAmount == null || isNaN(parseFloat(opts.lotteryAmount))));
                 if (!needFetch) { return done && done(); }
                 var url = '/api/device/getLotteryAmounts?device_id=' + encodeURIComponent(opts.deviceId);
+                url = self._resolveApiUrl(url);
                 var xhrAmt = new XMLHttpRequest();
                 xhrAmt.open('GET', url, true);
                 xhrAmt.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
@@ -99,6 +126,8 @@ var DevicePrizeSelector = {
         } else {
             url = '/api/jiangpin/getJiangpinList';
         }
+        // 统一解析 API 入口前缀
+        url = self._resolveApiUrl(url);
         
         if (!useProfitApi) {
             if (supplierUserIds && supplierUserIds.length > 0) {
@@ -150,6 +179,8 @@ var DevicePrizeSelector = {
                             if (fallbackParams.length > 0) {
                                 fallbackUrl += '?' + fallbackParams.join('&');
                             }
+                            // 解析兜底入口
+                            fallbackUrl = self._resolveApiUrl(fallbackUrl);
 
                             var fxhr = new XMLHttpRequest();
                             fxhr.open('GET', fallbackUrl, true);
@@ -1100,19 +1131,40 @@ var DevicePrizeSelector = {
         preselectFromCache();
         updateSlotMachine();
         updateSelectedCountTip();
+
+        // 允许点击遮罩或按 ESC 关闭弹窗
+        try {
+            var backdropEl = document.getElementById('prizeModalBackdrop');
+            if (backdropEl) {
+                backdropEl.addEventListener('click', function () { self.closeModal(); });
+            }
+            var escHandler = function (e) { if (e.key === 'Escape') { self.closeModal(); } };
+            document.addEventListener('keydown', escHandler, { once: true });
+        } catch (e) {}
     },
     
     // 关闭弹窗
     closeModal: function() {
         var modal = document.getElementById('prizeModal');
         var backdrop = document.getElementById('prizeModalBackdrop');
-        
+        var staticBackdrop = document.getElementById('modal-backdrop');
+
         if (modal) {
             modal.remove();
         }
         if (backdrop) {
             backdrop.remove();
         }
+        if (staticBackdrop) {
+            staticBackdrop.remove();
+        }
+
+        // 兜底：移除所有残留的 bootstrap 遮罩
+        try {
+            var strayBackdrops = document.querySelectorAll('.modal-backdrop');
+            strayBackdrops.forEach(function (bd) { bd.parentNode && bd.parentNode.removeChild(bd); });
+        } catch (e) {}
+
         // 恢复页面滚动
         try { document.body.classList.remove('modal-open'); } catch(e) {}
         try { document.body.style.removeProperty('padding-right'); } catch(e) {}

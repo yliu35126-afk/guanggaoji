@@ -47,15 +47,19 @@ class Withdraw extends Api
         foreach ($records as $record) {
             // 转换状态
             $recordStatus = $this->convertStatus($record['status']);
+            $statusText = $this->getStatusText($recordStatus);
+            $failReason = $this->extractFailReason($record['remark'] ?? '');
             
             $formattedRecords[] = [
                 'withdraw_id' => $record['withdraw_id'],
                 'amount' => number_format($record['amount'], 2),
                 'status' => $recordStatus,
+                'status_text' => $statusText,
                 'package_info' => $record['package_info'] ?: '',
                 'transfer_bill_no' => $record['transfer_bill_no'] ?: '',
                 'trade_no' => $record['trade_no'] ?: '',
                 'remark' => $record['remark'] ?: '管理员提现',
+                'fail_reason' => $failReason,
                 'create_time' => date('Y-m-d\TH:i:s+08:00', $record['createtime']),
                 'update_time' => date('Y-m-d\TH:i:s+08:00', $record['updatetime'])
             ];
@@ -175,6 +179,46 @@ class Withdraw extends Api
         ];
         
         return $statusMap[$status] ?? strtoupper($status);
+    }
+
+    /**
+     * 将状态转换为中文文案（前端友好展示）
+     */
+    private function getStatusText($status)
+    {
+        $map = [
+            'PENDING' => '处理中',
+            'WAIT_USER_CONFIRM' => '待确认',
+            'TRANSFERING' => '付款中',
+            'SUCCESS' => '已到账',
+            'FAILED' => '失败',
+            'CANCELLED' => '已取消'
+        ];
+        return $map[$status] ?? $status;
+    }
+
+    /**
+     * 从 remark 中提取失败原因（形如 “失败原因：xxx”）
+     */
+    private function extractFailReason($remark)
+    {
+        if (!$remark) return '';
+        // 查找“失败原因：”后的内容，直到下一个分号或末尾
+        $pos = mb_strpos($remark, '失败原因：');
+        if ($pos === false) return '';
+        $start = $pos + mb_strlen('失败原因：');
+        $substr = mb_substr($remark, $start);
+        // 截断到下一个中文分号或英文分号
+        $endZh = mb_strpos($substr, '；');
+        $endEn = mb_strpos($substr, ';');
+        $end = false;
+        if ($endZh !== false && $endEn !== false) {
+            $end = min($endZh, $endEn);
+        } else {
+            $end = $endZh !== false ? $endZh : ($endEn !== false ? $endEn : false);
+        }
+        $reason = $end !== false ? mb_substr($substr, 0, $end) : $substr;
+        return trim($reason);
     }
     
     /**

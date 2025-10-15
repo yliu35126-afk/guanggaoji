@@ -474,13 +474,13 @@ class Admin extends Backend
                     'need_confirm' => true // 标识需要用户确认
                 ]);
             } else {
-                // 转账失败，回滚余额
+                // 转账未完成或被微信拒绝，回滚余额
                 $this->model->startTrans();
                 try {
                     $admin->save(['balance' => $admin['balance'] + $amount]);
                     $withdrawModel->save([
                         'status' => 'failed',
-                        'remark' => $withdrawData['remark'] . '；失败原因：' . $transferResult['message'],
+                        'remark' => $withdrawData['remark'] . '；未完成原因：' . $transferResult['message'],
                         'updatetime' => time()
                     ]);
                     $this->model->commit();
@@ -489,13 +489,13 @@ class Admin extends Backend
                     \think\Log::error('提现失败回滚异常：' . $e->getMessage());
                 }
                 
-                $this->error('提现失败：' . $transferResult['message']);
+                $this->error('申请未完成：' . ($transferResult['message'] ?? '请到微信确认或升级到最新版本'));
             }
             
         } catch (ValidateException|\PDOException|\Exception $e) {
             $this->model->rollback();
             \think\Log::error('提现异常：' . $e->getMessage());
-            $this->error('提现失败：' . $e->getMessage());
+            $this->error('申请未完成：' . $e->getMessage());
         }
     }
     

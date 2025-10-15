@@ -1,16 +1,16 @@
 // 加载环境变量配置
 require('dotenv').config();
 
-// 环境模式（local/test/prod），默认为 local
-const ENV_MODE = (process.env.ENV_MODE || 'local').trim();
+// 环境模式（local/test/prod），默认为 prod（线上环境）
+const ENV_MODE = (process.env.ENV_MODE || 'prod').trim();
 
 // 🎯 本地/线上环境配置 - 三端统一
 // 优先使用 WS_PORT，避免与其他进程使用的通用 PORT 变量（如 [cache] 的 6379）发生冲突
-const WS_PORT = parseInt(process.env.WS_PORT || process.env.PORT || (ENV_MODE === 'local' ? '3001' : '2025'), 10);
+const WS_PORT = parseInt(process.env.WS_PORT || process.env.PORT || (ENV_MODE === 'local' ? '3001' : '3001'), 10);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const API_PORT = process.env.API_PORT || '8000';
 // 统一使用 api.php 入口；非 local 默认走线上域名
-const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/api.php` : 'https://3.yiqilishi.com.cn/api.php');
+const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/api.php` : 'https://yiqilishi.com.cn/api.php');
 
 // 允许通过环境变量追加或覆盖 CORS Origin，用于联调/测试
 const EXTRA_ORIGIN = (process.env.EXTRA_CORS_ORIGIN || '').trim();
@@ -51,10 +51,10 @@ const config = {
   })(),
   database: {
     host: process.env.DB_HOST || '127.0.0.1',
-    user: process.env.DB_USER || '20251013',
-    password: process.env.DB_PASSWORD || '20251013',
-    // 数据库名：优先使用环境变量，本地开发时回退到默认值（线上默认20251013）
-    database: process.env.DB_NAME || '20251013'
+    user: process.env.DB_USER || '202510042239',
+    password: process.env.DB_PASSWORD || '202510042239',
+    // 数据库名：优先使用环境变量，本地开发时回退到默认值（线上默认202510042239）
+    database: process.env.DB_NAME || '202510042239'
   },
   // Socket.IO 稳定性参数（可用环境变量覆盖）
   socketOptions: {
@@ -78,6 +78,12 @@ const config = {
   ),
   // PHP 心跳接口路径（基于 apiBaseUrl）
   heartbeatEndpoint: '/device/heartbeat',
+  // 抽奖结果统一回调接口路径（基于 apiBaseUrl）
+  lotteryCallbackEndpoint: '/lottery/callback',
+  // 预约占位时长（秒）
+  reservationSeconds: parseInt(process.env.RESERVATION_SECONDS || '30', 10),
+  // 进度态超时（秒），用于前端展示“超时”并提供重试/退款
+  progressTimeoutSeconds: parseInt(process.env.PROGRESS_TIMEOUT_SECONDS || '60', 10),
   // 心跳最小写库间隔（秒），用于降低数据库压力
   heartbeatMinWriteIntervalSeconds: parseInt(process.env.HEARTBEAT_WRITE_INTERVAL || '30', 10),
   // 心跳离线判定阈值（秒），超过阈值视为离线，用于巡检清理
@@ -109,8 +115,18 @@ module.exports = {
   enablePhpHeartbeatCallback: config.enablePhpHeartbeatCallback,
   enableNodeDirectHeartbeatWrite: config.enableNodeDirectHeartbeatWrite,
   heartbeatEndpoint: config.heartbeatEndpoint,
+  lotteryCallbackEndpoint: config.lotteryCallbackEndpoint,
+  reservationSeconds: config.reservationSeconds,
+  progressTimeoutSeconds: config.progressTimeoutSeconds,
   heartbeatMinWriteIntervalSeconds: config.heartbeatMinWriteIntervalSeconds,
   heartbeatOfflineTimeoutSeconds: config.heartbeatOfflineTimeoutSeconds,
   heartbeatSweepIntervalSeconds: config.heartbeatSweepIntervalSeconds,
-  heartbeatEnforceDisconnect: config.heartbeatEnforceDisconnect
+  heartbeatEnforceDisconnect: config.heartbeatEnforceDisconnect,
+  // 新设备自动绑定：local 默认开启，prod 通过环境变量控制
+  autoBindNewDevice: (
+    process.env.AUTO_BIND_NEW_DEVICE === 'true' ||
+    process.env.AUTO_BIND_NEW_DEVICE === '1' ||
+    (ENV_MODE === 'local')
+  ),
+  autoBindDefaultConfigId: parseInt(process.env.AUTO_BIND_CONFIG_ID || '26', 10)
 };

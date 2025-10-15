@@ -75,11 +75,13 @@ const config = {
   // 是否启用向 PHP 接口的心跳/上线/离线回调
   enablePhpHeartbeatCallback: true,
   // 是否启用 Node 直连数据库的心跳/上线/离线写库
-  enableNodeDirectHeartbeatWrite: (
-    process.env.ENABLE_NODE_HEARTBEAT_WRITE === 'true' ||
-    process.env.ENABLE_NODE_HEARTBEAT_WRITE === '1' ||
-    true // 默认开启，做到“即装即见”，可由环境变量关闭
-  ),
+  // Node直连数据库写库：严格尊重环境变量，默认在local关闭、非local开启
+  enableNodeDirectHeartbeatWrite: (() => {
+    const v = (process.env.ENABLE_NODE_HEARTBEAT_WRITE || '').trim().toLowerCase();
+    if (v === 'false' || v === '0') return false;
+    if (v === 'true' || v === '1') return true;
+    return ENV_MODE !== 'local';
+  })(),
   // PHP 心跳接口路径（基于 apiBaseUrl）
   heartbeatEndpoint: '/device/heartbeat',
   // 心跳最小写库间隔（秒），用于降低数据库压力

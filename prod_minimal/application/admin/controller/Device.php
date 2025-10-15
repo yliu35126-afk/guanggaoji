@@ -43,6 +43,38 @@ class Device extends Backend
                 ->field('id,config_name,lottery_amount,config_data')
                 ->order('id desc')
                 ->select();
+            // 过滤演示/兜底类配置：保留“系统演示模板”，排除兜底类与其它演示项
+            if (is_array($profitConfigList)) {
+                $profitConfigList = array_values(array_filter($profitConfigList, function($cfg){
+                    $name = isset($cfg['config_name']) ? $cfg['config_name'] : '';
+                    $keepSystemDemoTemplate = (stripos($name, '系统演示模板') !== false);
+                    $isFallback = preg_match('/(系统兜底|兜底|fallback)/i', $name);
+                    $isOtherDemo = preg_match('/(默认演示|系统演示|演示模板)/i', $name) && !$keepSystemDemoTemplate;
+                    return $keepSystemDemoTemplate || (!$isFallback && !$isOtherDemo);
+                }));
+                // 若过滤后为空，则保留一个“系统演示模板”或兜底类配置作为兜底可选项
+                if (count($profitConfigList) === 0) {
+                    try {
+                        $fallbackList = Db::name('profit_config')
+                            ->where('status', 1)
+                            ->where(function($q){
+                                $q->where('config_name', 'like', '%系统演示模板%')
+                                  ->whereOr('config_name', 'like', '%系统演示%')
+                                  ->whereOr('config_name', 'like', '%默认演示%')
+                                  ->whereOr('config_name', 'like', '%系统兜底%')
+                                  ->whereOr('config_name', 'like', '%兜底%')
+                                  ->whereOr('config_name', 'like', '%fallback%');
+                            })
+                            ->field('id,config_name,lottery_amount,config_data')
+                            ->order('id desc')
+                            ->limit(1)
+                            ->select();
+                        if (is_array($fallbackList) && count($fallbackList) > 0) {
+                            $profitConfigList = [$fallbackList[0]];
+                        }
+                    } catch (\Throwable $ignore) { /* 兜底查询失败时保持空 */ }
+                }
+            }
             
             $this->success('获取成功', null, ['list' => $profitConfigList]);
         } catch (\Exception $e) {
@@ -427,6 +459,38 @@ class Device extends Backend
                 ->field('id,config_name,lottery_amount,config_data')
                 ->order('id desc')
                 ->select();
+            // 过滤演示/兜底类配置（初始渲染）：保留“系统演示模板”，排除兜底类与其它演示项
+            if (is_array($profitConfigList)) {
+                $profitConfigList = array_values(array_filter($profitConfigList, function($cfg){
+                    $name = isset($cfg['config_name']) ? $cfg['config_name'] : '';
+                    $keepSystemDemoTemplate = (stripos($name, '系统演示模板') !== false);
+                    $isFallback = preg_match('/(系统兜底|兜底|fallback)/i', $name);
+                    $isOtherDemo = preg_match('/(默认演示|系统演示|演示模板)/i', $name) && !$keepSystemDemoTemplate;
+                    return $keepSystemDemoTemplate || (!$isFallback && !$isOtherDemo);
+                }));
+                // 若过滤后为空，则保留一个“系统演示模板”或兜底类配置作为兜底可选项
+                if (count($profitConfigList) === 0) {
+                    try {
+                        $fallbackList = Db::name('profit_config')
+                            ->where('status', 1)
+                            ->where(function($q){
+                                $q->where('config_name', 'like', '%系统演示模板%')
+                                  ->whereOr('config_name', 'like', '%系统演示%')
+                                  ->whereOr('config_name', 'like', '%默认演示%')
+                                  ->whereOr('config_name', 'like', '%系统兜底%')
+                                  ->whereOr('config_name', 'like', '%兜底%')
+                                  ->whereOr('config_name', 'like', '%fallback%');
+                            })
+                            ->field('id,config_name,lottery_amount,config_data')
+                            ->order('id desc')
+                            ->limit(1)
+                            ->select();
+                        if (is_array($fallbackList) && count($fallbackList) > 0) {
+                            $profitConfigList = [$fallbackList[0]];
+                        }
+                    } catch (\Throwable $ignore) { /* 兜底查询失败时保持空 */ }
+                }
+            }
             
             // 地区选择所需的省市区列表（仅根据权限提供可选项）
             $provinceList = $this->getProvinceList();
@@ -1012,6 +1076,13 @@ class Device extends Backend
                 ->field('id,config_name,lottery_amount,config_data')
                 ->order('id desc')
                 ->select();
+            // 过滤演示/兜底类配置，避免初始渲染出现“默认演示”或“系统演示模板”
+            if (is_array($profitConfigList)) {
+                $profitConfigList = array_values(array_filter($profitConfigList, function($cfg){
+                    $name = isset($cfg['config_name']) ? $cfg['config_name'] : '';
+                    return !(preg_match('/(默认演示|系统演示|演示模板|系统兜底|兜底|fallback)/i', $name));
+                }));
+            }
             
             // 处理分润配置IDs
             $profitConfigIds = [];

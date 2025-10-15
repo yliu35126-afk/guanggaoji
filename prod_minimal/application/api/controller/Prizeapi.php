@@ -67,32 +67,36 @@ class Prizeapi extends Api
             // 调试设备允许不绑定分润配置（开发联调用）
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
 
-            // 检查设备是否绑定了分润配置（非调试设备严格校验）
-            // 放宽校验：允许设备未绑定时按指定配置ID返回奖品（非调试设备亦可），仅记录警告日志
-            if (empty($device['profit_config_ids']) && !$isDebugDevice) {
-                \think\Log::warning('设备 ' . $device_id . ' 未绑定任何分润配置，已按指定 config_id=' . $config_id . ' 返回奖品');
-            }
-
-            // 解析分润配置ID数组（调试设备无此字段也可继续）
+            // 解析分润配置ID数组
             $profitConfigIds = [];
             if (!empty($device['profit_config_ids'])) {
                 $profitConfigIds = json_decode($device['profit_config_ids'], true);
             }
-            if (empty($profitConfigIds) && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备分润配置格式异常，无法获取奖品', 'data' => null]);
-            }
-
-            // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
-            $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
-            if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
-                \think\Log::warning('设备 ' . $device_id . ' 未绑定指定分润配置ID ' . $config_id . '，允许放宽返回以保障前端可用');
-            }
+            $hasBinding = is_array($profitConfigIds) && !empty($profitConfigIds);
 
             // 获取指定分润配置中的奖品数据
             $profitConfig = \think\Db::name('profit_config')->where('id', $config_id)->find();
             
             if (!$profitConfig || empty($profitConfig['config_data'])) {
                 return json(['code' => 0, 'msg' => '指定分润配置数据异常，无法获取奖品', 'data' => null]);
+            }
+
+            // 绑定校验与默认规则
+            if ($hasBinding) {
+                $profitConfigIdsInt = array_map('intval', (array)$profitConfigIds);
+                if (!in_array(intval($config_id), $profitConfigIdsInt) && !$isDebugDevice) {
+                    return json(['code' => 0, 'msg' => '该分润配置不属于此设备', 'data' => null]);
+                }
+            } else if (!$isDebugDevice) {
+                // 未绑定：仅允许默认配置
+                $isDefault = false;
+                if (!empty($profitConfig['config_data'])) {
+                    try { $cfg = json_decode($profitConfig['config_data'], true) ?: []; } catch (\Throwable $e) { $cfg = []; }
+                    $isDefault = isset($cfg['isDefault']) && $cfg['isDefault'];
+                }
+                if (!$isDefault) {
+                    return json(['code' => 0, 'msg' => '设备未绑定分润配置，仅允许默认配置访问', 'data' => null]);
+                }
             }
 
             // 解析配置中的奖品数据

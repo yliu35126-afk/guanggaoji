@@ -20,7 +20,7 @@ use think\Request;
  */
 class Device extends Api
 {
-    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitconfigdetail', 'currentConfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery', 'heartbeat'];
+    protected $noNeedLogin = ['register', 'info', 'devicelist', 'startgame', 'init', 'updateLocation', 'profitconfig', 'profitconfigdetail', 'currentConfig', 'setCurrentConfig', 'profitprizes', 'shareContent', 'smartLottery', 'roundLottery', 'randomLottery', 'heartbeat'];
     protected $noNeedRight = ['*'];
 
     /**
@@ -920,47 +920,28 @@ class Device extends Api
                 ->find();
             
             if (!$device) {
-                // 设备不存在：尝试回退到系统兜底设备 DEV_TEST_DEFAULT
-                $fallback = \think\Db::name('device')
-                    ->where('device_id', 'DEV_TEST_DEFAULT')
-                    ->field('device_id, profit_config_ids')
-                    ->find();
-
-                if ($fallback) {
-                    $lotteryAmounts = [];
-                    if (!empty($fallback['profit_config_ids'])) {
-                        $profitConfigIds = json_decode($fallback['profit_config_ids'], true);
-                        if (is_array($profitConfigIds) && !empty($profitConfigIds)) {
-                            $profitConfigs = \think\Db::name('profit_config')
-                                ->where('id', 'in', $profitConfigIds)
-                                ->where('status', 1)
-                                ->field('lottery_amount')
-                                ->order('lottery_amount asc')
-                                ->select();
-                            foreach ($profitConfigs as $config) {
-                                $lotteryAmounts[] = floatval($config['lottery_amount']);
-                            }
-                        }
+                // 设备不存在：返回全局“设为默认”的价位列表
+                $defaultConfigs = \think\Db::name('profit_config')
+                    ->where('status', 1)
+                    ->field('id, lottery_amount, config_data')
+                    ->order('lottery_amount asc')
+                    ->select();
+                $lotteryAmounts = [];
+                foreach ($defaultConfigs as $cfg) {
+                    $isDefault = false;
+                    if (!empty($cfg['config_data'])) {
+                        try { $data = json_decode($cfg['config_data'], true) ?: []; } catch (\Throwable $e) { $data = []; }
+                        $isDefault = isset($data['isDefault']) && $data['isDefault'];
                     }
-                    return json([
-                        'code' => 1,
-                        'msg' => '设备未配置，已使用系统兜底设备DEV_TEST_DEFAULT的分润配置',
-                        'time' => time(),
-                        'data' => [
-                            'device_id' => $fallback['device_id'],
-                            'lottery_amounts' => $lotteryAmounts
-                        ]
-                    ]);
+                    if ($isDefault) { $lotteryAmounts[] = floatval($cfg['lottery_amount']); }
                 }
-
-                // 未找到兜底设备时，返回空配置
                 return json([
                     'code' => 1,
-                    'msg' => '设备未配置，且兜底设备不存在，返回空配置',
+                    'msg' => '设备未找到，返回全局默认价位',
                     'time' => time(),
                     'data' => [
                         'device_id' => $deviceId,
-                        'lottery_amounts' => []
+                        'lottery_amounts' => $lotteryAmounts
                     ]
                 ]);
             }
@@ -984,7 +965,25 @@ class Device extends Api
                     }
                 }
             }
-            
+            // 若设备存在但未绑定：返回全局“设为默认”的价位列表
+            if (empty($lotteryAmounts)) {
+                try {
+                    $defaultConfigs = \think\Db::name('profit_config')
+                        ->where('status', 1)
+                        ->field('id, lottery_amount, config_data')
+                        ->order('lottery_amount asc')
+                        ->select();
+                    foreach ($defaultConfigs as $cfg) {
+                        $isDefault = false;
+                        if (!empty($cfg['config_data'])) {
+                            try { $data = json_decode($cfg['config_data'], true) ?: []; } catch (\Throwable $e) { $data = []; }
+                            $isDefault = isset($data['isDefault']) && $data['isDefault'];
+                        }
+                        if ($isDefault) { $lotteryAmounts[] = floatval($cfg['lottery_amount']); }
+                    }
+                } catch (\Throwable $e) { /* noop */ }
+            }
+
             return json([
                 'code' => 1,
                 'msg' => '获取成功',
@@ -1056,47 +1055,44 @@ class Device extends Api
         try {
             // 如果指定了config_id，优先使用config_id查询
             if (!empty($configId)) {
-                // 验证该配置是否属于该设备
+                // 加载设备信息
                 $device = \think\Db::name('device')
                     ->where('device_id', $deviceId)
                     ->field('device_id, profit_config_ids, is_debug')
                     ->find();
-                    
                 if (!$device) {
-                    return json([
-                        'code' => 0,
-                        'msg' => '设备不存在',
-                        'time' => time(),
-                        'data' => null
-                    ]);
+                    return json(['code' => 0, 'msg' => '设备不存在', 'time' => time(), 'data' => null]);
                 }
-                
-                $profitConfigIds = json_decode($device['profit_config_ids'], true);
-                $profitConfigIdsInt = is_array($profitConfigIds) ? array_map('intval', $profitConfigIds) : [];
-                $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
-                if (!in_array(intval($configId), $profitConfigIdsInt) && !$isDebugDevice) {
-                    return json([
-                        'code' => 0,
-                        'msg' => '该分润配置不属于此设备，请先在设备管理绑定；测试设备可使用0.01专区默认配置',
-                        'time' => time(),
-                        'data' => null
-                    ]);
-                }
-                
-                // 直接根据config_id查询配置
+
+                // 查询指定配置
                 $targetConfig = \think\Db::name('profit_config')
                     ->where('id', $configId)
                     ->where('status', 1)
                     ->field('id, config_name, lottery_amount, config_data')
                     ->find();
-                    
                 if (!$targetConfig) {
-                    return json([
-                        'code' => 0,
-                        'msg' => '分润配置不存在或已禁用',
-                        'time' => time(),
-                        'data' => null
-                    ]);
+                    return json(['code' => 0, 'msg' => '分润配置不存在或已禁用', 'time' => time(), 'data' => null]);
+                }
+
+                // 绑定校验与默认回退策略
+                $profitConfigIds = json_decode($device['profit_config_ids'], true);
+                $isDebugDevice = !empty($device['is_debug']) && intval($device['is_debug']) === 1;
+                $hasBinding = is_array($profitConfigIds) && !empty($profitConfigIds);
+                if ($hasBinding) {
+                    $profitConfigIdsInt = array_map('intval', $profitConfigIds);
+                    if (!in_array(intval($configId), $profitConfigIdsInt) && !$isDebugDevice) {
+                        return json(['code' => 0, 'msg' => '该分润配置不属于此设备，请在设备管理中绑定后再使用', 'time' => time(), 'data' => null]);
+                    }
+                } else if (!$isDebugDevice) {
+                    // 设备未绑定：仅允许访问被标记为默认的配置
+                    $isDefault = false;
+                    if (!empty($targetConfig['config_data'])) {
+                        try { $cfgData = json_decode($targetConfig['config_data'], true) ?: []; } catch (\Throwable $e) { $cfgData = []; }
+                        $isDefault = isset($cfgData['isDefault']) && $cfgData['isDefault'];
+                    }
+                    if (!$isDefault) {
+                        return json(['code' => 0, 'msg' => '设备未绑定分润配置，仅允许默认配置访问', 'time' => time(), 'data' => null]);
+                    }
                 }
             } else {
                 // 原有逻辑：通过抽奖金额查找
@@ -1141,23 +1137,26 @@ class Device extends Api
                 }
                 
                 if (!$targetConfig) {
-                    // 回退：尝试使用系统兜底设备 DEV_TEST_DEFAULT 的绑定分润配置
-                    $fallbackDevice = \think\Db::name('device')
-                        ->where('device_id', 'DEV_TEST_DEFAULT')
-                        ->field('profit_config_ids')
-                        ->find();
-                    if (!empty($fallbackDevice) && !empty($fallbackDevice['profit_config_ids'])) {
-                        $fallbackIds = json_decode($fallbackDevice['profit_config_ids'], true);
-                        if (is_array($fallbackIds) && !empty($fallbackIds)) {
-                            $fallbackConfig = \think\Db::name('profit_config')
-                                ->where('id', 'in', $fallbackIds)
-                                ->where('lottery_amount', $lotteryAmount)
-                                ->where('status', 1)
-                                ->field('id, config_name, lottery_amount, config_data')
-                                ->find();
-                            if ($fallbackConfig) {
-                                $targetConfig = $fallbackConfig; // 使用兜底配置继续后续奖品解析
+                    // 新规则：设备未绑定时可按同价位的全局默认配置访问；已绑定则不回退
+                    $deviceHasBinding = false;
+                    if (!empty($device['profit_config_ids'])) {
+                        $ids = json_decode($device['profit_config_ids'], true);
+                        $deviceHasBinding = is_array($ids) && !empty($ids);
+                    }
+                    if (!$deviceHasBinding) {
+                        $candidates = \think\Db::name('profit_config')
+                            ->where('status', 1)
+                            ->where('lottery_amount', $lotteryAmount)
+                            ->field('id, config_name, lottery_amount, config_data')
+                            ->order('id desc')
+                            ->select();
+                        foreach ($candidates as $cfg) {
+                            $isDefault = false;
+                            if (!empty($cfg['config_data'])) {
+                                try { $data = json_decode($cfg['config_data'], true) ?: []; } catch (\Throwable $e) { $data = []; }
+                                $isDefault = isset($data['isDefault']) && $data['isDefault'];
                             }
+                            if ($isDefault) { $targetConfig = $cfg; break; }
                         }
                     }
 
@@ -1265,6 +1264,8 @@ class Device extends Api
                     }
                 }
             }
+
+            // 移除对系统演示模板（config_id=26）的兜底，遵循“绑定优先，默认仅在清空绑定时展示”
             
             return json([
                 'code' => 1,
@@ -1475,6 +1476,8 @@ class Device extends Api
                     }
                     $boundIds = is_array($ids) ? array_values(array_unique(array_map('intval', $ids))) : [];
                 }
+                // 保留运行时记录的手动选择；仅在后续校验判定无效时再走兜底/默认逻辑
+
                 $cfgRow = \think\Db::name('profit_config')
                     ->where('id', $currentCid)
                     ->where('status', 'in', [1, 'normal'])
@@ -1516,9 +1519,29 @@ class Device extends Api
                     }
 
                     if (is_array($ids) && count($ids) > 0) {
-                        // 智能选择：优先选择奖品数量≥16的启用配置；若全部不足则选择第一个启用配置
+                        // 优先默认：若绑定列表中存在 isDefault，则选择“最近设为默认”的那一个
                         $config = null;
                         $fallbackEnabled = null;
+                        $defaults = [];
+                        foreach ($ids as $cid) {
+                            $cfg = \think\Db::name('profit_config')
+                                ->where('id', intval($cid))
+                                ->where('status', 'in', [1, 'normal'])
+                                ->field('id, config_name, lottery_amount, config_data, updatetime')
+                                ->find();
+                            if ($cfg && !empty($cfg['config_data'])) {
+                                try { $cfgData = json_decode($cfg['config_data'], true) ?: []; } catch (\Throwable $e) { $cfgData = []; }
+                                if (!empty($cfgData['isDefault'])) { $defaults[] = $cfg; }
+                            }
+                        }
+                        if (!empty($defaults)) {
+                            usort($defaults, function($a, $b){
+                                return intval($b['updatetime'] ?? 0) <=> intval($a['updatetime'] ?? 0);
+                            });
+                            $config = $defaults[0];
+                        }
+
+                        // 若没有默认，则智能选择：优先选择奖品数量≥16的启用配置；若全部不足则选择第一个启用配置
                         foreach ($ids as $cid) {
                             $cfg = \think\Db::name('profit_config')
                                 ->where('id', intval($cid))
@@ -1533,7 +1556,7 @@ class Device extends Api
                                     if (isset($cfgData['prizes']['merchant']['data']) && is_array($cfgData['prizes']['merchant']['data'])) { $count += count($cfgData['prizes']['merchant']['data']); }
                                     if (isset($cfgData['prizes']['supplier']['data']) && is_array($cfgData['prizes']['supplier']['data'])) { $count += count($cfgData['prizes']['supplier']['data']); }
                                 }
-                                if ($count >= 16) { $config = $cfg; break; }
+                                if (!$config && $count >= 16) { $config = $cfg; break; }
                             }
                         }
 
@@ -1563,6 +1586,84 @@ class Device extends Api
             return json(['code' => 1, 'msg' => '获取成功', 'time' => time(), 'data' => $data]);
         } catch (\Exception $e) {
             return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'time' => time(), 'data' => null]);
+        }
+    }
+
+    /**
+     * 设备级设置当前APP展示的分润配置（不影响全局默认）
+     * POST /api/device/setCurrentConfig
+     * 参数：device_id, config_id
+     */
+    public function setCurrentConfig()
+    {
+        $deviceId = $this->request->param('device_id', '');
+        $configId = intval($this->request->param('config_id', 0));
+
+        if (empty($deviceId)) {
+            return json(['code' => 0, 'msg' => '设备ID不能为空', 'time' => time(), 'data' => null]);
+        }
+        if ($configId <= 0) {
+            return json(['code' => 0, 'msg' => '配置ID不合法', 'time' => time(), 'data' => null]);
+        }
+
+        try {
+            // 校验设备存在
+            $device = \think\Db::name('device')->where('device_id', $deviceId)->field('device_id, profit_config_ids')->find();
+            if (!$device) {
+                return json(['code' => 0, 'msg' => '设备不存在', 'time' => time(), 'data' => null]);
+            }
+
+            // 校验配置属于设备的已绑定集合
+            $boundIds = [];
+            if (!empty($device['profit_config_ids'])) {
+                $raw = $device['profit_config_ids'];
+                $ids = @json_decode($raw, true);
+                if (!is_array($ids) || empty($ids)) {
+                    $raw = trim((string)$raw);
+                    if ($raw !== '') {
+                        $parts = preg_split('/[\s,，]+/', $raw);
+                        $ids = array_filter(array_map(function($v){
+                            $n = intval($v);
+                            return $n > 0 ? $n : null;
+                        }, $parts));
+                        $ids = array_values(array_unique($ids));
+                    } else {
+                        $ids = [];
+                    }
+                }
+                $boundIds = is_array($ids) ? array_values(array_unique(array_map('intval', $ids))) : [];
+            }
+            if (!in_array($configId, $boundIds, true)) {
+                return json(['code' => 0, 'msg' => '该配置未绑定到该设备，无法设置为当前展示', 'time' => time(), 'data' => null]);
+            }
+
+            // 校验配置有效，读取必要信息
+            $cfg = \think\Db::name('profit_config')
+                ->where('id', $configId)
+                ->where('status', 'in', [1, 'normal'])
+                ->field('id, config_name, lottery_amount')
+                ->find();
+            if (!$cfg) {
+                return json(['code' => 0, 'msg' => '配置不可用或已下架', 'time' => time(), 'data' => null]);
+            }
+
+            // 写入运行时记录（仅设备维度），不改动全局默认标记
+            $runtimePath = defined('RUNTIME_PATH') ? RUNTIME_PATH : (defined('ROOT_PATH') ? ROOT_PATH . 'runtime' . DIRECTORY_SEPARATOR : __DIR__ . '/../../../runtime/');
+            $storeDir = rtrim($runtimePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'current_config';
+            if (!is_dir($storeDir)) { @mkdir($storeDir, 0777, true); }
+            $filePath = $storeDir . DIRECTORY_SEPARATOR . 'device_' . md5((string)$deviceId) . '.json';
+            $payload = [
+                'device_id' => $deviceId,
+                'config_id' => intval($cfg['id']),
+                'config_name' => (string)$cfg['config_name'],
+                'lottery_amount' => isset($cfg['lottery_amount']) ? (float)$cfg['lottery_amount'] : null,
+                'updated_at' => time(),
+            ];
+            @file_put_contents($filePath, json_encode($payload, JSON_UNESCAPED_UNICODE));
+
+            return json(['code' => 1, 'msg' => '已设置为设备当前展示（不影响全局默认）', 'time' => time(), 'data' => $payload]);
+        } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '设置失败：' . $e->getMessage(), 'time' => time(), 'data' => null]);
         }
     }
 

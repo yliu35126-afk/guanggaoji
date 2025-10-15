@@ -1016,6 +1016,20 @@ class Prize extends Backend
                 ->field('id, config_name, lottery_amount, config_data')
                 ->order('lottery_amount ASC')
                 ->select();
+
+            // 过滤演示/兜底类配置，避免在下拉列表造成混淆
+            // 规则：名称命中“默认演示/兜底/fallback”的配置不参与下拉展示
+            if (is_array($configs) && !empty($configs)) {
+                $filtered = [];
+                foreach ($configs as $cfg) {
+                    $name = isset($cfg['config_name']) ? $cfg['config_name'] : '';
+                    if (preg_match('/(默认演示|兜底|fallback)/i', $name)) {
+                        continue;
+                    }
+                    $filtered[] = $cfg;
+                }
+                $configs = $filtered;
+            }
             
             // 为每个配置添加产品数量统计（改为按“活动价自动归集”规则统计，避免仅靠 profit_config_id 导致口径不准）
             foreach ($configs as &$config) {
