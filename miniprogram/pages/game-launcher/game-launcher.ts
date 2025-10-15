@@ -1174,17 +1174,20 @@ Page({
 
   // 发送启动抽奖消息
   sendStartLottery() {
-    const lotteryMessage = {
+    const lotteryMessage: any = {
       device_id: this.data.deviceCode,
       // 优先使用Socket会话ID，以确保服务端能点对点回推
       user_id: this.data.userSocketId || this.data.userId,
       openid: this.data.openid, // 使用data中的OpenID
       game_type: this.data.gameType,
-      config_id: this.data.profitConfigId || 5, // 分润配置ID，默认为5
       lottery_type: 1, // 抽奖类型，默认为1
       user_name: this.data.userId, // 用户昵称/姓名（展示用）
       order_id: this.data.orderId // 指定已支付订单ID，提升匹配准确性
     };
+    // 仅在存在有效配置ID时才传递，避免与设备不匹配
+    if (this.data.profitConfigId) {
+      lotteryMessage.config_id = this.data.profitConfigId;
+    }
     
     // 立即进入“等待结果”状态，防止在弱网下出现空白
     this.setData({
@@ -1294,7 +1297,8 @@ Page({
           this.setData({
             paymentTime: formattedTime || this.data.paymentTime,
             orderAmount: parseFloat(data.amount || this.data.paymentAmount) || this.data.orderAmount,
-            profitConfigId: (data.config_id || this.data.profitConfigId || 5) + ''
+            // 使用服务器返回的配置ID；若无则不默认兜底，避免错误绑定
+            profitConfigId: (data.config_id ? String(data.config_id) : (this.data.profitConfigId ? String(this.data.profitConfigId) : ''))
           });
 
           this.addLog('✅ 已确认支付成功，准备连接设备并发起抽奖');

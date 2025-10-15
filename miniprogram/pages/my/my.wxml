@@ -85,8 +85,8 @@
         <view wx:for="{{withdrawRecords}}" wx:key="index" class="withdraw-item">
           <view class="withdraw-item-header">
             <text class="withdraw-amount">¥{{item.amount || '0.00'}}</text>
-            <text class="withdraw-status {{item.status === 'WAIT_USER_CONFIRM' ? 'pending' : item.status === 'SUCCESS' ? 'success' : 'failed'}}">
-              {{item.status === 'WAIT_USER_CONFIRM' ? '待确认' : item.status === 'SUCCESS' ? '已到账' : '失败'}}
+            <text class="withdraw-status {{ item.status === 'WAIT_USER_CONFIRM' ? 'pending' : (item.status === 'SUCCESS' ? 'success' : (item.status === 'PENDING' ? 'pending' : (item.status === 'CANCELLED' ? 'cancelled' : 'failed'))) }}">
+              {{ item.status_text || (item.status === 'WAIT_USER_CONFIRM' ? '待确认' : (item.status === 'SUCCESS' ? '已到账' : (item.status === 'PENDING' ? '处理中' : (item.status === 'CANCELLED' ? '已取消' : '失败')))) }}
             </text>
           </view>
           
@@ -94,6 +94,15 @@
             <text class="withdraw-time">{{item.create_time}}</text>
             <text class="withdraw-id">提现单号：{{item.withdraw_id}}</text>
             <text class="withdraw-trade" wx:if="{{item.trade_no}}">交易号：{{item.trade_no}}</text>
+
+            <!-- 未完成原因展示（原“失败原因”） -->
+            <text class="withdraw-reason" wx:if="{{item.status === 'FAILED' && (item.fail_reason || item.remark)}}">
+              未完成原因：{{item.fail_reason || item.remark}}
+            </text>
+            <!-- 待确认提示 -->
+            <text class="withdraw-tip" wx:if="{{item.status === 'WAIT_USER_CONFIRM'}}">
+              请在微信弹窗中确认收款，24小时内未确认将自动关闭
+            </text>
 
           </view>
           

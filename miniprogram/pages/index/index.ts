@@ -37,7 +37,9 @@ Page({
     isLoggedIn: false,
     showLoginCard: true,
     isRelease: false,
-    deviceId: '', // 新增，保存扫码或参数传入的device_id
+    deviceId: '', // 真实设备码：用于显示与分享路径（不被兜底覆盖）
+    originalDeviceId: '', // 原始扫码真实设备码：用于支付请求
+    uiDeviceId: '', // UI用设备码：用于金额/奖品/分享内容请求，可兜底
     lotteryAmount: 100, // 默认金额，单位分
     showAmountSelector: false, // 是否显示金额选择器
     availableAmounts: [] as number[], // 可选金额列表
@@ -71,13 +73,13 @@ Page({
     // 处理扫码进入的参数
     this.handleScanParams(options);
 
-    // 全局兜底：若 deviceId 为空，使用 DEV_TEST_DEFAULT；若非空则做一次配置可用性校验
+    // 若未检测到真实设备码，仅用于UI兜底（不影响支付设备展示与绑定）
     if (!this.data.deviceId || String(this.data.deviceId).trim() === '') {
       const fallbackId = 'DEV_TEST_DEFAULT';
-      this.setData({ deviceId: fallbackId });
-      console.warn('⚙️ 使用系统兜底设备 DEV_TEST_DEFAULT');
+      this.setData({ uiDeviceId: fallbackId });
+      console.warn('⚙️ UI使用系统兜底设备 DEV_TEST_DEFAULT（支付设备为空时仅兜底展示）');
     } else {
-      // 校验当前设备是否已配置，若未配置则回退到兜底设备
+      // 校验当前设备配置可用性，必要时仅更新 UI 用设备码，不覆盖真实设备码
       this.ensureFallbackDeviceIfNeeded();
     }
     
@@ -126,22 +128,25 @@ Page({
       if (env && env.IS_ONLINE) {
         console.warn('线上环境未检测到扫码参数，不使用临时设备码');
       } else {
-        deviceId = 'DEV_107E8AF6ABC78E5B';
-        console.log('未检测到扫码参数，使用临时设备码:', deviceId);
+        deviceId = 'DEV_TEST_DEFAULT';
+        console.log('未检测到扫码参数，使用系统兜底设备码:', deviceId);
       }
     }
-    this.setData({ deviceId });
+    this.setData({ deviceId, originalDeviceId: deviceId, uiDeviceId: deviceId });
     console.log('检测到设备ID:', deviceId);
     
     // 保存设备码到全局和本地存储
     app.globalData.currentDeviceCode = deviceId;
     wx.setStorageSync('currentDeviceCode', deviceId);
     wx.setStorageSync('deviceCode', deviceId); // 兼容性
+    // 额外保存原始扫码设备码，避免被兜底逻辑覆盖
+    app.globalData.scannedDeviceCode = deviceId;
+    wx.setStorageSync('scannedDeviceCode', deviceId);
     console.log('设备码已保存到存储:', deviceId);
     
-    // 获取设备分享内容（线上环境要求必须有有效设备码）
-    if (deviceId) {
-      this.getShareContent(deviceId);
+    // 获取设备分享内容（线上环境要求必须有有效设备码）：仅使用 UI 设备码
+    if (this.data.uiDeviceId) {
+      this.getShareContent(this.data.uiDeviceId);
     } else {
       console.warn('设备码为空，跳过分享内容获取');
     }
@@ -150,8 +155,7 @@ Page({
   // 校验当前设备是否有可用分润配置；如无则切换到兜底设备
   ensureFallbackDeviceIfNeeded() {
     const request = require('../../utils/request.js');
-    const app = getApp();
-    const currentId = String(this.data.deviceId || '').trim();
+    const currentId = String(this.data.uiDeviceId || this.data.deviceId || '').trim();
     if (!currentId) { return; }
 
     request.request({
@@ -180,17 +184,15 @@ Page({
           .map((v) => Number(v))
           .filter((v) => !isNaN(v) && v > 0);
         if (!normalized.length) {
-          // 仅在非线上环境才切换到测试兜底设备
+          // 仅在非线上环境才切换到测试兜底设备（仅影响 UI 请求）
           const env = require('../../config/environment.js');
           if (!env || !env.IS_ONLINE) {
             if (currentId !== 'DEV_TEST_DEFAULT') {
-              console.warn('当前设备未配置分润，切换兜底设备 DEV_TEST_DEFAULT');
+              console.warn('当前设备未配置分润，UI改用兜底设备 DEV_TEST_DEFAULT（支付仍用真实设备）');
               const fallbackId = 'DEV_TEST_DEFAULT';
-              this.setData({ deviceId: fallbackId });
-              app.globalData.currentDeviceCode = fallbackId;
-              wx.setStorageSync('currentDeviceCode', fallbackId);
-              wx.setStorageSync('deviceCode', fallbackId);
-              // 更新分享内容为兜底设备
+              // 仅更新 UI 用设备码，不覆盖真实设备码与支付设备码
+              this.setData({ uiDeviceId: fallbackId });
+              // 更新分享内容为兜底设备（不影响分享路径携带真实设备）
               this.getShareContent(fallbackId).catch(() => {});
             }
           } else {
@@ -404,7 +406,7 @@ Page({
 
   // 获取可选金额
   getAvailableAmounts() {
-    if (!this.data.deviceId) {
+    if (!this.data.uiDeviceId && !this.data.deviceId) {
       wx.showToast({ title: '未检测到设备码', icon: 'none' });
       return;
     }
@@ -415,7 +417,7 @@ Page({
     request.request({
       url: config.api.getDeviceConfig,
       method: 'GET',
-      data: { device_id: this.data.deviceId },
+      data: { device_id: this.data.uiDeviceId || this.data.deviceId },
       needAuth: false
     }).then((res: any) => {
       wx.hideLoading();
@@ -444,16 +446,11 @@ Page({
         // 去重 + 排序（升序，展示友好）
         amounts = Array.from(new Set(amounts as number[])).sort((a: number, b: number) => a - b);
         if (!amounts || amounts.length === 0) {
-          // 若当前设备无配置，自动切换到兜底设备并重试一次
-          if (this.data.deviceId !== 'DEV_TEST_DEFAULT') {
+          // 若当前设备无配置，UI 自动切换兜底设备并重试一次（不影响支付与真实设备显示）
+          if ((this.data.uiDeviceId || this.data.deviceId) !== 'DEV_TEST_DEFAULT') {
             const fallbackId = 'DEV_TEST_DEFAULT';
-            console.warn('金额为空，切换兜底设备并重试:', fallbackId);
-            this.setData({ deviceId: fallbackId });
-            const app = getApp();
-            app.globalData.currentDeviceCode = fallbackId;
-            wx.setStorageSync('currentDeviceCode', fallbackId);
-            wx.setStorageSync('deviceCode', fallbackId);
-            // 重试一次
+            console.warn('金额为空，UI切换兜底设备并重试:', fallbackId);
+            this.setData({ uiDeviceId: fallbackId });
             this.getAvailableAmounts();
             return;
           }
@@ -492,7 +489,7 @@ Page({
 
   // 获取指定金额的奖品信息
   getPrizesForAmount(amount: number) {
-    if (!this.data.deviceId) {
+    if (!this.data.uiDeviceId && !this.data.deviceId) {
       console.error('设备ID为空，无法获取奖品信息');
       return;
     }
@@ -504,7 +501,7 @@ Page({
         url: config.apiUrl + config.api.getDevicePrizes,
         method: 'GET',
         data: {
-          device_id: this.data.deviceId,
+          device_id: this.data.uiDeviceId || this.data.deviceId,
           lottery_amount: amount
         },
       success: (res: any) => {
@@ -640,8 +637,11 @@ Page({
         if ((orderData as any).isTest || (typeof orderData.package === 'string' && orderData.package.indexOf('test') !== -1)) {
           wx.showToast({ title: '测试模式：已确认支付', icon: 'success' });
           setTimeout(() => {
+            const configIdForNav = (this.data.uiDeviceId && this.data.deviceId && this.data.uiDeviceId === this.data.deviceId)
+              ? (this.data.configId || '')
+              : '';
             wx.navigateTo({
-              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${this.data.configId || ''}`
+              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${configIdForNav}`
             });
           }, 1200);
           return;
@@ -658,8 +658,11 @@ Page({
         if (!orderData.timeStamp || !orderData.nonceStr || !orderData.package || !orderData.paySign) {
           wx.showToast({ title: '支付参数缺失，自动按测试模式处理', icon: 'none' });
           setTimeout(() => {
+            const configIdForNav = (this.data.uiDeviceId && this.data.deviceId && this.data.uiDeviceId === this.data.deviceId)
+              ? (this.data.configId || '')
+              : '';
             wx.navigateTo({
-              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId || ''}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${String(Date.now()/1000)}&configId=${this.data.configId || ''}`
+              url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId || ''}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${String(Date.now()/1000)}&configId=${configIdForNav}`
             });
           }, 1200);
           return;
@@ -683,8 +686,11 @@ Page({
               success: () => {
                 // 支付成功后跳转到游戏启动器（抽奖页面）
                 setTimeout(() => {
+                  const configIdForNav = (this.data.uiDeviceId && this.data.deviceId && this.data.uiDeviceId === this.data.deviceId)
+                    ? (this.data.configId || '')
+                    : '';
                   wx.navigateTo({
-                    url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${this.data.configId || ''}`
+                    url: `/pages/game-launcher/game-launcher?orderId=${orderData.orderId}&amount=${(this.data.lotteryAmount / 100).toFixed(2)}&paymentTime=${orderData.timeStamp}&configId=${configIdForNav}`
                   });
                 }, 1500);
               }
@@ -747,11 +753,25 @@ Page({
 
         // 获取设备码
         const app = getApp();
-        const deviceCode = app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
+        // 优先使用原始扫码设备码，避免被兜底逻辑覆盖
+        const deviceCode = this.data.originalDeviceId || app.globalData.scannedDeviceCode || wx.getStorageSync('scannedDeviceCode') || app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
 
         console.log('准备发起支付请求，金额:', amount, '分 (', (amount/100).toFixed(2), '元)');
         console.log('设备码:', deviceCode);
         console.log('请求URL:', config.apiUrl + config.api.createPayOrder);
+
+        // 构造下单参数：仅当 UI 设备与真实设备一致时才传递 config_id，避免设备与配置不匹配
+        const payload: any = {
+          amount: amount, // 单位分
+          body: '抽奖支付', // 商品描述
+          user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
+          device_id: deviceCode, // 添加设备码
+          // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
+          force_real: 1
+        };
+        if (this.data.configId && this.data.uiDeviceId && this.data.deviceId && this.data.uiDeviceId === this.data.deviceId) {
+          payload.config_id = this.data.configId;
+        }
 
         wx.request({
           url: config.apiUrl + config.api.createPayOrder,
@@ -760,15 +780,7 @@ Page({
             'Authorization': `Bearer ${authToken}`,
             'Content-Type': 'application/json'
           },
-          data: {
-            amount: amount, // 单位分
-            body: '抽奖支付', // 商品描述
-            user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
-            device_id: deviceCode, // 添加设备码
-            config_id: this.data.configId, // 添加分润配置ID
-            // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
-            force_real: 1
-          },
+          data: payload,
           success: (res: any) => {
             console.log('后端返回数据:', res.data);
             // 如果401，则静默登录续期后重试一次
@@ -919,12 +931,9 @@ Page({
             if (!env || !env.IS_ONLINE) {
               if (deviceId !== 'DEV_TEST_DEFAULT') {
                 const fallbackId = 'DEV_TEST_DEFAULT';
-                console.warn('尝试使用兜底设备获取分享内容:', fallbackId);
-                const app = getApp();
-                this.setData({ deviceId: fallbackId });
-                app.globalData.currentDeviceCode = fallbackId;
-                wx.setStorageSync('currentDeviceCode', fallbackId);
-                wx.setStorageSync('deviceCode', fallbackId);
+                console.warn('尝试使用兜底设备获取分享内容（仅影响UI）:', fallbackId);
+                // 仅更新 UI 用设备码，不覆盖真实/支付设备码
+                this.setData({ uiDeviceId: fallbackId });
                 // 再次请求兜底设备的分享内容
                 wx.request({
                   url: config.apiUrl + config.api.getShareContent,

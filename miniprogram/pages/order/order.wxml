@@ -77,6 +77,11 @@
               中奖：{{orderItem.prizeName}}
             </text>
           </view>
+          <!-- 设备与奖品标识信息 -->
+          <view class="order-meta">
+            <text class="meta-item" wx:if="{{orderItem.device_id}}">设备ID：{{orderItem.device_id}}</text>
+            <text class="meta-item" wx:if="{{orderItem.prize_id && orderItem.prize_id > 0}}">奖品ID：{{orderItem.prize_id}}</text>
+          </view>
         </view>
         <view class="order-right">
           <text class="amount">¥{{orderItem.amount}}</text>
@@ -164,6 +169,14 @@
         <view class="info-row">
           <text class="info-label">创建时间</text>
           <text class="info-value">{{currentOrder.createTime}}</text>
+        </view>
+        <view class="info-row" wx:if="{{currentOrder.device_id}}">
+          <text class="info-label">设备ID</text>
+          <text class="info-value">{{currentOrder.device_id}}</text>
+        </view>
+        <view class="info-row" wx:if="{{currentOrder.prize_id && currentOrder.prize_id > 0}}">
+          <text class="info-label">奖品ID</text>
+          <text class="info-value">{{currentOrder.prize_id}}</text>
         </view>
       </view>
 

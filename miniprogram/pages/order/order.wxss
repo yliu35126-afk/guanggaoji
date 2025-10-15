@@ -247,6 +247,17 @@ text {
   margin-bottom: 8rpx;
 }
 
+.order-meta {
+  margin-top: 8rpx;
+}
+
+.order-meta .meta-item {
+  display: inline-block;
+  font-size: 24rpx;
+  color: #7a7a7a;
+  margin-right: 16rpx;
+}
+
 .product-desc {
   display: block;
   font-size: 26rpx;

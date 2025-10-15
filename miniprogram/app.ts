@@ -324,6 +324,7 @@ App<IAppOption>({
         }
       });
 
+      if (socketTask && typeof (socketTask as any).onError === 'function') {
       socketTask.onError((error) => {
         console.error('❌ WebSocket错误:', error);
         try {
@@ -355,7 +356,9 @@ App<IAppOption>({
           wx.showToast({ title: '设备连接失败', icon: 'none' });
         }
       });
+      }
 
+      if (socketTask && typeof (socketTask as any).onClose === 'function') {
       socketTask.onClose((res) => {
         console.log('🔌 WebSocket连接已关闭:', res);
         try {
@@ -388,6 +391,7 @@ App<IAppOption>({
           }
         }
       });
+      }
 
       // 保存socketTask到全局（在连接打开时会再次设置）
       this.globalData.socketTask = socketTask;
@@ -526,6 +530,8 @@ App<IAppOption>({
 
   // 启动心跳（改为被动模式：仅在收到服务器 ping(2) 时回复 pong(3)）
   startHeartbeat(socketTask: WechatMiniprogram.SocketTask) {
+    // 标记读取以避免 TS6133 未使用参数告警
+    void socketTask;
     // 清除之前的心跳定时器
     if (this.stopHeartbeat) {
       this.stopHeartbeat();

@@ -1,5 +1,5 @@
 // 🎯 三端统一环境配置（线上 / localhost / 局域网）
-// 线上切换控制：设置为 true 将强制走线上版本
+// 线上切换控制：强制线上，所有请求与支付均走线上环境
 const FORCE_ONLINE = true;
 
 // 缓存键名
@@ -55,7 +55,7 @@ function setEnv(mode, ip) {
 
 function resolveMode() {
   // 默认以存储为准（开发默认 localhost），发布版（release）强制使用 online，避免误改导致走测试兜底
-  const stored = getStored(KEY_ENV_MODE, 'online');
+  const stored = getStored(KEY_ENV_MODE, 'localhost');
   let mode = stored;
   try {
     const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
