@@ -9,8 +9,12 @@ const ENV_MODE = (process.env.ENV_MODE || 'prod').trim();
 const WS_PORT = parseInt(process.env.WS_PORT || process.env.PORT || (ENV_MODE === 'local' ? '3001' : '3001'), 10);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const API_PORT = process.env.API_PORT || '8000';
-// 统一使用 api.php 入口；非 local 默认走线上域名
-const API_BASE_URL = process.env.API_BASE_URL || (ENV_MODE === 'local' ? `http://${API_HOST}:${API_PORT}/api.php` : 'https://yiqilishi.com.cn/api.php');
+// 统一使用 index.php/api 入口，避免未配置重写时 404/端口错误
+const API_BASE_URL = process.env.API_BASE_URL || (
+  ENV_MODE === 'local'
+    ? `http://${API_HOST}:${API_PORT}/index.php/api`
+    : 'https://yiqilishi.com.cn/index.php/api'
+);
 
 // 允许通过环境变量追加或覆盖 CORS Origin，用于联调/测试
 const EXTRA_ORIGIN = (process.env.EXTRA_CORS_ORIGIN || '').trim();

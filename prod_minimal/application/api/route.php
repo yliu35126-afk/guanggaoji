@@ -133,6 +133,7 @@ Route::get('lottery/result', 'Lottery/result');           // 获取抽奖结果
 Route::get('lottery/records', 'Lottery/records');         // 获取抽奖记录列表
 Route::get('lottery/stats', 'Lottery/stats');             // 获取抽奖统计信息
 Route::get('lottery/recent', 'Lottery/recent');           // 获取最近抽奖记录
+Route::post('lottery/deviceConfirm', 'Lottery/deviceConfirm'); // 设备启动确认后再开奖（避免提前开奖）
 
 // 二维码生成相关
 Route::post('qrcode/generate', 'Qrcode/generate');        // 通用二维码生成
@@ -152,3 +153,6 @@ Route::get('prizeapi/stats', 'Prizeapi/stats');           // 获取奖品统计
 
 // 奖品供应商相关API路由
 Route::get('jiangpin/getJiangpinList', 'Jiangpin/getJiangpinList'); // 获取供应商奖品列表
+
+// 注意：TP5 版本路由不支持 group()->middleware 写法，此处保持控制器内 Token 校验
+// Pay::create 与 Pay::query 已在方法内自行校验 token，无需在路由层挂载中间件

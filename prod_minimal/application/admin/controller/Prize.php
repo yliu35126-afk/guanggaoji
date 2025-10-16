@@ -1012,7 +1012,7 @@ class Prize extends Backend
             }
             
             $configs = \think\Db::name('profit_config')
-                ->where('status', 1)
+                ->whereIn('status', ['normal', 1])
                 ->field('id, config_name, lottery_amount, config_data')
                 ->order('lottery_amount ASC')
                 ->select();

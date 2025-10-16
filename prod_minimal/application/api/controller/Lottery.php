@@ -66,6 +66,46 @@ class Lottery extends Api
     }
 
     /**
+     * 设备启动确认后开奖入口（防止提前开奖）
+     * POST /api/lottery/deviceConfirm
+     */
+    public function deviceConfirm()
+    {
+        try {
+            $deviceId = $this->request->post('device_id');
+            $userId = $this->request->post('user_id');
+            $configId = $this->request->post('config_id');
+
+            if (!$deviceId || !$userId) {
+                return json(['code' => 0, 'msg' => '参数缺失', 'data' => null]);
+            }
+
+            // 此处仅记录设备确认，真正开奖由设备侧结果回传或其它业务服务触发
+            // 若后续需要服务端开奖，可在此调用对应服务方法
+            try {
+                \app\common\service\BusinessMonitorService::recordEvent(
+                    \app\common\service\BusinessMonitorService::MONITOR_ORDER_STATUS_ABNORMAL,
+                    \app\common\service\BusinessMonitorService::LEVEL_INFO,
+                    '设备启动确认',
+                    '设备 ' . $deviceId . ' 已确认启动，用户 ' . $userId,
+                    0,
+                    $deviceId
+                );
+            } catch (\Throwable $e) {
+                // 记录失败不影响主流程
+            }
+
+            return json(['code' => 1, 'msg' => '抽奖启动中，请等待设备结果', 'data' => [
+                'device_id' => $deviceId,
+                'user_id' => $userId,
+                'config_id' => $configId
+            ]]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '设备确认处理异常: ' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
      * 抽奖结果统一回调（WS改为调用该接口，不直接写库）
      * POST /api.php/lottery/callback
      * 入参（JSON或x-www-form-urlencoded）：
@@ -114,6 +154,41 @@ class Lottery extends Api
                     'prize_name' => $existingPrizeName,
                     'order_status' => intval($order['order_status'] ?? 1)
                 ]]);
+            }
+
+            // 若 prize 属设备绑定配置但订单的 config_id 不一致，则动态修正
+            try {
+                if ($prizeId > 0 && $deviceId !== '') {
+                    $prizeRow = \think\Db::name('prize')->where('id', $prizeId)->field('id, profit_config_id')->find();
+                    $deviceRow = \think\Db::name('device')->where('device_id', $deviceId)->field('device_id, profit_config_ids')->find();
+                    $orderCfgId = intval($order['config_id'] ?? 0);
+                    $newCfgId = 0;
+                    if ($prizeRow) {
+                        $prizeCfgId = intval($prizeRow['profit_config_id'] ?? 0);
+                        if ($deviceRow && !empty($deviceRow['profit_config_ids'])) {
+                            $bindings = json_decode($deviceRow['profit_config_ids'], true);
+                            $bindingsInt = is_array($bindings) ? array_map('intval', $bindings) : [];
+                            if ($prizeCfgId > 0 && in_array($prizeCfgId, $bindingsInt)) {
+                                $newCfgId = $prizeCfgId;
+                            } else if ($orderCfgId > 0 && in_array($orderCfgId, $bindingsInt)) {
+                                $newCfgId = $orderCfgId;
+                            } else if (!empty($bindingsInt)) {
+                                // 兜底为设备绑定的最小ID，避免前后端不一致
+                                sort($bindingsInt);
+                                $newCfgId = intval($bindingsInt[0]);
+                            }
+                        } else if ($prizeCfgId > 0) {
+                            // 设备未绑定时，以奖品所属配置兜底
+                            $newCfgId = $prizeCfgId;
+                        }
+                    }
+                    if ($newCfgId > 0 && $newCfgId !== $orderCfgId) {
+                        \think\Db::name('order')->where('id', $orderId)->update(['config_id' => $newCfgId, 'updatetime' => time()]);
+                        \think\Log::info('[Lottery.callback] 修正订单config_id: order=' . $orderNo . ', from=' . $orderCfgId . ' to=' . $newCfgId . ', device=' . $deviceId . ', prize=' . $prizeId);
+                    }
+                }
+            } catch (\Throwable $e) {
+                \think\Log::warning('[Lottery.callback] 修正订单config_id失败: ' . $e->getMessage());
             }
 
             // 写入抽奖记录表（尽力而为，动态过滤不存在字段）

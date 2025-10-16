@@ -265,8 +265,10 @@ class Orders extends Api
 
         switch ($action) {
             case 'refund':
-                // 只有已支付且未核销的订单才能退款
-                if ($order['pay_status'] !== 'paid') {
+                // 只有已支付且未核销的订单才能退款；
+                // 兼容修复：若订单已退款但退款单号以 TEST-REFUND- 开头（此前测试模式模拟），允许强制真实退款
+                $isTestRefund = isset($order['refund_id']) && is_string($order['refund_id']) && strpos($order['refund_id'], 'TEST-REFUND-') === 0;
+                if ($order['pay_status'] !== 'paid' && !$isTestRefund) {
                     return UnifiedResponse::error('订单支付状态不支持退款');
                 }
                 
@@ -280,7 +282,7 @@ class Orders extends Api
                 }
                 
                 // 调用微信退款API
-                $refundResult = $this->processWechatRefund($order, $reason);
+                $refundResult = $this->processWechatRefund($order, $isTestRefund ? ($reason ?: '修复测试模式退款，强制实退') : $reason);
                 
                 if ($refundResult['success']) {
                     // 使用统一的订单状态服务更新状态

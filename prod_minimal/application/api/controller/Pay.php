@@ -164,6 +164,17 @@ class Pay extends Api
             $verificationCode = $this->generateVerificationCode();
             
             // 保存订单到数据库（使用fa_order表）
+            // 读取设备归属的实体商家ID，确保订单携带商家归属，便于后台过滤与统计
+            $deviceInfo = null; $deviceMerchantId = 0;
+            try {
+                $deviceInfo = Db::name('device')
+                    ->where('device_id', $device_id)
+                    ->field('device_id, shiti_shangjia_id')
+                    ->find();
+                if ($deviceInfo && isset($deviceInfo['shiti_shangjia_id'])) {
+                    $deviceMerchantId = intval($deviceInfo['shiti_shangjia_id']);
+                }
+            } catch (\Throwable $e) { /* ignore */ }
             $orderData = [
                 'order_id' => $orderId,
                 'device_id' => $device_id, // 使用前端传递的设备ID
@@ -177,9 +188,18 @@ class Pay extends Api
                 'prize_id' => 0,
                 'prize_name' => $body,
                 'config_id' => intval($config_id), // 保存分润配置ID
+                'shiti_shangjia_id' => $deviceMerchantId, // 设备归属商家ID（用于后台筛选与统计）
                 'createtime' => time(),
                 'updatetime' => time()
             ];
+
+            // 兼容不同环境的表结构：仅保留 fa_order 表中存在的字段，避免“fields not exists”
+            try {
+                $fields = \think\Db::name('order')->getTableFields();
+                if (!empty($fields)) {
+                    $orderData = array_intersect_key($orderData, array_flip($fields));
+                }
+            } catch (\Throwable $e) { /* ignore */ }
             
             Db::name('order')->insert($orderData);
             
@@ -241,8 +261,7 @@ class Pay extends Api
             Log::error('创建支付订单异常: ' . $e->getMessage());
             $this->writePaymentLog('[create] exception: ' . $e->getMessage());
             Log::error('异常堆栈: ' . $e->getTraceAsString());
-            // 直接抛出异常，让框架处理
-            throw $e;
+            return UnifiedResponse::error('支付下单失败: ' . $e->getMessage());
         }
     }
 
@@ -455,8 +474,7 @@ class Pay extends Api
             Log::error('继续支付订单异常: ' . $e->getMessage());
             $this->writePaymentLog('[repay] exception: ' . $e->getMessage());
             Log::error('异常堆栈: ' . $e->getTraceAsString());
-            // 直接抛出异常，让框架处理
-            throw $e;
+            return UnifiedResponse::error('继续支付失败: ' . $e->getMessage());
         }
     }
 
@@ -1312,6 +1330,7 @@ class Pay extends Api
             'user_id' => $order['user_id'] ?? 0,
             'openid' => $order['openid'] ?? '',
             'amount' => floatval($order['order_amount']),
+            'config_id' => intval($order['config_id'] ?? 0),
             'timestamp' => time()
         ];
 
@@ -1345,7 +1364,7 @@ class Pay extends Api
             return;
         }
 
-        Log::info("成功发送抽奖指令到WebSocket - 设备: {$order['device_id']}, 订单: {$order['order_id']}");
+        Log::info("成功发送抽奖指令到WebSocket - 设备: {$order['device_id']}, 订单: {$order['order_id']}, 配置ID: " . intval($order['config_id'] ?? 0));
     }
 
     /**

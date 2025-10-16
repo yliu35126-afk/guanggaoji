@@ -126,6 +126,7 @@ class Debug extends Api
             'prize_id' => 0,
             'prize_name' => $body,
             'config_id' => intval($configId) ?: 0,
+            'shiti_shangjia_id' => intval($device['shiti_shangjia_id'] ?? 0),
             'createtime' => $now,
             'updatetime' => $now,
         ];

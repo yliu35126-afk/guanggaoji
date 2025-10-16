@@ -67,6 +67,13 @@ class Prizeapi extends Api
             // 调试设备允许不绑定分润配置（开发联调用）
             $isDebugDevice = !empty($device['is_debug']) && (int)$device['is_debug'] === 1;
 
+            // 设备未绑定分润配置时，使用默认演示模板 config_id=26 兜底（小程序需要16格展示）
+            if (empty($device['profit_config_ids'])) {
+                $defaultConfigId = 26;
+                \think\Log::info("[PrizeAPI] device {$device_id} 未绑定分润配置，使用默认展示模板 config_id={$defaultConfigId}");
+                $config_id = $defaultConfigId;
+            }
+
             // 解析分润配置ID数组
             $profitConfigIds = [];
             if (!empty($device['profit_config_ids'])) {
@@ -368,7 +375,9 @@ class Prizeapi extends Api
                 $profitConfigIds = json_decode($device['profit_config_ids'], true);
             }
             if (empty($profitConfigIds) && !$isDebugDevice) {
-                return json(['code' => 0, 'msg' => '该设备分润配置格式异常，无法获取奖品', 'data' => null]);
+                // 放宽处理：设备未配置或字段格式异常时不再直接报错，按传入的 config_id 回退查询奖品
+                \think\Log::warning('设备 ' . $device_id . ' 分润配置字段为空或格式异常，已按指定 config_id=' . $config_id . ' 回退获取奖品');
+                $profitConfigIds = [];
             }
     
             // 检查指定的config_id是否在设备绑定的分润配置中（调试设备放宽校验）
@@ -379,13 +388,21 @@ class Prizeapi extends Api
     
             // 获取指定分润配置中的奖品数据
             $profitConfig = \think\Db::name('profit_config')->where('id', $config_id)->find();
-            
-            if (!$profitConfig || empty($profitConfig['config_data'])) {
-                return json(['code' => 0, 'msg' => '分润配置数据异常，无法获取奖品', 'data' => null]);
+
+            // 分润配置不存在则报错；配置存在但 config_data 为空时不直接报错，走数据库回退逻辑
+            if (!$profitConfig) {
+                return json(['code' => 0, 'msg' => '分润配置不存在', 'data' => null]);
             }
     
             // 解析配置中的奖品数据
-            $configData = json_decode($profitConfig['config_data'], true);
+            // 当 config_data 为空或格式异常时，依然允许后续数据库回退逻辑工作（不再提前返回错误）
+            $configData = [];
+            if (!empty($profitConfig['config_data'])) {
+                $decoded = json_decode($profitConfig['config_data'], true);
+                if (is_array($decoded)) {
+                    $configData = $decoded;
+                }
+            }
             $supplierPrizes = [];
             $merchantPrizes = [];
             // 记录价池金额与配置名称，供前端限制选择与展示
@@ -1042,6 +1059,66 @@ class Prizeapi extends Api
             ]);
 
         } catch (\Exception $e) {
+            return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+
+    /**
+     * 根据设备ID自动获取当前分润配置并返回奖品列表（复用 list_fenrun）
+     * - device_id 必填
+     * - allow_fallback 默认1；strict=0 时允许前端 lottery_amount 覆盖
+     * - 透传 status/source/force_stock/default_stock
+     */
+    public function list_by_device()
+    {
+        try {
+            $device_id = $this->request->param('device_id', '', 'trim');
+            $allowFallback = $this->request->param('allow_fallback', 1, 'intval');
+            $strict = $this->request->param('strict', 1, 'intval');
+            $status = $this->request->param('status', null);
+            $source = $this->request->param('source', null);
+            $forceStock = $this->request->param('force_stock', null);
+            $defaultStock = $this->request->param('default_stock', null);
+
+            if ($device_id === '') {
+                return json(['code' => 0, 'msg' => '缺少必需参数：device_id', 'data' => null]);
+            }
+
+            $cc = (new \app\api\controller\Device())->currentConfig();
+            $ccData = null;
+            if ($cc instanceof \think\response\Json) {
+                $payload = $cc->getData();
+                if (is_array($payload) && isset($payload['data'])) {
+                    $ccData = $payload['data'];
+                }
+            } elseif (is_array($cc)) {
+                $ccData = $cc;
+            }
+
+            if (!is_array($ccData) || empty($ccData['config_id'])) {
+                return json(['code' => 0, 'msg' => '设备未找到当前分润配置', 'data' => null]);
+            }
+
+            $config_id = intval($ccData['config_id']);
+
+            $_GET['device_id'] = $device_id;
+            $_GET['config_id'] = $config_id;
+            $_GET['allow_fallback'] = $allowFallback;
+            if ($status !== null) { $_GET['status'] = $status; }
+            if ($source !== null) { $_GET['source'] = $source; }
+            if ($forceStock !== null) { $_GET['force_stock'] = $forceStock; }
+            if ($defaultStock !== null) { $_GET['default_stock'] = $defaultStock; }
+
+            if (intval($strict) === 0) {
+                $la = $this->request->param('lottery_amount', null);
+                if ($la !== null && $la !== '') {
+                    $_GET['lottery_amount'] = $la;
+                }
+            }
+
+            return $this->list_fenrun();
+        } catch (\Throwable $e) {
             return json(['code' => 0, 'msg' => '获取失败：' . $e->getMessage(), 'data' => null]);
         }
     }

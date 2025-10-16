@@ -431,8 +431,11 @@ class Order extends Backend
             return json(['code' => 0, 'msg' => '订单不存在']);
         }
 
-        // 校验退款条件：已支付、未核销、存在微信交易号
-        if ($order->pay_status !== 'paid') {
+        // 校验退款条件：
+        // 1) 正常路径：已支付、未核销
+        // 2) 兼容修复：已退款但退款单号以 TEST-REFUND- 开头（此前为测试模式模拟），允许强制真实退款
+        $isTestRefund = is_string($order->refund_id ?? '') && strpos($order->refund_id, 'TEST-REFUND-') === 0;
+        if ($order->pay_status !== 'paid' && !$isTestRefund) {
             return json(['code' => 0, 'msg' => '该订单未支付或状态不支持退款']);
         }
         if (intval($order->verification_status) === 1) {
@@ -444,7 +447,7 @@ class Order extends Backend
 
         // 调用微信退款
         try {
-            $refundResult = $this->processWechatRefundAdmin($order, '后台发起退款');
+            $refundResult = $this->processWechatRefundAdmin($order, $isTestRefund ? '后台强制实退（修复测试模式退款）' : '后台发起退款');
             if (!isset($refundResult['success']) || !$refundResult['success']) {
                 $msg = $refundResult['error_msg'] ?? '微信退款失败';
                 return json(['code' => 0, 'msg' => $msg]);

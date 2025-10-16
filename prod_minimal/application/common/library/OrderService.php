@@ -43,7 +43,10 @@ class OrderService
     }
 
     /**
-     * 获取用户可访问的设备ID集合
+     * 获取用户可访问的设备标识集合（device_id 字符串）
+     *
+     * 后台订单表按 device_id（字符串）关联设备，因此此处返回设备的 device_id 字段，
+     * 而不是设备主键 id，避免类型不一致导致订单列表为空。
      *
      * @param int $userId
      * @return array
@@ -61,15 +64,16 @@ class OrderService
             'jiangpin_gongyingshang_id',
         ];
 
-        $ids = [];
+        $deviceIds = [];
         foreach ($fields as $field) {
-            $list = Device::where($field, $userId)->column('id');
+            // 返回设备的 device_id（字符串标识），与订单表字段一致
+            $list = Device::where($field, $userId)->column('device_id');
             if (!empty($list)) {
-                $ids = array_merge($ids, $list);
+                $deviceIds = array_merge($deviceIds, array_filter(array_map('strval', $list)));
             }
         }
-        $ids = array_values(array_unique($ids));
-        return $ids;
+        $deviceIds = array_values(array_unique($deviceIds));
+        return $deviceIds;
     }
 
     /**
@@ -101,19 +105,43 @@ class OrderService
             if ($sessionUserId) {
                 return (int)$sessionUserId;
             }
+            // 兼容某些环境仅存储为数组的情况
+            $sessionAdmin = session('admin');
+            if (is_array($sessionAdmin) && isset($sessionAdmin['id'])) {
+                return (int)$sessionAdmin['id'];
+            }
 
             // 备用：通过 Admin Auth 获取
             if (class_exists('app\\admin\\library\\Auth')) {
                 $auth = \app\admin\library\Auth::instance();
-                // 优先从用户信息数组中读取
+                // 1) 优先从 getUser() 获取（FastAdmin 常见实现）
+                if (method_exists($auth, 'getUser')) {
+                    $user = $auth->getUser();
+                    if (is_array($user) && isset($user['id'])) {
+                        return (int)$user['id'];
+                    }
+                    if (is_object($user)) {
+                        if (isset($user->id)) {
+                            return (int)$user->id;
+                        }
+                        if (method_exists($user, 'getAttr')) {
+                            $id = $user->getAttr('id');
+                            if ($id) {
+                                return (int)$id;
+                            }
+                        }
+                    }
+                }
+                // 2) 兼容旧版：仅在方法存在时调用，避免IDE报未定义方法
                 if (method_exists($auth, 'getUserInfo')) {
-                    $info = $auth->getUserInfo();
+                    $callable = [$auth, 'getUserInfo'];
+                    $info = is_callable($callable) ? call_user_func($callable) : null;
                     if (is_array($info) && isset($info['id'])) {
                         return (int)$info['id'];
                     }
                 }
-                // 回退到属性（如存在）
-                if (isset($auth->id)) {
+                // 3) 回退到属性（使用 property_exists 检测，避免IDE告警）
+                if (property_exists($auth, 'id')) {
                     return (int)$auth->id;
                 }
             }

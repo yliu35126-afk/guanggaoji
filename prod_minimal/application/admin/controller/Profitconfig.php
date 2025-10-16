@@ -504,6 +504,83 @@ class Profitconfig extends Backend
     }
 
     /**
+     * 批量补齐分润配置中的奖品活动价
+     * GET /admin/profitconfig/fixActivityPrice
+     */
+    public function fixActivityPrice()
+    {
+        if (!$this->auth || !$this->auth->isSuperAdmin()) {
+            return json(['code' => 0, 'msg' => '没有权限执行此维护操作']);
+        }
+
+        $updatedConfigs = 0;
+        $updatedPrizes = 0;
+        $summary = [];
+
+        try {
+            $configs = \think\Db::name('profit_config')
+                ->field('id, config_name, lottery_amount, config_data, status')
+                ->select();
+
+            foreach ($configs as $cfg) {
+                $cfgId = intval($cfg['id']);
+                $lotteryAmount = isset($cfg['lottery_amount']) ? floatval($cfg['lottery_amount']) : 0.0;
+                $data = [];
+                try { $data = !empty($cfg['config_data']) ? json_decode($cfg['config_data'], true) : []; } catch (\Throwable $e) { $data = []; }
+                if (!is_array($data)) { $data = []; }
+
+                $changed = false;
+                $fixItem = function (&$item) use ($lotteryAmount, $cfgId, &$changed, &$updatedPrizes) {
+                    $pid = intval($item['id'] ?? 0);
+                    if ($pid <= 0) { return; }
+                    $row = \think\Db::name('prize')->where('id', $pid)->find();
+                    $rowActivity = isset($row['activity_price']) ? floatval($row['activity_price']) : 0.0;
+                    $itemActivity = isset($item['activity_price']) ? floatval($item['activity_price']) : (isset($item['price']) ? floatval($item['price']) : 0.0);
+                    $final = $rowActivity > 0 ? $rowActivity : ($itemActivity > 0 ? $itemActivity : ($lotteryAmount > 0 ? $lotteryAmount : (isset($row['original_price']) ? floatval($row['original_price']) : floatval($item['original_price'] ?? 0))));
+                    if (!isset($item['activity_price']) || abs(floatval($item['activity_price']) - $final) > 0.0001) {
+                        $item['activity_price'] = $final;
+                        $changed = true;
+                        $updatedPrizes++;
+                    }
+                    // 同步标准字段
+                    if (!isset($item['name']) && isset($row['prize_name'])) { $item['name'] = (string)$row['prize_name']; $changed = true; }
+                    if (!isset($item['image']) && isset($row['prize_image'])) { $item['image'] = (string)$row['prize_image']; $changed = true; }
+                };
+
+                if (isset($data['prizes']['supplier']['data']) && is_array($data['prizes']['supplier']['data'])) {
+                    foreach ($data['prizes']['supplier']['data'] as &$it) { $fixItem($it); }
+                    unset($it);
+                }
+                if (isset($data['prizes']['merchant']['data']) && is_array($data['prizes']['merchant']['data'])) {
+                    foreach ($data['prizes']['merchant']['data'] as &$it) { $fixItem($it); }
+                    unset($it);
+                }
+
+                if ($changed) {
+                    \think\Db::name('profit_config')->where('id', $cfgId)->update([
+                        'config_data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+                        'updatetime' => time(),
+                    ]);
+                    $updatedConfigs++;
+                    $summary[] = ['config_id' => $cfgId, 'config_name' => $cfg['config_name']];
+                }
+            }
+
+            return json([
+                'code' => 1,
+                'msg' => '补齐完成',
+                'data' => [
+                    'updated_configs' => $updatedConfigs,
+                    'updated_prizes' => $updatedPrizes,
+                    'configs' => $summary
+                ]
+            ]);
+        } catch (\Throwable $e) {
+            return json(['code' => 0, 'msg' => '维护异常：' . $e->getMessage(), 'data' => null]);
+        }
+    }
+
+    /**
      * 确保系统演示模板(ID=26)存在且未被软删；若处于回收站则自动 restore
      */
     protected function ensureSystemDemoConfig26()

@@ -43,7 +43,7 @@ class Device extends Backend
             try {
                 Db::name('profit_config')->getTableFields();
                 $profitConfigList = Db::name('profit_config')
-                    ->where('status', 1)
+                    ->whereIn('status', ['normal', 1])
                     ->field('id,config_name,lottery_amount,config_data')
                     ->order('id desc')
                     ->select();
@@ -64,7 +64,7 @@ class Device extends Backend
                 if (count($profitConfigList) === 0) {
                     try {
                         $fallbackList = Db::name('profit_config')
-                            ->where('status', 1)
+                            ->whereIn('status', ['normal', 1])
                             ->where(function($q){
                                 $q->where('config_name', 'like', '%系统演示模板%')
                                   ->whereOr('config_name', 'like', '%系统演示%')
@@ -465,7 +465,7 @@ class Device extends Backend
         if (false === $this->request->isPost()) {
             // 获取分润配置列表
             $profitConfigList = Db::name('profit_config')
-                ->where('status', 1)
+                ->whereIn('status', ['normal', 1])
                 ->field('id,config_name,lottery_amount,config_data')
                 ->order('id desc')
                 ->select();
@@ -1086,7 +1086,7 @@ class Device extends Backend
             
             // 获取分润配置列表
             $profitConfigList = Db::name('profit_config')
-                ->where('status', 1)
+                ->whereIn('status', ['normal', 1])
                 ->field('id,config_name,lottery_amount,config_data')
                 ->order('id desc')
                 ->select();

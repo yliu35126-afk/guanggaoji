@@ -9,22 +9,18 @@ use think\Log;
 use app\common\library\QueryCacheService;
 
 /**
- * 缓存服务类
- * 提供统一的缓存管理功能
- */
+ * 缂撳瓨鏈嶅姟绫? * 鎻愪緵缁熶竴鐨勭紦瀛樼鐞嗗姛鑳? */
 class CacheService
 {
-    // 缓存键前缀
+    // 缂撳瓨閿墠缂€
     const CACHE_PREFIX = 'lottery_system:';
     
-    // 缓存时间常量（秒）
-    const CACHE_TIME_SHORT = 300;      // 5分钟
-    const CACHE_TIME_MEDIUM = 1800;    // 30分钟
-    const CACHE_TIME_LONG = 3600;      // 1小时
-    const CACHE_TIME_DAILY = 86400;    // 24小时
+    // 缂撳瓨鏃堕棿甯搁噺锛堢锛?    const CACHE_TIME_SHORT = 300;      // 5鍒嗛挓
+    const CACHE_TIME_MEDIUM = 1800;    // 30鍒嗛挓
+    const CACHE_TIME_LONG = 3600;      // 1灏忔椂
+    const CACHE_TIME_DAILY = 86400;    // 24灏忔椂
     
-    // 缓存键常量
-    const KEY_DEVICE_LIST = 'device_list';
+    // 缂撳瓨閿父閲?    const KEY_DEVICE_LIST = 'device_list';
     const KEY_DEVICE_STATUS = 'device_status:';
     const KEY_PRIZE_CONFIG = 'prize_config';
     const KEY_ORDER_STATS = 'order_stats:';
@@ -33,15 +29,14 @@ class CacheService
     const KEY_USER_INFO = 'user_info:';
     
     /**
-     * 获取缓存键
-     */
+     * 鑾峰彇缂撳瓨閿?     */
     private static function getCacheKey($key)
     {
         return self::CACHE_PREFIX . $key;
     }
     
     /**
-     * 设置缓存
+     * 璁剧疆缂撳瓨
      */
     public static function set($key, $value, $expire = self::CACHE_TIME_MEDIUM)
     {
@@ -54,7 +49,7 @@ class CacheService
     }
     
     /**
-     * 获取缓存
+     * 鑾峰彇缂撳瓨
      */
     public static function get($key, $default = null)
     {
@@ -68,7 +63,7 @@ class CacheService
     }
     
     /**
-     * 删除缓存
+     * 鍒犻櫎缂撳瓨
      */
     public static function delete($key)
     {
@@ -81,8 +76,7 @@ class CacheService
     }
     
     /**
-     * 清空指定前缀的缓存
-     */
+     * 娓呯┖鎸囧畾鍓嶇紑鐨勭紦瀛?     */
     public static function clear($prefix = '')
     {
         try {
@@ -90,7 +84,7 @@ class CacheService
                 return Cache::clear();
             }
             
-            // 获取所有匹配的键并删除
+            // 鑾峰彇鎵€鏈夊尮閰嶇殑閿苟鍒犻櫎
             $pattern = self::getCacheKey($prefix . '*');
             return Cache::clear($pattern);
         } catch (\Exception $e) {
@@ -100,8 +94,7 @@ class CacheService
     }
     
     /**
-     * 获取设备列表（带缓存）
-     */
+     * 鑾峰彇璁惧鍒楄〃锛堝甫缂撳瓨锛?     */
     public static function getDeviceList($forceRefresh = false)
     {
         $cacheKey = self::KEY_DEVICE_LIST;
@@ -114,81 +107,44 @@ class CacheService
         }
         
         try {
-            $devices = Db::name('device')
-                ->field('id,device_name,device_code,status,last_access_time,createtime')
-                ->order('id desc')
-                ->select();
-            
-            self::set($cacheKey, $devices, self::CACHE_TIME_MEDIUM);
+            $devices = Db::name('device')->select();
+            self::set($cacheKey, $devices, self::CACHE_TIME_SHORT);
             return $devices;
         } catch (\Exception $e) {
             Log::error('Get device list error: ' . $e->getMessage());
             return [];
         }
     }
-    
-    /**
-     * 获取设备状态（带缓存）
-     */
-    public static function getDeviceStatus($deviceId, $forceRefresh = false)
-    {
-        $cacheKey = self::KEY_DEVICE_STATUS . $deviceId;
-        
-        if (!$forceRefresh) {
-            $cached = self::get($cacheKey);
-            if ($cached !== null) {
-                return $cached;
-            }
-        }
-        
-        try {
-            $device = Db::name('device')
-                ->field('id,device_name,status,last_access_time,updatetime')
-                ->where('id', $deviceId)
-                ->find();
-            
-            if ($device) {
-                // 兼容历史字段：优先使用 last_access_time，没有则使用 updatetime
-                $referenceTime = isset($device['last_access_time']) && $device['last_access_time']
-                    ? (int)$device['last_access_time']
-                    : (isset($device['updatetime']) ? (int)$device['updatetime'] : 0);
 
-                // 判断设备是否在线（10分钟内有访问记录）
-                $device['is_online'] = ($referenceTime > 0) && ((time() - $referenceTime) < 600);
-
-                self::set($cacheKey, $device, self::CACHE_TIME_SHORT);
-                return $device;
-            }
-            
-            return null;
-        } catch (\Exception $e) {
-            Log::error('Get device status error: ' . $e->getMessage());
-            return null;
-        }
-    }
-    
     /**
-     * 获取奖品配置（带缓存）
+     * 获取奖品配置（支持按 profit_config_id 过滤）。
+     * 当传入 profit_config_id 时不缓存过滤结果；未传入时缓存全量启用奖品。
+     * @param int|null $profitConfigId 分润配置ID，可选
+     * @param bool $forceRefresh 未过滤场景是否强制刷新缓存
+     * @return array
      */
-    public static function getPrizeConfig($forceRefresh = false)
+    public static function getPrizeConfig($profitConfigId = null, $forceRefresh = false)
     {
+        $useCache = ($profitConfigId === null);
         $cacheKey = self::KEY_PRIZE_CONFIG;
-        
-        if (!$forceRefresh) {
+
+        if ($useCache && !$forceRefresh) {
             $cached = self::get($cacheKey);
             if ($cached !== null) {
                 return $cached;
             }
         }
-        
+
         try {
-            $prizes = Db::name('prize')
-                ->field('id,name,type,probability,stock,status')
-                ->where('status', 1)
-                ->order('sort asc,id asc')
-                ->select();
-            
-            self::set($cacheKey, $prizes, self::CACHE_TIME_LONG);
+            $query = Db::name('prize')->where('status', 'in', ['normal', 1]);
+            if ($profitConfigId !== null) {
+                $query = $query->where('profit_config_id', intval($profitConfigId));
+            }
+            $prizes = $query->select();
+
+            if ($useCache) {
+                self::set($cacheKey, $prizes, self::CACHE_TIME_SHORT);
+            }
             return $prizes;
         } catch (\Exception $e) {
             Log::error('Get prize config error: ' . $e->getMessage());
@@ -197,8 +153,8 @@ class CacheService
     }
     
     /**
-     * 获取订单统计数据（使用缓存优化）
-     * @param array $where 查询条件
+     * 鑾峰彇璁㈠崟缁熻鏁版嵁锛堜娇鐢ㄧ紦瀛樹紭鍖栵級
+     * @param array $where 鏌ヨ鏉′欢
      * @return array
      */
     public static function getOrderStats($where = [])
@@ -207,8 +163,7 @@ class CacheService
     }
     
     /**
-     * 获取订单统计（带缓存）- 原有方法保持兼容性
-     */
+     * 鑾峰彇璁㈠崟缁熻锛堝甫缂撳瓨锛? 鍘熸湁鏂规硶淇濇寔鍏煎鎬?     */
     public static function getOrderStatsLegacy($params, $forceRefresh = false)
     {
         $cacheKey = self::KEY_ORDER_STATS . md5(serialize($params));
@@ -240,8 +195,7 @@ class CacheService
             ];
             
             // 计算中奖率
-            $stats['prize_rate'] = $stats['total_orders'] > 0 ? 
-                round($stats['prize_orders'] / $stats['total_orders'] * 100, 2) : 0;
+            $stats['prize_rate'] = $stats['total_orders'] > 0 ? round($stats['prize_orders'] / $stats['total_orders'] * 100, 2) : 0;
             
             self::set($cacheKey, $stats, self::CACHE_TIME_SHORT);
             return $stats;
@@ -252,8 +206,8 @@ class CacheService
     }
     
     /**
-     * 获取分润统计数据（使用缓存优化）
-     * @param array $where 查询条件
+     * 鑾峰彇鍒嗘鼎缁熻鏁版嵁锛堜娇鐢ㄧ紦瀛樹紭鍖栵級
+     * @param array $where 鏌ヨ鏉′欢
      * @return array
      */
     public static function getProfitStats($where = [])
@@ -262,8 +216,7 @@ class CacheService
     }
     
     /**
-     * 获取分润统计（带缓存）- 原有方法保持兼容性
-     */
+     * 鑾峰彇鍒嗘鼎缁熻锛堝甫缂撳瓨锛? 鍘熸湁鏂规硶淇濇寔鍏煎鎬?     */
     public static function getProfitStatsLegacy($params, $forceRefresh = false)
     {
         $cacheKey = self::KEY_PROFIT_STATS . md5(serialize($params));
@@ -302,8 +255,8 @@ class CacheService
     }
     
     /**
-     * 获取设备统计数据（使用缓存优化）
-     * @param array $where 查询条件
+     * 鑾峰彇璁惧缁熻鏁版嵁锛堜娇鐢ㄧ紦瀛樹紭鍖栵級
+     * @param array $where 鏌ヨ鏉′欢
      * @return array
      */
     public static function getDeviceStats($where = [])
@@ -312,8 +265,8 @@ class CacheService
     }
     
     /**
-     * 获取奖品统计数据（使用缓存优化）
-     * @param array $where 查询条件
+     * 鑾峰彇濂栧搧缁熻鏁版嵁锛堜娇鐢ㄧ紦瀛樹紭鍖栵級
+     * @param array $where 鏌ヨ鏉′欢
      * @return array
      */
     public static function getPrizeStats($where = [])
@@ -322,8 +275,8 @@ class CacheService
     }
     
     /**
-     * 获取监控日志统计（使用缓存优化）
-     * @param array $where 查询条件
+     * 鑾峰彇鐩戞帶鏃ュ織缁熻锛堜娇鐢ㄧ紦瀛樹紭鍖栵級
+     * @param array $where 鏌ヨ鏉′欢
      * @return array
      */
     public static function getMonitorLogStats($where = [])
@@ -332,8 +285,8 @@ class CacheService
     }
     
     /**
-     * 清除查询缓存
-     * @param string $pattern 缓存模式
+     * 娓呴櫎鏌ヨ缂撳瓨
+     * @param string $pattern 缂撳瓨妯″紡
      * @return bool
      */
     public static function clearQueryCache($pattern = '')
@@ -342,8 +295,7 @@ class CacheService
     }
     
     /**
-     * 获取监控统计（带缓存）- 原有方法保持兼容性
-     */
+     * 鑾峰彇鐩戞帶缁熻锛堝甫缂撳瓨锛? 鍘熸湁鏂规硶淇濇寔鍏煎鎬?     */
     public static function getMonitorStatsLegacy($params, $forceRefresh = false)
     {
         $cacheKey = self::KEY_MONITOR_STATS . md5(serialize($params));
@@ -397,8 +349,7 @@ class CacheService
     }
     
     /**
-     * 获取用户信息（带缓存）
-     */
+     * 鑾峰彇鐢ㄦ埛淇℃伅锛堝甫缂撳瓨锛?     */
     public static function getUserInfo($userId, $forceRefresh = false)
     {
         $cacheKey = self::KEY_USER_INFO . $userId;
@@ -429,20 +380,18 @@ class CacheService
     }
     
     /**
-     * 刷新设备相关缓存
+     * 鍒锋柊璁惧鐩稿叧缂撳瓨
      */
     public static function refreshDeviceCache($deviceId = null)
     {
         try {
-            // 清除设备列表缓存
+            // 娓呴櫎璁惧鍒楄〃缂撳瓨
             self::delete(self::KEY_DEVICE_LIST);
             
             if ($deviceId) {
-                // 清除特定设备状态缓存
-                self::delete(self::KEY_DEVICE_STATUS . $deviceId);
+                // 娓呴櫎鐗瑰畾璁惧鐘舵€佺紦瀛?                self::delete(self::KEY_DEVICE_STATUS . $deviceId);
             } else {
-                // 清除所有设备状态缓存
-                self::clear(self::KEY_DEVICE_STATUS);
+                // 娓呴櫎鎵€鏈夎澶囩姸鎬佺紦瀛?                self::clear(self::KEY_DEVICE_STATUS);
             }
             
             return true;
@@ -453,7 +402,7 @@ class CacheService
     }
     
     /**
-     * 刷新奖品配置缓存
+     * 鍒锋柊濂栧搧閰嶇疆缂撳瓨
      */
     public static function refreshPrizeCache()
     {
@@ -467,7 +416,7 @@ class CacheService
     }
     
     /**
-     * 刷新统计缓存
+     * 鍒锋柊缁熻缂撳瓨
      */
     public static function refreshStatsCache()
     {
@@ -483,7 +432,7 @@ class CacheService
     }
     
     /**
-     * 刷新用户缓存
+     * 鍒锋柊鐢ㄦ埛缂撳瓨
      */
     public static function refreshUserCache($userId = null)
     {
@@ -501,19 +450,19 @@ class CacheService
     }
     
     /**
-     * 获取缓存统计信息
+     * 鑾峰彇缂撳瓨缁熻淇℃伅
      */
     public static function getCacheStats()
     {
         try {
-            // 这里可以根据实际使用的缓存驱动来获取统计信息
-            // 以下是示例代码，需要根据实际情况调整
+            // 杩欓噷鍙互鏍规嵁瀹為檯浣跨敤鐨勭紦瀛橀┍鍔ㄦ潵鑾峰彇缁熻淇℃伅
+            // 以下为示例返回结构，具体实现可根据实际缓存驱动完善
             return [
                 'cache_driver' => config('cache.default'),
                 'cache_prefix' => self::CACHE_PREFIX,
-                'total_keys' => 0, // 需要根据缓存驱动实现
-                'memory_usage' => 0, // 需要根据缓存驱动实现
-                'hit_rate' => 0, // 需要根据缓存驱动实现
+                'total_keys' => 0,
+                'memory_usage' => 0,
+                'hit_rate' => 0,
             ];
         } catch (\Exception $e) {
             Log::error('Get cache stats error: ' . $e->getMessage());
@@ -521,3 +470,4 @@ class CacheService
         }
     }
 }
+

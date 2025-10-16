@@ -347,21 +347,26 @@ async function getProfitConfigByDeviceAndAmount(deviceId, lotteryAmount) {
             return null;
         }
         
-        // 2. 根据抽奖金额查找对应的分润配置
-        // 注意：统一使用decimal格式匹配
+        // 2. 查询设备绑定的所有启用分润配置，再用两位小数进行金额匹配
         const [configRows] = await connection.execute(
             'SELECT id, config_name, lottery_amount, config_data FROM fa_profit_config WHERE id IN (' + 
-            profitConfigIds.map(() => '?').join(',') + ') AND lottery_amount = ? AND status = 1',
-            [...profitConfigIds, lotteryAmount]
+            profitConfigIds.map(() => '?').join(',') + ') AND status = 1',
+            [...profitConfigIds]
         );
         
-        if (configRows.length === 0) {
-            console.warn(`⚠️ 设备${deviceId}未找到金额为${lotteryAmount}的分润配置`);
+        if (!configRows || configRows.length === 0) {
+            console.warn(`⚠️ 设备${deviceId}绑定的分润配置均不可用或未找到`);
             return null;
         }
         
-        const config = configRows[0];
-        const configData = JSON.parse(config.config_data);
+        const toFixed2 = (v) => Number(v).toFixed(2);
+        const matched = configRows.find(row => toFixed2(row.lottery_amount) === toFixed2(lotteryAmount));
+        if (!matched) {
+            console.warn(`⚠️ 设备${deviceId}未找到金额为${lotteryAmount}的分润配置（按两位小数比较）`);
+            return null;
+        }
+        
+        const configData = JSON.parse(matched.config_data);
         
         // 3. 转换配置数据为分润角色映射
         const profitConfig = {};
@@ -384,11 +389,11 @@ async function getProfitConfigByDeviceAndAmount(deviceId, lotteryAmount) {
             }
         });
         
-        console.log(`✅ 获取设备${deviceId}金额${lotteryAmount}的分润配置成功:`, profitConfig);
+        console.log(`✅ 根据金额${lotteryAmount}匹配到分润配置ID=${matched.id}`);
         return {
-            config_id: config.id,
-            config_name: config.config_name,
-            lottery_amount: parseFloat(config.lottery_amount),
+            config_id: matched.id,
+            config_name: matched.config_name,
+            lottery_amount: parseFloat(matched.lottery_amount),
             profit_config: profitConfig
         };
         
@@ -791,18 +796,21 @@ io.on('connection', (socket) => {
     socket.on('device_register', async (data) => {
         const { device_id, device_type = 'android' } = data;
         
-        if (!device_id) {
+        // 标准化 device_id，避免前端携带空格导致房间映射异常
+        const deviceId = (typeof device_id === 'string') ? device_id.trim() : String(device_id);
+
+        if (!deviceId) {
             socket.emit('error', { message: '设备ID不能为空' });
             return;
         }
 
-        // 开发模式放宽校验：允许临时设备注册，解除本地闭环阻塞
+        // 开发模式放宽校验：允许临时设备注册，解除本地闭环阻塞（保持原逻辑）
         const DEV_FORCE = (process.env.NODE_ENV === 'development') && (data.force_test === true || process.env.FORCE_DEVICE_REGISTER === 'true');
 
         // 验证设备是否存在（非开发模式或未开启强制时严格校验）
         let isValidDevice = true;
         if (!DEV_FORCE) {
-            isValidDevice = await verifyDevice(device_id);
+            isValidDevice = await verifyDevice(deviceId);
         }
         
         if (!isValidDevice) {
@@ -815,7 +823,7 @@ io.on('connection', (socket) => {
 
         // 注册设备（开发模式下允许临时设备信息）
         devices.set(socket.id, {
-            device_id,
+            device_id: deviceId,
             device_type,
             socket_id: socket.id,
             connected_at: new Date(),
@@ -823,16 +831,16 @@ io.on('connection', (socket) => {
         });
 
         // 加入设备房间
-        const roomName = `device_${device_id}`;
+        const roomName = `device_${deviceId}`;
         socket.join(roomName);
-        deviceRooms.set(device_id, roomName);
+        deviceRooms.set(deviceId, roomName);
 
-        console.log(`设备注册成功${DEV_FORCE ? '（开发模式临时设备）' : ''}: ${device_id} (${socket.id})`);
+        console.log(`设备注册成功${DEV_FORCE ? '（开发模式临时设备）' : ''}: ${deviceId} (${socket.id})`);
         
         socket.emit('device_register_response', {
             success: true,
             message: DEV_FORCE ? '设备注册成功（开发模式）' : '设备注册成功',
-            device_id,
+            device_id: deviceId,
             room: roomName
         });
 
@@ -873,17 +881,18 @@ io.on('connection', (socket) => {
                     if (devRows && devRows.length) {
                         try { ids = JSON.parse(devRows[0].profit_config_ids || '[]') || []; } catch (_) { ids = []; }
                     }
-                    const defId = Number(config.autoBindDefaultConfigId || 26);
+                    const defId = config.autoBindDefaultConfigId || 26;
                     const hasDef = ids.includes(defId) || ids.includes(String(defId));
                     if (!hasDef) {
-                        ids.unshift(defId);
+                        // 追加到末尾，避免覆盖设备自定义的首选配置
+                        ids.push(defId);
                         const now = Math.floor(Date.now() / 1000);
                         await connection.execute(
                             'UPDATE fa_device SET profit_config_ids = ?, updatetime = ? WHERE device_id = ?',
                             [JSON.stringify(ids), now, device_id]
                         );
                         justBoundDefault = true;
-                        console.log(`🔗 新设备自动绑定默认配置: 设备=${device_id}, 绑定列表=${JSON.stringify(ids)}`);
+                        console.log(`🔗 新设备自动绑定默认配置(末尾追加): 设备=${device_id}, 绑定列表=${JSON.stringify(ids)}`);
                     } else {
                         console.log(`ℹ️ 设备已包含默认配置: 设备=${device_id}, 绑定列表=${JSON.stringify(ids)}`);
                     }
@@ -909,7 +918,10 @@ io.on('connection', (socket) => {
                 if (devRows && devRows.length && devRows[0].profit_config_ids) {
                     const ids = JSON.parse(devRows[0].profit_config_ids);
                     if (Array.isArray(ids) && ids.length) {
-                        effectiveConfigId = String(ids[0]);
+                        const defId = String(config.autoBindDefaultConfigId || 26);
+                        const normalized = ids.map(x => String(x));
+                        // 优先选择设备绑定的非默认配置，其次选择列表第一个
+                        effectiveConfigId = normalized.find(id => id !== defId) || normalized[0];
                     }
                 }
             } catch (e) {
@@ -935,18 +947,54 @@ io.on('connection', (socket) => {
     socket.on('user_join', async (data) => {
         console.log('📥 收到 user_join:', data);
         const { device_id, user_info } = data;
-        // 与设备注册一致的开发模式强制通过开关，避免本地闭环阻塞
+        // 与设备注册一致的开发模式强制通过开关（保持原逻辑，不依赖该开关）
         const DEV_FORCE = (process.env.NODE_ENV === 'development') && (((data && data.force_test === true)) || (process.env.FORCE_DEVICE_REGISTER === 'true'));
-        
-        if (!device_id) {
+
+        // 标准化 device_id，避免前端携带空格/异常字符导致房间匹配失败
+        const deviceId = (typeof device_id === 'string') ? device_id.trim() : String(device_id);
+
+        if (!deviceId) {
             socket.emit('error', { message: '设备ID不能为空' });
             return;
         }
 
-        // 验证设备是否在线
-        const roomName = deviceRooms.get(device_id);
+        // 优先使用内存映射，其次回退检查适配器房间是否存在；若映射缺失且设备已注册，重建房间映射
+        let roomName = deviceRooms.get(deviceId);
+        const expectedRoom = `device_${deviceId}`;
+        try {
+            const adapterRooms = io && io.sockets && io.sockets.adapter && io.sockets.adapter.rooms;
+            const hasAdapterRoom = adapterRooms && adapterRooms.has && adapterRooms.has(expectedRoom);
+            if (!roomName && hasAdapterRoom) {
+                roomName = expectedRoom;
+            }
+
+            // 若仍无映射，尝试根据设备注册信息重建房间并同步映射
+            if (!roomName) {
+                let devSocketId = null;
+                for (const [sid, dev] of devices.entries()) {
+                    if (dev && dev.device_id === deviceId) { devSocketId = sid; break; }
+                }
+                if (devSocketId) {
+                    const devSocket = io && io.sockets && io.sockets.sockets && io.sockets.sockets.get(devSocketId);
+                    if (devSocket) {
+                        try {
+                            devSocket.join(expectedRoom);
+                            deviceRooms.set(deviceId, expectedRoom);
+                            roomName = expectedRoom;
+                            console.log(`🔧 重建设备房间映射: device_id=${deviceId}, room=${expectedRoom}`);
+                        } catch (e) {
+                            console.warn('⚠️ 重建设备房间失败（忽略）:', e && e.message ? e.message : e);
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            console.warn('⚠️ 检查适配器房间失败（忽略）:', e && e.message ? e.message : e);
+        }
+
+        // 设备房间仍不存在，按生产逻辑返回离线/不存在
         if (!roomName) {
-            console.log(`❌ user_join 失败：设备不在线或不存在，device_id=${device_id}`);
+            console.log(`❌ user_join 失败：设备不在线或不存在，device_id=${deviceId}`);
             socket.emit('user_join_response', {
                 success: false,
                 message: '设备不在线或不存在'
@@ -954,13 +1002,13 @@ io.on('connection', (socket) => {
             return;
         }
 
-        // 验证设备是否存在（开发模式可跳过）
+        // 验证设备是否存在（生产逻辑：默认严格校验；仅在DEV_FORCE时跳过）
         let isValidDevice = true;
         if (!DEV_FORCE) {
-            isValidDevice = await verifyDevice(device_id);
+            isValidDevice = await verifyDevice(deviceId);
         }
         if (!isValidDevice) {
-            console.log(`❌ user_join 失败：设备未注册或不存在，device_id=${device_id}`);
+            console.log(`❌ user_join 失败：设备未注册或不存在，device_id=${deviceId}`);
             socket.emit('user_join_response', {
                 success: false,
                 message: '设备未注册或不存在'
@@ -970,7 +1018,7 @@ io.on('connection', (socket) => {
 
         // 注册用户
         users.set(socket.id, {
-            device_id,
+            device_id: deviceId,
             user_info: user_info || {},
             socket_id: socket.id,
             joined_at: new Date()
@@ -979,12 +1027,12 @@ io.on('connection', (socket) => {
         // 加入设备房间
         socket.join(roomName);
 
-        console.log(`✅ 用户加入设备房间成功: ${device_id} (${socket.id}), room=${roomName}`);
+        console.log(`✅ 用户加入设备房间成功: ${deviceId} (${socket.id}), room=${roomName}`);
 
         const joinResp = {
             success: true,
             message: '成功连接到设备',
-            device_id,
+            device_id: deviceId,
             room: roomName
         };
         console.log('📤 发送 user_join_response:', joinResp);
@@ -1152,14 +1200,39 @@ io.on('connection', (socket) => {
                 }
             }
             if (!effectiveConfigId) {
-                const demo = await getProfitConfigById(device_id, 26);
-                if (demo && demo.config_id) {
-                    effectiveConfigId = demo.config_id;
-                    console.warn(`⚠️ 缺失config_id且金额未匹配，回退到系统演示模板ID=26`);
-                } else {
-                    // 即使设备未绑定 26，仍然传递 26 以便端上按演示模板处理
-                    effectiveConfigId = 26;
-                    console.warn(`⚠️ 未获取到演示模板详情，仍传递config_id=26用于端侧兜底`);
+                // 优先使用设备绑定的非默认配置；若不存在，再回退到默认26
+                try {
+                    const conn = await pool.getConnection();
+                    try {
+                        const [devRows] = await conn.execute(
+                            'SELECT profit_config_ids FROM fa_device WHERE device_id = ? LIMIT 1',
+                            [device_id]
+                        );
+                        if (devRows && devRows.length && devRows[0].profit_config_ids) {
+                            let ids = [];
+                            try { ids = JSON.parse(devRows[0].profit_config_ids || '[]') || []; } catch (_) { ids = []; }
+                            const defIdNum = parseInt(config.autoBindDefaultConfigId || 26, 10);
+                            const normalized = ids.map(x => parseInt(x, 10)).filter(v => !isNaN(v));
+                            const preferredId = normalized.find(id => id !== defIdNum) || normalized[0] || defIdNum;
+                            const byId = await getProfitConfigById(device_id, preferredId);
+                            if (byId && byId.config_id) {
+                                effectiveConfigId = byId.config_id;
+                                console.log(`🎯 使用设备绑定默认优先配置ID=${effectiveConfigId}`);
+                            }
+                        }
+                    } finally {
+                        conn.release();
+                    }
+                } catch (_) {}
+                if (!effectiveConfigId) {
+                    const demo = await getProfitConfigById(device_id, config.autoBindDefaultConfigId || 26);
+                    if (demo && demo.config_id) {
+                        effectiveConfigId = demo.config_id;
+                        console.warn(`⚠️ 缺失config_id且金额未匹配，回退到系统演示模板ID=${config.autoBindDefaultConfigId || 26}`);
+                    } else {
+                        effectiveConfigId = (config.autoBindDefaultConfigId || 26);
+                        console.warn(`⚠️ 未获取到演示模板详情，仍传递config_id=${config.autoBindDefaultConfigId || 26}用于端侧兜底`);
+                    }
                 }
             }
         } catch (e) {
@@ -1200,7 +1273,7 @@ io.on('connection', (socket) => {
             user_phone,
             order_id: saveResult.order_id,
             order_amount: orderAmount,
-            config_id: effectiveConfigId, // 传递最终分润配置ID给安卓端
+            config_id: (data && data.config_id) ? data.config_id : (effectiveConfigId || String(config.autoBindDefaultConfigId || 26)), // 优先使用请求中的config_id，其次使用计算结果，最后兜底配置值
             timestamp: new Date().toISOString()
         };
 
@@ -1211,6 +1284,7 @@ io.on('connection', (socket) => {
 
         // 发送抽奖指令给设备（房间为设备注册时的 roomName）
         try {
+            console.info(`[lottery_start] 使用配置ID=${lotteryData.config_id}`);
             io.to(targetRoomName).emit('lottery_start', lotteryData);
             console.log(`✅ 已向设备房间 ${targetRoomName} 发送 lottery_start`);
         } catch (err) {
@@ -1275,34 +1349,51 @@ io.on('connection', (socket) => {
             }
         }
 
-        // 构建回调Payload（强制100%中奖，WS不写库）
-        let ensuredPrize = prize_info && prize_info.id > 0 ? prize_info : null;
-        if (!ensuredPrize) {
-            // 按用户会话的configId进行奖品兜底，未命中则回退到演示模板26
-            let fallback = null;
-            if (configId && parseInt(configId, 10) > 0) {
-                fallback = await resolveFallbackPrizeFromConfig(parseInt(configId, 10));
-                if (fallback) {
-                    console.log(`🎯 兜底奖品: 使用会话config_id=${configId} 选取奖品 ID=${fallback.id}, 名称=${fallback.name}`);
+        // 若未命中，回退到设备独占状态（deviceManager）
+        if (!targetOrderId) {
+            try {
+                const { getDeviceStatus } = require('./deviceManager');
+                const st = getDeviceStatus(device.device_id);
+                if (st && st.currentUser && st.currentUser.user_id === user_id) {
+                    targetOrderId = st.currentUser.order_id || 0;
+                    orderAmount = st.currentUser.order_amount || 0;
+                    userInfo = st.currentUser;
+                    configId = st.currentUser.config_id || null;
+                    console.log(`🔎 从设备状态匹配订单: user_id=${user_id}, order_id=${targetOrderId}, amount=${orderAmount}, config_id=${configId}`);
                 }
+            } catch (e) {
+                console.warn('⚠️ 读取设备状态失败（忽略）:', e && e.message ? e.message : e);
             }
-            if (!fallback) {
-                fallback = await resolveFallbackPrizeFromConfig(26);
-                if (fallback) {
-                    console.warn(`⚠️ 兜底奖品: 回退到演示模板config_id=26 选取奖品 ID=${fallback.id}, 名称=${fallback.name}`);
-                }
-            }
-            ensuredPrize = fallback || { id: 0, name: '未命名奖品' };
         }
+
+        // 计算用于回调的有效配置ID（优先用户/设备状态，否则按金额回退，兜底26）
+        let effectiveConfigIdForCallback = configId || null;
+        try {
+            if (!effectiveConfigIdForCallback) {
+                const byAmount = await getProfitConfigByDeviceAndAmount(device.device_id, parseFloat(orderAmount) || 20.00);
+                if (byAmount && byAmount.config_id) {
+                    effectiveConfigIdForCallback = String(byAmount.config_id);
+                }
+            }
+        } catch (_) {}
+        if (!effectiveConfigIdForCallback) effectiveConfigIdForCallback = '26';
+
+        // 构建回调Payload（透传设备真实结果）
+        // 防御：当设备返回失败或未包含有效奖品信息时，不再使用 null，避免后续读取 id/name 抛错
+        const ensuredPrize = (prize_info && Number(prize_info.id) > 0)
+            ? prize_info
+            : { id: 0, name: '' };
         const callbackPayload = {
             device_id: device.device_id,
             order_id: targetOrderId || 0,
             user_id: user_id || 0,
             lottery_record_id: lottery_record_id || undefined,
-            prize_id: ensuredPrize.id || 0,
-            prize_name: ensuredPrize.name || '',
+            prize_id: ensuredPrize ? (ensuredPrize.id || 0) : 0,
+            prize_name: ensuredPrize ? (ensuredPrize.name || '') : '',
             amount: orderAmount || 0,
-            result: 'win'
+            result: result || 'error',
+            // 透传抽奖时选用的分润配置ID，便于后端校验与容错修正
+            config_id: effectiveConfigIdForCallback
         };
 
         try {
@@ -1323,27 +1414,20 @@ io.on('connection', (socket) => {
         if (user_id) {
             io.to(user_id).emit('lottery_result', {
                 success: true,
-                result: 'win',
-                prize_info: ensuredPrize,
+                result,
+                prize_info,
                 lottery_record_id,
                 device_id: device.device_id,
                 order_id: callbackPayload.order_id || targetOrderId || 0,
                 timestamp: new Date().toISOString()
-            });
-            // 统一进度态：结果生成
-            io.to(user_id).emit('progress_update', {
-                status: 'result_generated',
-                device_id: device.device_id,
-                order_id: callbackPayload.order_id || targetOrderId || 0,
-                ts: new Date().toISOString()
             });
         }
 
         // 广播给房间内其他用户（用于大屏显示），排除发起抽奖的用户
         try {
             const broadcastPayload = {
-                result: 'win',
-                prize_info: ensuredPrize,
+                result,
+                prize_info,
                 device_id: device.device_id,
                 order_id: callbackPayload.order_id || targetOrderId || 0,
                 lottery_record_id: lottery_record_id,
@@ -1357,7 +1441,7 @@ io.on('connection', (socket) => {
 
         // UI一致性：将实际中奖奖品合并到前端配置预览，避免“奖品不匹配”提示
         try {
-            let effectiveConfigId = configId || null;
+            let effectiveConfigId = effectiveConfigIdForCallback || null;
             if (!effectiveConfigId) {
                 // 若用户信息未携带configId，则按金额回退或使用演示模板26
                 try {
@@ -1370,8 +1454,11 @@ io.on('connection', (socket) => {
             if (!effectiveConfigId) effectiveConfigId = '26';
 
             const uiPrizes = await buildUiPrizesFromConfig(effectiveConfigId);
-            const exists = (uiPrizes && uiPrizes.all || []).some(p => String(p.id) === String(ensuredPrize.id));
+            const shouldMergeActualPrize = ensuredPrize && Number(ensuredPrize.id) > 0;
+            const exists = shouldMergeActualPrize && (uiPrizes && uiPrizes.all || []).some(p => String(p.id) === String(ensuredPrize.id));
             const merged = (() => {
+                // 当奖品ID有效且不存在于UI列表时再合并；否则保持原样，避免将 id=0 的占位奖品加入UI
+                if (!shouldMergeActualPrize) return uiPrizes;
                 if (exists) return uiPrizes;
                 const normalizedPrize = {
                     id: parseInt(ensuredPrize.id, 10) || 0,
@@ -1417,14 +1504,16 @@ io.on('connection', (socket) => {
                 if (devRows && devRows.length && devRows[0].profit_config_ids) {
                     const ids = JSON.parse(devRows[0].profit_config_ids);
                     if (Array.isArray(ids) && ids.length) {
-                        effectiveConfigId = String(ids[0]);
+                        const defId = String(config.autoBindDefaultConfigId || 26);
+                        const normalized = ids.map(x => String(x));
+                        effectiveConfigId = normalized.find(id => id !== defId) || normalized[0];
                     }
                 }
             } catch (e) {
                 console.warn('⚠️ 预检读取设备分润配置失败（使用兜底26）:', e && e.message ? e.message : e);
             }
             if (!effectiveConfigId) {
-                effectiveConfigId = '26';
+                effectiveConfigId = String(config.autoBindDefaultConfigId || 26);
             }
 
             const uiPrizes = await buildUiPrizesFromConfig(effectiveConfigId);
@@ -1766,24 +1855,50 @@ app.post('/api/start-lottery', async (req, res) => {
             }
         }
 
-        // 计算有效的 config_id：优先使用传入，其次按金额匹配，最后回退到 26
+        // 计算有效的 config_id：优先使用传入，其次按金额匹配，最后回退到配置默认值
         let effectiveConfigId = (config_id && String(config_id)) || null;
         try {
             if (!effectiveConfigId) {
                 const byAmount = await getProfitConfigByDeviceAndAmount(device_id, parseFloat(amount) || 20.00);
                 if (byAmount && byAmount.config_id) {
                     effectiveConfigId = String(byAmount.config_id);
-                    console.log(`🔁 HTTP: 按金额${amount}匹配到分润配置ID=${effectiveConfigId}`);
+                    console.log(`根据 amount=${amount} 匹配 config_id=${effectiveConfigId}`);
                 }
             }
             if (!effectiveConfigId) {
-                const demo = await getProfitConfigById(device_id, 26);
-                if (demo && demo.config_id) {
-                    effectiveConfigId = String(demo.config_id);
-                    console.warn(`⚠️ HTTP: 缺失config_id且金额未匹配，回退到演示模板ID=26`);
-                } else {
-                    effectiveConfigId = '26';
-                    console.warn(`⚠️ HTTP: 未获取到演示模板详情，仍传递config_id=26用于端侧兜底`);
+                // 尝试使用设备绑定的非默认配置
+                try {
+                    const conn = await pool.getConnection();
+                    try {
+                        const [devRows] = await conn.execute(
+                            'SELECT profit_config_ids FROM fa_device WHERE device_id = ? LIMIT 1',
+                            [device_id]
+                        );
+                        if (devRows && devRows.length && devRows[0].profit_config_ids) {
+                            let ids = [];
+                            try { ids = JSON.parse(devRows[0].profit_config_ids || '[]') || []; } catch (_) { ids = []; }
+                            const defIdNum = parseInt(config.autoBindDefaultConfigId || 26, 10);
+                            const normalized = ids.map(x => parseInt(x, 10)).filter(v => !isNaN(v));
+                            const preferredId = normalized.find(id => id !== defIdNum) || normalized[0] || defIdNum;
+                            const byId = await getProfitConfigById(device_id, preferredId);
+                            if (byId && byId.config_id) {
+                                effectiveConfigId = String(byId.config_id);
+                                console.log(`🎯 HTTP: 使用设备绑定默认优先配置ID=${effectiveConfigId}`);
+                            }
+                        }
+                    } finally {
+                        conn.release();
+                    }
+                } catch (_) {}
+                if (!effectiveConfigId) {
+                    const demo = await getProfitConfigById(device_id, config.autoBindDefaultConfigId || 26);
+                    if (demo && demo.config_id) {
+                        effectiveConfigId = String(demo.config_id);
+                        console.warn(`⚠️ HTTP: 缺失config_id且金额未匹配，回退到演示模板ID=${config.autoBindDefaultConfigId || 26}`);
+                    } else {
+                        effectiveConfigId = String(config.autoBindDefaultConfigId || 26);
+                        console.warn(`⚠️ HTTP: 未获取到演示模板详情，仍传递config_id=${config.autoBindDefaultConfigId || 26}用于端侧兜底`);
+                    }
                 }
             }
         } catch (e) {
@@ -1792,6 +1907,7 @@ app.post('/api/start-lottery', async (req, res) => {
         }
 
         // 构建抽奖数据
+        const configToSend = (req && req.body && req.body.config_id) ? req.body.config_id : (effectiveConfigId || String(config.autoBindDefaultConfigId || 26));
         const lotteryData = {
             device_id,
             order_id,
@@ -1801,7 +1917,7 @@ app.post('/api/start-lottery', async (req, res) => {
             // 兼容客户端字段：同时提供 order_amount 与 lottery_type
             order_amount: parseFloat(amount) || 20.00,
             lottery_type: 1,
-            config_id: effectiveConfigId,
+            config_id: configToSend,
             // 补充游戏类型，便于端上日志与分支判断
             game_type: 'lottery',
             user_name: '',
@@ -1809,8 +1925,67 @@ app.post('/api/start-lottery', async (req, res) => {
         };
 
         // 通过WebSocket向设备房间发送抽奖启动（对齐设备端监听的事件名）
+        console.info(`[lottery_start] 使用配置ID=${configToSend}`);
+
+        // 维护活跃订单映射与设备占用，确保设备返回 lottery_result 时能够补齐 order_id
+        try {
+            const httpKey = `http_${device_id}_${user_id || 0}`;
+            users.set(httpKey, {
+                device_id,
+                user_id: user_id || 0,
+                order_id: order_id || 0,
+                order_amount: parseFloat(amount) || 20.00,
+                config_id: lotteryData.config_id,
+                joined_at: new Date(),
+                source: 'http_api'
+            });
+            console.log(`🧩 HTTP映射写入: key=${httpKey}, order_id=${order_id}, amount=${amount}, config_id=${lotteryData.config_id}`);
+
+            try {
+                const { setDeviceBusy } = require('./deviceManager');
+                const currentUser = {
+                    device_id,
+                    user_id: user_id || 0,
+                    order_id: order_id || 0,
+                    order_amount: parseFloat(amount) || 20.00,
+                    config_id: lotteryData.config_id,
+                    socket_id: null,
+                    joined_at: new Date(),
+                    source: 'http_api'
+                };
+                setDeviceBusy(device_id, currentUser);
+                console.log(`🔒 设备占用登记: device=${device_id}, user_id=${currentUser.user_id}, order_id=${currentUser.order_id}`);
+            } catch (e) {
+                console.warn('⚠️ 设备占用登记失败（忽略）:', e && e.message ? e.message : e);
+            }
+        } catch (mapErr) {
+            console.warn('⚠️ 写入HTTP活跃订单映射失败（非致命）:', mapErr && mapErr.message ? mapErr.message : mapErr);
+        }
+
         io.to(roomName).emit('lottery_start', lotteryData);
         console.log(`🎯 向设备房间 ${roomName} 发送抽奖指令成功`);
+
+        // 设备启动确认后再请求后端开奖（模拟设备准备完成，避免提前开奖）
+        try {
+            const axios = require('axios');
+            setTimeout(async () => {
+                try {
+                    const confirmUrl = `${config.apiBaseUrl}/lottery/deviceConfirm`;
+                    const payload = {
+                        device_id,
+                        user_id: user_id || 0,
+                        config_id: configToSend
+                    };
+                    console.log('📨 设备确认启动，回调后端 deviceConfirm:', confirmUrl, payload);
+                    const resp = await axios.post(confirmUrl, payload, { timeout: 10000 });
+                    console.log('✅ deviceConfirm 响应:', resp && resp.data ? resp.data : resp.status);
+                } catch (err) {
+                    console.error('❌ deviceConfirm 调用失败:', err && err.message ? err.message : err);
+                }
+            }, 2000);
+        } catch (e) {
+            console.warn('⚠️ 安排设备确认调用失败（非致命）:', e && e.message ? e.message : e);
+        }
 
         res.json({ success: true, message: '抽奖指令发送成功' });
     } catch (error) {

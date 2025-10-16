@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 namespace app\common\library;
 
@@ -7,35 +7,35 @@ use think\Db;
 use think\Exception;
 
 /**
- * 查询缓存服务类
- * 用于优化数据库查询性能，减少重复查询
+ * 鏌ヨ缂撳瓨鏈嶅姟绫?
+ * 鐢ㄤ簬浼樺寲鏁版嵁搴撴煡璇㈡€ц兘锛屽噺灏戦噸澶嶆煡璇?
  */
 class QueryCacheService
 {
     /**
-     * 缓存前缀
+     * 缂撳瓨鍓嶇紑
      */
     const CACHE_PREFIX = 'query_cache:';
     
     /**
-     * 默认缓存时间（秒）
+     * 榛樿缂撳瓨鏃堕棿锛堢锛?
      */
-    const DEFAULT_CACHE_TIME = 300; // 5分钟
+    const DEFAULT_CACHE_TIME = 300; // 5鍒嗛挓
     
     /**
-     * 统计数据缓存时间
+     * 缁熻鏁版嵁缂撳瓨鏃堕棿
      */
-    const STATS_CACHE_TIME = 600; // 10分钟
+    const STATS_CACHE_TIME = 600; // 10鍒嗛挓
     
     /**
-     * 热点数据缓存时间
+     * 鐑偣鏁版嵁缂撳瓨鏃堕棿
      */
-    const HOT_DATA_CACHE_TIME = 1800; // 30分钟
+    const HOT_DATA_CACHE_TIME = 1800; // 30鍒嗛挓
     
     /**
-     * 获取缓存的订单统计数据
-     * @param array $where 查询条件
-     * @param int $cacheTime 缓存时间
+     * 鑾峰彇缂撳瓨鐨勮鍗曠粺璁℃暟鎹?
+     * @param array $where 鏌ヨ鏉′欢
+     * @param int $cacheTime 缂撳瓨鏃堕棿
      * @return array
      */
     public static function getOrderStats($where = [], $cacheTime = self::STATS_CACHE_TIME)
@@ -72,9 +72,9 @@ class QueryCacheService
     }
     
     /**
-     * 获取缓存的分润统计数据
-     * @param array $where 查询条件
-     * @param int $cacheTime 缓存时间
+     * 鑾峰彇缂撳瓨鐨勫垎娑︾粺璁℃暟鎹?
+     * @param array $where 鏌ヨ鏉′欢
+     * @param int $cacheTime 缂撳瓨鏃堕棿
      * @return array
      */
     public static function getProfitStats($where = [], $cacheTime = self::STATS_CACHE_TIME)
@@ -117,9 +117,9 @@ class QueryCacheService
     }
     
     /**
-     * 获取缓存的设备统计数据
-     * @param array $where 查询条件
-     * @param int $cacheTime 缓存时间
+     * 鑾峰彇缂撳瓨鐨勮澶囩粺璁℃暟鎹?
+     * @param array $where 鏌ヨ鏉′欢
+     * @param int $cacheTime 缂撳瓨鏃堕棿
      * @return array
      */
     public static function getDeviceStats($where = [], $cacheTime = self::HOT_DATA_CACHE_TIME)
@@ -160,9 +160,9 @@ class QueryCacheService
     }
     
     /**
-     * 获取缓存的奖品统计数据
-     * @param array $where 查询条件
-     * @param int $cacheTime 缓存时间
+     * 鑾峰彇缂撳瓨鐨勫鍝佺粺璁℃暟鎹?
+     * @param array $where 鏌ヨ鏉′欢
+     * @param int $cacheTime 缂撳瓨鏃堕棿
      * @return array
      */
     public static function getPrizeStats($where = [], $cacheTime = self::HOT_DATA_CACHE_TIME)
@@ -179,7 +179,7 @@ class QueryCacheService
                 'total_prizes' => Db::name('prize')->where($where)->count(),
                 'enabled_prizes' => Db::name('prize')->where($where)->where('status', 1)->count(),
                 'disabled_prizes' => Db::name('prize')->where($where)->where('status', 0)->count(),
-                'suppliers_count' => Db::name('prize')->where($where)->distinct(true)->count('supplier'),
+                'suppliers_count' => Db::name('prize')->where($where)->distinct(true)->count('supplier_user_id'),
                 'popular_prizes' => Db::name('prize')
                     ->alias('p')
                     ->join('order o', 'p.id = o.prize_id', 'LEFT')
@@ -205,9 +205,9 @@ class QueryCacheService
     }
     
     /**
-     * 获取缓存的监控日志统计
-     * @param array $where 查询条件
-     * @param int $cacheTime 缓存时间
+     * 鑾峰彇缂撳瓨鐨勭洃鎺ф棩蹇楃粺璁?
+     * @param array $where 鏌ヨ鏉′欢
+     * @param int $cacheTime 缂撳瓨鏃堕棿
      * @return array
      */
     public static function getMonitorLogStats($where = [], $cacheTime = self::DEFAULT_CACHE_TIME)
@@ -251,18 +251,18 @@ class QueryCacheService
     }
     
     /**
-     * 清除指定模式的缓存
-     * @param string $pattern 缓存键模式
+     * 娓呴櫎鎸囧畾妯″紡鐨勭紦瀛?
+     * @param string $pattern 缂撳瓨閿ā寮?
      * @return bool
      */
     public static function clearCache($pattern = '')
     {
         try {
             if (empty($pattern)) {
-                // 清除所有查询缓存
+                // 娓呴櫎鎵€鏈夋煡璇㈢紦瀛?
                 return Cache::clear();
             } else {
-                // 清除指定模式的缓存
+                // 娓呴櫎鎸囧畾妯″紡鐨勭紦瀛?
                 $cacheKey = self::CACHE_PREFIX . $pattern;
                 return Cache::rm($cacheKey);
             }
@@ -272,7 +272,7 @@ class QueryCacheService
     }
     
     /**
-     * 清除订单相关缓存
+     * 娓呴櫎璁㈠崟鐩稿叧缂撳瓨
      * @return bool
      */
     public static function clearOrderCache()
@@ -289,7 +289,7 @@ class QueryCacheService
     }
     
     /**
-     * 清除分润相关缓存
+     * 娓呴櫎鍒嗘鼎鐩稿叧缂撳瓨
      * @return bool
      */
     public static function clearProfitCache()
@@ -303,13 +303,13 @@ class QueryCacheService
     }
     
     /**
-     * 获取缓存统计信息
+     * 鑾峰彇缂撳瓨缁熻淇℃伅
      * @return array
      */
     public static function getCacheStats()
     {
         try {
-            // 这里可以根据具体的缓存驱动实现获取统计信息
+            // 杩欓噷鍙互鏍规嵁鍏蜂綋鐨勭紦瀛橀┍鍔ㄥ疄鐜拌幏鍙栫粺璁′俊鎭?
             return [
                 'cache_enabled' => true,
                 'cache_driver' => config('cache.type'),

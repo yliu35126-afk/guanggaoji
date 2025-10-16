@@ -1220,11 +1220,24 @@ class ProfitService
                     if (!$row) { $invalidIds[] = $pid; continue; }
                     if (!empty($row['profit_config_id']) && intval($row['profit_config_id']) !== intval($profitConfigId)) { $invalidIds[] = $pid; continue; }
                     // 合并必要字段，保证名称与价格不乱码且为最新
+                    $rowActivity = isset($row['activity_price']) ? floatval($row['activity_price']) : 0.0;
+                    $itActivity  = isset($it['activity_price']) ? floatval($it['activity_price']) : (isset($it['price']) ? floatval($it['price']) : 0.0);
+                    // 价格补齐：优先奖品表活动价 > 输入活动价 > 分润配置抽奖金额 > 原价
+                    $epsilon = 0.0001;
+                    $finalActivity = $rowActivity > 0 ? $rowActivity : ($itActivity > 0 ? $itActivity : (isset($configAmount) && $configAmount > 0 ? $configAmount : (isset($row['original_price']) ? floatval($row['original_price']) : floatval($it['original_price'] ?? 0))));
+                    if (isset($configAmount) && $configAmount > 0 && $finalActivity > 0 && abs($finalActivity - $configAmount) > $epsilon) {
+                        \think\Log::warning('ProfitService::saveProfitConfigPrizes 活动价与配置金额不一致', [
+                            'config_id' => $profitConfigId,
+                            'prize_id' => $pid,
+                            'final_activity_price' => $finalActivity,
+                            'config_amount' => $configAmount,
+                        ]);
+                    }
                     $validPrizes[] = [
                         'id' => $pid,
                         'name' => (string)($row['prize_name'] ?? ($it['prize_name'] ?? ($it['name'] ?? ''))),
                         'prize_name' => (string)($row['prize_name'] ?? ($it['prize_name'] ?? ($it['name'] ?? ''))),
-                        'activity_price' => isset($row['activity_price']) ? floatval($row['activity_price']) : floatval($it['activity_price'] ?? 0),
+                        'activity_price' => $finalActivity,
                         // 保留其他字段（权重、库存、图片等）
                         'weight' => isset($it['weight']) ? floatval($it['weight']) : floatval($row['weight'] ?? 0),
                         'inventory' => intval($it['inventory'] ?? ($row['inventory'] ?? 0)),

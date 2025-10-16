@@ -202,6 +202,7 @@ function handleSocketEvents(io, socket) {
                 console.log(`设备 ${device_id} 离线，尝试发送指令到房间 ${targetRoomName}`);
             }
 
+            const configToSend = orderConfigId || 26;
             const lotteryData = {
                 user_id: userInfo.user_id,
                 device_id: device_id,
@@ -210,11 +211,12 @@ function handleSocketEvents(io, socket) {
                 user_phone,
                 order_id: saveResult.order_id,
                 order_amount: orderAmount,
-                config_id: orderConfigId || null,
+                config_id: configToSend,
                 timestamp: new Date().toISOString()
             };
 
             console.log(`用户发起抽奖: ${device_id}`, lotteryData);
+            console.info(`[lottery_start] 使用配置ID=${configToSend}`);
             // 统一进度态：已支付→等待设备响应
             io.to(userInfo.user_id).emit('progress_update', {
                 status: 'paid',
@@ -253,7 +255,7 @@ function handleSocketEvents(io, socket) {
         }
     });
     
-    // 设备返回抽奖结果（改造为调用后端回调，强制100%中奖）
+    // 设备返回抽奖结果（透传真实结果到后端与前端）
     socket.on('lottery_result', async (data) => {
         const device = devices.get(socket.id);
         if (!device) {
@@ -308,17 +310,16 @@ function handleSocketEvents(io, socket) {
                 }
             }
 
-            // WS不再直写库，统一POST到PHP回调；强制处理为win
-            const ensuredPrize = prize_info || { id: 0, name: '未命名奖品' };
+            // 统一POST到PHP回调；按设备真实结果透传
             const payload = {
                 device_id: device.device_id,
                 order_id: targetOrderId || 0,
                 user_id: user_id || 0,
                 lottery_record_id,
-                prize_id: ensuredPrize.id || 0,
-                prize_name: ensuredPrize.name || '',
+                prize_id: (prize_info && prize_info.id) ? prize_info.id : 0,
+                prize_name: (prize_info && prize_info.name) ? prize_info.name : '',
                 amount: orderAmount || 0,
-                result: 'win'
+                result: result || 'error'
             };
             try {
                 console.log(`📨 调用后端回调: ${config.apiBaseUrl}${config.lotteryCallbackEndpoint}`, payload);
@@ -343,32 +344,25 @@ function handleSocketEvents(io, socket) {
 
             // 发送结果给指定用户
             if (userSocketId) {
-                // 直接向用户的socket发送消息
+                // 直接向用户的socket发送消息，透传真实结果
                 io.to(userSocketId).emit('lottery_result', {
                     success: true,
-                    result: 'win',
-                    prize_info: ensuredPrize,
+                    result,
+                    prize_info,
                     lottery_record_id,
                     device_id: device.device_id,
                     order_id: payload.order_id || targetOrderId || 0,
                     timestamp: new Date().toISOString()
                 });
-                // 统一进度态：结果生成
-                io.to(userSocketId).emit('progress_update', {
-                    status: 'result_generated',
-                    device_id: device.device_id,
-                    order_id: payload.order_id || targetOrderId || 0,
-                    ts: new Date().toISOString()
-                });
-                console.log(`🎯 中奖结果已发送给用户: ${user_id} (socket: ${userSocketId})`);
+                console.log(`🎯 抽奖结果已发送给用户: ${user_id} (socket: ${userSocketId})`);
             } else {
                 console.warn(`⚠️ 未找到用户${user_id}的socket连接，无法发送中奖结果`);
             }
 
             // 广播给房间内所有用户（用于大屏显示）
             socket.to(roomName).emit('lottery_broadcast', {
-                result: 'win',
-                prize_info: ensuredPrize,
+                result,
+                prize_info,
                 device_id: device.device_id,
                 timestamp: new Date().toISOString()
             });
