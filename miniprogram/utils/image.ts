@@ -20,9 +20,13 @@ export function resolveImageUrl(u: string | undefined | null, seed?: string | nu
   const domain = String(config.resourceDomain || '').replace(/\/$/, '');
   // 优先使用配置里的占位图路径
   const configured = (config.placeholders && config.placeholders.prizeImage) ? String(config.placeholders.prizeImage) : '';
+  // 如果配置的是小程序包内资源（如 /images/...），直接返回该路径，避免拼接到资源域名
+  if (configured && configured.startsWith('/images/')) {
+    return configured;
+  }
   const localPlaceholder = configured
     ? (configured.startsWith('http') ? configured : (domain ? `${domain}${configured.startsWith('/') ? '' : '/'}${configured}` : configured))
-    : (domain ? `${domain}/assets/img/placeholder/prize.png` : '');
+    : (domain ? `${domain}/assets/img/placeholder/prize.png` : '/images/success.svg');
   const seedStr = encodeURIComponent(String(seed || 'default'));
   // 若本地占位图不可用，则使用稳定的外部占位图
   return localPlaceholder || `https://picsum.photos/seed/${seedStr}/300/300`;

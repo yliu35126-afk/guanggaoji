@@ -4,15 +4,23 @@ interface IAppOption {
   globalData: {
     userInfo?: WechatMiniprogram.UserInfo,
     isLoggedIn?: boolean,
+    token?: string,
     scanParams?: any,
     socketTask?: WechatMiniprogram.SocketTask,
     currentDeviceCode?: string,
     deviceStatus?: any,
+    // 最近一次扫码得到的原始设备码
+    scannedDeviceCode?: string,
+    // 当前使用的分润/奖品配置ID（可为空表示未设置）
+    configId?: number | null,
     // isSimulationMode?: boolean, // 模拟模式标志 - 生产环境禁用
     heartbeatTimer?: any,
     // 连接状态防抖与时间戳（与 app.ts 保持一致）
     isConnecting?: boolean,
     lastConnectAt?: number,
+    // 全局登录就绪信号
+    loginReady?: Promise<void>,
+    loginReadyResolve?: (() => void) | null,
   }
   userInfoReadyCallback?: WechatMiniprogram.GetUserInfoSuccessCallback,
   handleScanEntry?: (options: any) => void,
@@ -27,6 +35,10 @@ interface IAppOption {
   parsePathParams?: (path: string) => any,
   startHeartbeat?: (socketTask: WechatMiniprogram.SocketTask) => void,
   stopHeartbeat?: () => void,
+  // 静默自动登录方法（App.onLaunch 内调用）
+  autoLogin?: () => Promise<void>,
+  // 强制确保已登录（按钮拦截将调用）
+  ensureLogin?: () => Promise<boolean>,
 }
 
 // 扩展微信小程序API类型定义

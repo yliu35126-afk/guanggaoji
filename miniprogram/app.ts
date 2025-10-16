@@ -8,14 +8,19 @@ App<IAppOption>({
   globalData: {
     userInfo: undefined, // 用户信息
     isLoggedIn: false, // 登录状态
+    token: '', // 登录 Token
     scanParams: {}, // 扫码进入的参数
     socketTask: undefined, // WebSocket任务
     currentDeviceCode: undefined, // 当前设备码
     deviceStatus: undefined, // 设备状态
+    configId: null, // 当前使用的分润/奖品配置ID（兜底为26）
     // isSimulationMode: false, // 模拟模式标志 - 生产环境禁用模拟模式
     heartbeatTimer: undefined, // 心跳定时器
     isConnecting: false, // 连接中的防抖标志
     lastConnectAt: 0, // 上次尝试连接时间戳
+    // 全局登录就绪信号
+    loginReady: Promise.resolve(),
+    loginReadyResolve: null,
   },
 
   onLaunch(options) {
@@ -24,6 +29,8 @@ App<IAppOption>({
     // 处理扫码入口
     if (this.handleScanEntry) {
       this.handleScanEntry(options);
+      // 扫码进入后立刻确保已登录，修复“扫码未登录”问题
+      this.ensureLogin && this.ensureLogin();
     }
     
     // 展示本地存储能力
@@ -31,20 +38,23 @@ App<IAppOption>({
     logs.unshift(Date.now())
     wx.setStorageSync('logs', logs)
 
-    // 登录
-    wx.login({
-      success: res => {
-        console.log(res.code)
-        // 发送 res.code 到后台换取 openId, sessionKey, unionId
-      },
-    })
+    // 全局登录就绪信号：无论成功/失败，完成即 resolve
+    this.globalData.loginReady = new Promise((resolve) => {
+      this.globalData.loginReadyResolve = resolve;
+    });
+    if (this.autoLogin) {
+      this.autoLogin().finally(() => {
+        try { this.globalData.loginReadyResolve?.(); } catch(_) {}
+      });
+    }
 
     // 移除启动环境提示与切换入口，配置改由代理/后端统一管理
     try {
       const env = require('./config/environment.js');
-      // 不再弹窗或跳转到环境设置页
+      // 开发期优先切到本地环境（发布版仍自动强制线上）
+      env.setEnv && env.setEnv('localhost');
       const _cur = env.getCurrentConfig && env.getCurrentConfig();
-      console.log('当前环境配置（仅日志）：', _cur);
+      console.log('当前环境配置（已切至本地优先）：', _cur);
     } catch (e) { /* 忽略环境日志异常 */ }
   },
 
@@ -53,7 +63,88 @@ App<IAppOption>({
     // 如果是从后台切回前台，也可能携带新的扫码参数
     if (this.handleScanEntry) {
       this.handleScanEntry(options);
+      // 扫码进入后立刻确保已登录，修复“扫码未登录”问题
+      this.ensureLogin && this.ensureLogin();
     }
+  },
+
+  // 静默自动登录：仅发送code，无用户授权弹窗
+  async autoLogin() {
+    const request = require('./utils/request.js');
+    const apiConfig = require('./config/api.js');
+    try {
+      // 若已有 token，直接标记就绪
+      const tokenInStore = wx.getStorageSync('token');
+      if (tokenInStore) {
+        this.globalData.token = tokenInStore;
+        this.globalData.isLoggedIn = true;
+        return;
+      }
+
+      const code: string = await new Promise((resolve, reject) => {
+        wx.login({
+          success: (res) => res.code ? resolve(res.code) : reject(new Error('NO_CODE')),
+          fail: (e) => reject(e)
+        })
+      });
+
+      const resp = await request.request({
+        url: apiConfig.api.wechatLogin,
+        method: 'POST',
+        data: { code },
+        showLoading: false,
+        needAuth: false
+      });
+      // 兼容响应结构 {code:1, data:{...}} 或直接 {...}
+      const payload = resp?.data || resp || {};
+      const token = payload.token || '';
+      const openid = payload.openid || '';
+      const userInfo = payload.userInfo || {
+        nickName: payload.nickname || '',
+        avatarUrl: payload.avatar || '',
+        userId: payload.user_id || '',
+        openid: openid || ''
+      };
+
+      if (token) wx.setStorageSync('token', token);
+      if (openid) wx.setStorageSync('openid', openid);
+      if (userInfo) wx.setStorageSync('userInfo', userInfo);
+      this.globalData.userInfo = userInfo;
+      this.globalData.token = token;
+      this.globalData.isLoggedIn = !!token;
+      // 若仅拿到token，主动补拉一次用户信息，确保 userId 等字段齐全
+      if (token) {
+        try {
+          const info = await request.request({
+            url: apiConfig.api.getUserInfo,
+            method: 'GET',
+            needAuth: true,
+            showLoading: false
+          });
+          const d = (info && info.data) || {};
+          const mergedUser = {
+            nickName: d.nickname || d.nickName || (userInfo && (userInfo as any).nickName) || '',
+            avatarUrl: d.avatar || d.avatarUrl || (userInfo && (userInfo as any).avatarUrl) || '',
+            userId: d.user_id || d.id || (userInfo && (userInfo as any).userId) || '',
+            openid: d.openid || (userInfo && (userInfo as any).openid) || ''
+          };
+          wx.setStorageSync('userInfo', mergedUser);
+          this.globalData.userInfo = mergedUser as any;
+        } catch (e) {
+          console.warn('补拉用户信息失败（忽略）：', e);
+        }
+      }
+      console.log('自动登录完成');
+    } catch (e) {
+      console.warn('autoLogin failed', e);
+    }
+  },
+
+  // 强制确保已登录（按钮拦截调用）
+  async ensureLogin() {
+    if (this.globalData.token || wx.getStorageSync('token')) return true;
+    await this.autoLogin?.();
+    return !!(this.globalData.token || wx.getStorageSync('token'));
   },
 
   // 处理扫码进入

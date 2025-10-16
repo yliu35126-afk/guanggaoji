@@ -14,16 +14,23 @@ class Request {
       const header = {
         'Content-Type': 'application/json'
       };
+      // 默认尝试附带 token（后端可忽略空值）
+      const tokenInStore = wx.getStorageSync('token') || '';
+      if (tokenInStore) {
+        header['token'] = tokenInStore;
+        header['Authorization'] = `Bearer ${tokenInStore}`;
+      }
       
       // 如果需要认证，添加token
       if (needAuth) {
-        const token = wx.getStorageSync('token');
+        const token = tokenInStore;
         if (!token) {
-          this.redirectToLogin();
-          reject(new Error('未登录'));
+          wx.showToast({ title: '请先登录', icon: 'none' });
+          reject(new Error('UNAUTHORIZED'));
           return;
         }
         header['Authorization'] = `Bearer ${token}`;
+        header['token'] = token;
       }
       
       if (showLoading) {
@@ -46,6 +53,35 @@ class Request {
           const { data: responseData } = response;
           
           // 增强错误处理
+          if (response.statusCode === 401) {
+            // token 失效：清理并尝试一次静默登录后重试（仅重试一次）
+            this.handleTokenExpired();
+            const app = getApp ? getApp() : null;
+            const alreadyRetried = options && options._retry;
+            if (app && typeof app.ensureLogin === 'function' && !alreadyRetried) {
+              (async () => {
+                try {
+                  const ok = await app.ensureLogin();
+                  if (ok) {
+                    const retryOptions = { ...options, _retry: true };
+                    // 保持与首次相同的 loading 体验
+                    this.request(retryOptions).then(resolve).catch(reject);
+                  } else {
+                    wx.showToast({ title: '请先登录', icon: 'none' });
+                    reject(new Error('UNAUTHORIZED'));
+                  }
+                } catch (e) {
+                  wx.showToast({ title: '请先登录', icon: 'none' });
+                  reject(new Error('UNAUTHORIZED'));
+                }
+              })();
+            } else {
+              wx.showToast({ title: '请先登录', icon: 'none' });
+              reject(new Error('UNAUTHORIZED'));
+            }
+            return;
+          }
+
           if (response.statusCode !== 200) {
             const errorMsg = `网络错误 (${response.statusCode})`;
             console.error('HTTP错误:', response.statusCode, response);
@@ -68,10 +104,32 @@ class Request {
             return;
           }
           
-          if (responseData.code === 401) {
-            // token过期
+          const msgStr = String(responseData.msg || '');
+          if (responseData.code === 401 || (responseData.code === 0 && /登录/i.test(msgStr))) {
+            // 业务侧 token 过期：清理并尝试一次静默登录后重试（仅重试一次）
             this.handleTokenExpired();
-            reject(new Error('token已过期，请重新登录'));
+            const app = getApp ? getApp() : null;
+            const alreadyRetried = options && options._retry;
+            if (app && typeof app.ensureLogin === 'function' && !alreadyRetried) {
+              (async () => {
+                try {
+                  const ok = await app.ensureLogin();
+                  if (ok) {
+                    const retryOptions = { ...options, _retry: true };
+                    this.request(retryOptions).then(resolve).catch(reject);
+                  } else {
+                    wx.showToast({ title: '请先登录', icon: 'none' });
+                    reject(new Error('UNAUTHORIZED'));
+                  }
+                } catch (e) {
+                  wx.showToast({ title: '请先登录', icon: 'none' });
+                  reject(new Error('UNAUTHORIZED'));
+                }
+              })();
+            } else {
+              wx.showToast({ title: '请先登录', icon: 'none' });
+              reject(new Error('UNAUTHORIZED'));
+            }
           } else if (responseData.code === 1) {
             resolve(responseData);
           } else {
@@ -118,16 +176,8 @@ class Request {
   
   // 跳转到登录页
   redirectToLogin() {
-    wx.showModal({
-      title: '提示',
-      content: '登录已过期，请重新登录',
-      showCancel: false,
-      success: () => {
-        wx.switchTab({
-          url: '/pages/my/my'
-        });
-      }
-    });
+    // 保持兼容：不强制页面跳转，交由业务方决定
+    wx.showToast({ title: '请先登录', icon: 'none' });
   }
 }
 

@@ -61,6 +61,15 @@ Page({
     lastLotterySentAt: 0,        // 最近一次发送 start_lottery 的时间戳
     reconnectAttempts: 0,        // 重连尝试次数（2/4/6s 退避）
     reconnectTimer: null as any  // 重连定时器句柄
+    ,
+    // 抽奖触发标志
+    waitingToStart: false,
+    hasSentStart: false,
+    receivedStartEvent: false,
+    // 结果接收节流与校验
+    lastStartEventTs: 0,
+    minAcceptDelayMs: 1500,
+    pendingLotteryResult: null as any
   },
 
   onLoad(options: any) {
@@ -194,8 +203,8 @@ Page({
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
   },
 
-  // 开始抽奖
-  startLottery() {
+  // 开始抽奖（按钮级强拦截）
+  async startLottery() {
     console.log('🎮 点击抽奖按钮 - 开始第一步');
     
     // 检查设备码
@@ -218,6 +227,23 @@ Page({
     this.addLog('🎮 抽奖按钮被点击');
     this.addLog('🔎 开始轮询订单支付状态');
 
+    // 登录就绪与强拦截
+    const app = getApp<IAppOption>();
+    try { await app.globalData.loginReady; } catch(_) {}
+    let token = app.globalData.token || wx.getStorageSync('token');
+    if (!token) {
+      wx.showLoading({ title: '正在登录…' });
+      const ok = await app.ensureLogin?.();
+      wx.hideLoading();
+      if (!ok) {
+        wx.showToast({ title: '请先登录后再抽奖', icon: 'none' });
+        return;
+      }
+      token = app.globalData.token || wx.getStorageSync('token');
+    }
+
+    // 标记本次点击需要在连接并加入房间后自动发起抽奖
+    this.setData({ waitingToStart: true, hasSentStart: false });
     // 支付状态防护：确认 paid 后再连接并发起抽奖
     this.ensurePaidThenStart();
   },
@@ -1068,14 +1094,11 @@ Page({
         this.addLog('Socket.IO连接成功');
         // 先声明用户加入设备房间
         this.sendUserJoin();
-        // 重连后避免重复发送 start_lottery：若已进入等待或已发送过则不再发送
-        const alreadyWaiting = !!this.data.showLotteryLoading && !this.data.isLotteryFinished;
-        const alreadySent = !!this.data.lastLotterySentAt;
-        if (!alreadyWaiting && !alreadySent) {
-          // 首次连接或未进入等待状态时发送
-          this.sendStartLottery();
+        // 若用户已点击抽奖，则在加入房间确认后自动发送抽奖指令
+        if (this.data.waitingToStart && !this.data.hasSentStart) {
+          this.addLog('✅ 已连接房间，等待加入确认后自动抽奖');
         } else {
-          this.addLog('🔁 重连成功，保持等待，不重复发送 start_lottery');
+          this.addLog('✅ 已连接房间，等待用户点击抽奖');
         }
         return;
       } else if (data.startsWith('2')) {
@@ -1210,17 +1233,24 @@ Page({
    * - 失败：提示重试
    */
   async ensurePaidThenStart() {
+    // 再次兜底：等待登录就绪并确保 token
+    const app = getApp<IAppOption>();
+    try { await app.globalData.loginReady; } catch(_) {}
     const openid = wx.getStorageSync('openid') || this.data.openid;
     const orderId = this.data.orderId;
-    const token = wx.getStorageSync('token');
+    let token = app.globalData.token || wx.getStorageSync('token');
     if (!openid || !orderId) {
       wx.showToast({ title: '缺少openid或订单ID', icon: 'none' });
       return;
     }
     if (!token) {
-      wx.showToast({ title: '请先登录后再抽奖', icon: 'none' });
-      this.addLog('❌ 未登录，无法确认支付状态');
-      return;
+      const ok = await app.ensureLogin?.();
+      if (!ok) {
+        wx.showToast({ title: '请先登录后再抽奖', icon: 'none' });
+        this.addLog('❌ 未登录，无法确认支付状态');
+        return;
+      }
+      token = app.globalData.token || wx.getStorageSync('token');
     }
 
     // 抽奖前，主动调用后端支付查询接口，同步订单支付状态（避免回调未达）
@@ -1382,12 +1412,15 @@ Page({
         this.handleUserJoinResponse(eventData);
         break;
       case 'lottery_start':
+        this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
         this.handleLotteryStart(eventData);
         break;
       case 'game_started':
+        this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
         this.handleGameStarted(eventData);
         break;
       case 'lottery_sent':
+        this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
         this.handleLotterySent(eventData);
         break;
       case 'lottery_broadcast':  // 添加 lottery_broadcast 事件处理
@@ -1427,6 +1460,57 @@ Page({
 
   // 处理抽奖结果
   handleLotteryResult(data: any) {
+    // 仅在用户已发起或已收到设备启动事件后处理结果，避免“未启动就显示结果”
+    const started = !!(this.data.hasSentStart || this.data.receivedStartEvent);
+    if (!started) {
+      console.log('⚠️ 抽奖未启动但收到结果，忽略:', data);
+      this.addLog('⚠️ 未启动即收到结果，已忽略');
+      return;
+    }
+
+    // 基于启动事件的最小延迟，防止“指令刚发出就弹结果”
+    const now = Date.now();
+    const lastTs = Number(this.data.lastStartEventTs || 0);
+    const minDelay = Number(this.data.minAcceptDelayMs || 1500);
+    if (!lastTs || (now - lastTs) < minDelay) {
+      const delay = Math.max(minDelay - (now - lastTs), minDelay);
+      this.setData({ pendingLotteryResult: data });
+      setTimeout(() => {
+        const pending = this.data.pendingLotteryResult;
+        this.setData({ pendingLotteryResult: null });
+        if (pending) {
+          this.handleLotteryResult(pending);
+        }
+      }, delay);
+      console.log('⏳ 结果过早，已延迟处理:', { delay, lastTs });
+      this.addLog(`⏳ 结果过早，延迟${delay}ms处理`);
+      return;
+    }
+
+    // 必须包含奖品信息才显示中奖弹窗
+    const hasPrizeInfo = !!(data && (data.prize_info || data.prize_name));
+    if (!hasPrizeInfo) {
+      console.log('⚠️ 抽奖结果缺少奖品信息，忽略显示');
+      this.addLog('⚠️ 结果缺少奖品信息，等待设备数据');
+      return;
+    }
+
+    // 设备异常记录：lottery_record_id 以 ERROR_ 开头一律按失败处理
+    try {
+      const rid = String(data.lottery_record_id || '');
+      if (rid.startsWith('ERROR_')) {
+        const msg = (data && data.message) ? String(data.message) : '该设备返回异常记录，无法领取奖品';
+        console.warn('⚠️ 设备异常记录，按失败处理:', rid, data);
+        this.addLog(`⚠️ 设备异常记录: ${rid}`);
+        this.setData({
+          showLotteryLoading: false,
+          gameStatusText: '抽奖结束',
+          isLotteryFinished: true
+        });
+        wx.showModal({ title: '抽奖失败', content: msg, showCancel: false, confirmText: '知道了' });
+        return;
+      }
+    } catch (_e) {}
     // 去重保护：同一设备+同一记录（或时间戳）的相同结果只处理一次
     try {
       const sig = `${String(data.result || '')}|${String(data.device_id || '')}|${String(data.lottery_record_id || data.timestamp || '')}`;
@@ -1526,6 +1610,17 @@ Page({
 
     // 成功时仅记录日志，状态由后续事件驱动
     wx.showToast({ title: '已加入设备房间', icon: 'success', duration: 1200 });
+
+    // 如果用户已点击抽奖且尚未发送，则立即发送抽奖指令
+    if (this.data.waitingToStart && !this.data.hasSentStart) {
+      try {
+        this.sendStartLottery();
+        this.setData({ hasSentStart: true, waitingToStart: false });
+      } catch (e) {
+        console.error('自动发送抽奖指令失败:', e);
+        this.addLog('❌ 自动发送抽奖失败，请重试');
+      }
+    }
   },
 
   // 处理抽奖开始事件（服务端广播）

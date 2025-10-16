@@ -83,30 +83,21 @@ class WebSocketManager {
     }
   }
   
-  // 处理抽奖结果 - 100%中奖模式
+  // 处理抽奖结果 - 仅转发给当前页面处理，不强制弹窗
   handleLotteryResult(result) {
-    const { is_winner, prize_name, order_id } = result;
-    
-    // 100%中奖模式：所有抽奖结果都显示为中奖
-    wx.showModal({
-      title: '恭喜您！',
-      content: `您获得了：${prize_name || '精美奖品'}`,
-      showCancel: false,
-      success: () => {
-        // 跳转到中奖页面或更新页面状态
-        const pages = getCurrentPages();
-        const currentPage = pages[pages.length - 1];
-        if (currentPage && currentPage.onLotteryResult) {
-          // 确保传递的结果总是中奖状态
-          const winResult = {
-            ...result,
-            is_winner: true,
-            prize_name: prize_name || '精美奖品'
-          };
-          currentPage.onLotteryResult(winResult);
-        }
+    try {
+      const pages = getCurrentPages();
+      const currentPage = pages[pages.length - 1];
+      // 仅在抽奖页面转发，避免其它页面误弹
+      const isGamePage = currentPage && typeof currentPage.handleLotteryMessage === 'function' && String(currentPage.route || '').indexOf('pages/game-launcher/game-launcher') !== -1;
+      if (isGamePage) {
+        currentPage.handleLotteryMessage('lottery_result', result);
+      } else {
+        console.log('收到抽奖结果，但当前不在抽奖页面，已忽略');
       }
-    });
+    } catch (e) {
+      console.warn('转发抽奖结果失败', e);
+    }
   }
   
   // 处理通知消息

@@ -1,6 +1,6 @@
 // 🎯 三端统一环境配置（线上 / localhost / 局域网）
-// 线上切换控制：强制线上，所有请求与支付均走线上环境
-const FORCE_ONLINE = true;
+// 切回本地模式：开发期默认使用 localhost，发布版仍强制线上
+const FORCE_ONLINE = false;
 
 // 缓存键名
 const KEY_ENV_MODE = 'API_ENV_MODE';
@@ -102,9 +102,19 @@ console.log(`🌍 当前环境: ${cur.name}`);
 console.log(`🔗 WebSocket: ${cur.websocketUrl}`);
 console.log(`🔗 API地址: ${cur.apiBaseUrl}`);
 
+// 检测当前小程序版本（develop / trial / release），用于审核阶段开关
+let ENV_VERSION = 'develop';
+try {
+  const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
+  const ver = info && info.miniProgram && info.miniProgram.envVersion;
+  ENV_VERSION = ver || 'develop';
+} catch (_) {}
+
 module.exports = {
   // 供其他模块（如 api.js）判定是否线上
   IS_ONLINE: cur === envs.online,
+  // 是否处于提审/审核版本（trial），用于启用审核兜底策略
+  IS_AUDIT: ENV_VERSION === 'trial',
   getCurrentConfig,
   getWebSocketUrl,
   // 快捷导出当前值（避免旧代码改动过多）

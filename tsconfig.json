@@ -16,8 +16,8 @@
     "noUnusedParameters": true,
     "strict": true,
     "strictPropertyInitialization": true,
-    // 启用 ES2017 标准库以支持 String.prototype.padStart 等特性
-    "lib": ["ES2017", "ES6", "DOM"],
+    // 启用 ES2018 及以上标准库以支持 Promise.finally 等特性
+    "lib": ["ES2018", "ES2017", "ES6", "DOM"],
     "typeRoots": [
       "./typings"
     ],

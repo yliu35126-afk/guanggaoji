@@ -37,6 +37,7 @@ Page({
     isLoggedIn: false,
     showLoginCard: true,
     isRelease: false,
+    isAudit: false,
     deviceId: '', // 真实设备码：用于显示与分享路径（不被兜底覆盖）
     originalDeviceId: '', // 原始扫码真实设备码：用于支付请求
     uiDeviceId: '', // UI用设备码：用于金额/奖品/分享内容请求，可兜底
@@ -67,21 +68,16 @@ Page({
       const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
       const ver = info && info.miniProgram && info.miniProgram.envVersion;
       const env = require('../../config/environment.js');
-      this.setData({ isRelease: ver === 'release', isOnline: env.IS_ONLINE });
+      this.setData({ isRelease: ver === 'release', isOnline: env.IS_ONLINE, isAudit: !!env.IS_AUDIT });
     } catch (_) {}
 
     // 处理扫码进入的参数
     this.handleScanParams(options);
 
-    // 若未检测到真实设备码，仅用于UI兜底（不影响支付设备展示与绑定）
-    if (!this.data.deviceId || String(this.data.deviceId).trim() === '') {
-      const fallbackId = 'DEV_TEST_DEFAULT';
-      this.setData({ uiDeviceId: fallbackId });
-      console.warn('⚙️ UI使用系统兜底设备 DEV_TEST_DEFAULT（支付设备为空时仅兜底展示）');
-    } else {
-      // 校验当前设备配置可用性，必要时仅更新 UI 用设备码，不覆盖真实设备码
-      this.ensureFallbackDeviceIfNeeded();
-    }
+    // 统一兜底：无设备码时启用 DEV_TEST_DEFAULT + config_id=26
+    this.ensureUniversalFallbackDevice();
+    // 若已有设备码，校验配置可用性（不强制切换）
+    if (this.data.deviceId) { this.ensureFallbackDeviceIfNeeded(); }
     
     this.checkLoginStatus()
   },
@@ -111,27 +107,21 @@ Page({
     // 合并页面参数和 app 参数
     const allParams = { ...scanParams, ...options };
     console.log('首页合并后的参数:', allParams);
-    // 支持 device_id 或 device 参数
+    // 支持 device_id 或 device 参数（包括 options.query）
     let deviceId = '';
     // 兼容：scene 为纯设备码（如 DEV_XXXX）
     if (!deviceId && typeof allParams.scene === 'string' && /^DEV_[A-F0-9]+$/i.test(allParams.scene)) {
       deviceId = allParams.scene;
+    }
+    if (!deviceId && options && options.query && options.query.device_id) {
+      deviceId = options.query.device_id;
     }
     if (allParams.device_id) {
       deviceId = allParams.device_id;
     } else if (allParams.device) {
       deviceId = allParams.device;
     }
-    // 临时验证：仅在非线上环境缺少扫码参数时使用临时设备码
-    const env = require('../../config/environment.js');
-    if (!deviceId) {
-      if (env && env.IS_ONLINE) {
-        console.warn('线上环境未检测到扫码参数，不使用临时设备码');
-      } else {
-        deviceId = 'DEV_TEST_DEFAULT';
-        console.log('未检测到扫码参数，使用系统兜底设备码:', deviceId);
-      }
-    }
+    // 无扫码参数的情况，兜底逻辑由 ensureUniversalFallbackDevice 统一处理
     this.setData({ deviceId, originalDeviceId: deviceId, uiDeviceId: deviceId });
     console.log('检测到设备ID:', deviceId);
     
@@ -149,6 +139,35 @@ Page({
       this.getShareContent(this.data.uiDeviceId);
     } else {
       console.warn('设备码为空，跳过分享内容获取');
+    }
+  },
+
+  // 统一兜底设备：当未检测到设备码时，使用 DEV_TEST_DEFAULT + config_id=26
+  ensureUniversalFallbackDevice() {
+    try {
+      const currentId = String(this.data.deviceId || '').trim();
+      if (currentId) { return; }
+      const fallbackId = 'DEV_TEST_DEFAULT';
+      this.setData({
+        deviceId: fallbackId,
+        originalDeviceId: '',
+        uiDeviceId: fallbackId,
+        configId: 26,
+        configName: '演示模板（系统）'
+      });
+      const app = getApp();
+      app.globalData.currentDeviceCode = fallbackId;
+      app.globalData.configId = 26;
+      wx.setStorageSync('currentDeviceCode', fallbackId);
+      wx.setStorageSync('deviceCode', fallbackId);
+      // 原始扫码为空时，为确保下单时包含设备码，将兜底写入 scannedDeviceCode
+      app.globalData.scannedDeviceCode = fallbackId;
+      wx.setStorageSync('scannedDeviceCode', fallbackId);
+      console.log('启用兜底设备: DEV_TEST_DEFAULT (config_id=26)');
+      // 拉取分享内容以完善页面
+      this.getShareContent(fallbackId);
+    } catch (e) {
+      console.warn('兜底设备处理异常:', e);
     }
   },
 
@@ -184,20 +203,8 @@ Page({
           .map((v) => Number(v))
           .filter((v) => !isNaN(v) && v > 0);
         if (!normalized.length) {
-          // 仅在非线上环境才切换到测试兜底设备（仅影响 UI 请求）
-          const env = require('../../config/environment.js');
-          if (!env || !env.IS_ONLINE) {
-            if (currentId !== 'DEV_TEST_DEFAULT') {
-              console.warn('当前设备未配置分润，UI改用兜底设备 DEV_TEST_DEFAULT（支付仍用真实设备）');
-              const fallbackId = 'DEV_TEST_DEFAULT';
-              // 仅更新 UI 用设备码，不覆盖真实设备码与支付设备码
-              this.setData({ uiDeviceId: fallbackId });
-              // 更新分享内容为兜底设备（不影响分享路径携带真实设备）
-              this.getShareContent(fallbackId).catch(() => {});
-            }
-          } else {
-            console.warn('线上环境设备未配置分润，不切换测试兜底设备');
-          }
+          // 不再切换到测试兜底设备，避免误展示测试金额
+          console.warn('当前设备未配置分润，保持当前设备，不切换兜底设备');
         }
       }
     }).catch(() => {
@@ -388,27 +395,63 @@ Page({
     });
   },
 
-  // 启动抽奖 - 主要功能
-  startLottery() {
+  // 启动抽奖 - 主要功能（强制登录拦截）
+  async startLottery() {
     console.log('付款抽奖按钮被点击');
-    console.log('当前登录状态:', this.data.isLoggedIn);
-    console.log('用户信息:', this.data.userInfo);
-    // 检查登录状态
-    if (!this.data.isLoggedIn) {
-      // 没有登录，执行登录流程
-      console.log('用户未登录，开始登录流程');
-      this.doDirectLogin();
-      return;
+    const app = getApp<IAppOption>();
+
+    // 1) 等待全局登录流程完成（防止竞态：点击过快时 token 还未落地）
+    try { await app.globalData.loginReady; } catch(_) {}
+
+    // 2) 强制检查 token，没有就先登录
+    let token = app.globalData.token || wx.getStorageSync('token');
+    if (!token) {
+      wx.showLoading({ title: '正在登录…' });
+      const ok = await app.ensureLogin?.();
+      wx.hideLoading();
+      if (!ok) {
+        wx.showToast({ title: '请先登录后再抽奖', icon: 'none' });
+        return;
+      }
+      token = app.globalData.token || wx.getStorageSync('token');
     }
-    // 已登录，先获取可选金额
+
+    // 3) 尝试补全用户信息（不阻塞抽奖）
+    let user = wx.getStorageSync('userInfo');
+    if (!user || !user.userId) {
+      try {
+        const req = require('../../utils/request.js');
+        const apiCfg = require('../../config/api.js');
+        const info = await req.request({
+          url: apiCfg.api.getUserInfo,
+          method: 'GET',
+          needAuth: true,
+          showLoading: false
+        });
+        const d = (info && info.data) || {};
+        const fixed = {
+          nickName: d.nickname || d.nickName || (user && user.nickName) || '',
+          avatarUrl: d.avatar || d.avatarUrl || (user && user.avatarUrl) || '',
+          userId: d.user_id || d.id || (user && user.userId) || '',
+          openid: d.openid || (user && user.openid) || ''
+        };
+        wx.setStorageSync('userInfo', fixed);
+        user = fixed;
+      } catch (e) {
+        // 不终止流程：有token即可继续
+        console.warn('补拉用户信息失败，继续抽奖', e);
+      }
+    }
+
+    // 4) 到这里才允许：拉取金额/奖品 → 创建支付订单
     this.getAvailableAmounts();
   },
 
   // 获取可选金额
   getAvailableAmounts() {
     if (!this.data.uiDeviceId && !this.data.deviceId) {
-      wx.showToast({ title: '未检测到设备码', icon: 'none' });
-      return;
+      console.warn('未检测到设备码，自动启用兜底设备');
+      this.ensureUniversalFallbackDevice();
     }
     wx.showLoading({ title: '获取金额选项...' });
     
@@ -446,19 +489,15 @@ Page({
         // 去重 + 排序（升序，展示友好）
         amounts = Array.from(new Set(amounts as number[])).sort((a: number, b: number) => a - b);
         if (!amounts || amounts.length === 0) {
-          // 若当前设备无配置，UI 自动切换兜底设备并重试一次（不影响支付与真实设备显示）
-          if ((this.data.uiDeviceId || this.data.deviceId) !== 'DEV_TEST_DEFAULT') {
-            const fallbackId = 'DEV_TEST_DEFAULT';
-            console.warn('金额为空，UI切换兜底设备并重试:', fallbackId);
-            this.setData({ uiDeviceId: fallbackId });
-            this.getAvailableAmounts();
-            return;
-          }
-          wx.showModal({
-            title: '获取失败',
-            content: '暂无可选金额，请联系管理员',
-            showCancel: false
+          // 清空配置时仅显示系统默认金额 0.01
+          const defaultAmount = 0.01;
+          this.setData({ 
+            availableAmounts: [defaultAmount],
+            selectedAmount: defaultAmount,
+            showAmountSelector: true 
           });
+          // 尝试获取该金额的奖品（可能为空，UI会提示）
+          this.getPrizesForAmount(defaultAmount);
           return;
         }
         this.setData({ 
@@ -490,8 +529,8 @@ Page({
   // 获取指定金额的奖品信息
   getPrizesForAmount(amount: number) {
     if (!this.data.uiDeviceId && !this.data.deviceId) {
-      console.error('设备ID为空，无法获取奖品信息');
-      return;
+      console.warn('设备ID为空，自动启用兜底设备以获取奖品');
+      this.ensureUniversalFallbackDevice();
     }
     
     console.log('获取金额奖品信息:', amount, '元');
@@ -766,7 +805,7 @@ Page({
           body: '抽奖支付', // 商品描述
           user_id: wx.getStorageSync('openid'), // 发送user_id而不是openid
           device_id: deviceCode, // 添加设备码
-          // 强制真实支付模式：后端 Pay.php 支持 force_real=1 跳过 test_mode
+          // 默认真实支付模式（统一标准）
           force_real: 1
         };
         if (this.data.configId && this.data.uiDeviceId && this.data.deviceId && this.data.uiDeviceId === this.data.deviceId) {
@@ -926,46 +965,8 @@ Page({
             resolve();
           } else {
             console.error('获取分享内容失败:', res.data);
-            // 若当前设备获取失败，仅在非线上环境尝试一次测试兜底设备
-            const env = require('../../config/environment.js');
-            if (!env || !env.IS_ONLINE) {
-              if (deviceId !== 'DEV_TEST_DEFAULT') {
-                const fallbackId = 'DEV_TEST_DEFAULT';
-                console.warn('尝试使用兜底设备获取分享内容（仅影响UI）:', fallbackId);
-                // 仅更新 UI 用设备码，不覆盖真实/支付设备码
-                this.setData({ uiDeviceId: fallbackId });
-                // 再次请求兜底设备的分享内容
-                wx.request({
-                  url: config.apiUrl + config.api.getShareContent,
-                  method: 'GET',
-                  data: { device_id: fallbackId },
-                  success: (res2: any) => {
-                    if (res2.statusCode === 200 && res2.data && res2.data.code === 1) {
-                      const shareData2 = res2.data.data;
-                      let shareMediaUrl2 = '';
-                      if (shareData2.share_media_url && !shareData2.share_media_url.startsWith('http')) {
-                        shareMediaUrl2 = `${config.resourceDomain}${shareData2.share_media_url}`;
-                      } else {
-                        shareMediaUrl2 = shareData2.share_media_url || '';
-                      }
-                      const shareContent2 = { ...shareData2, share_media_url: shareMediaUrl2 };
-                      this.setData({ shareContent: shareContent2 });
-                      console.log('兜底设备分享内容已获取:', shareContent2);
-                      resolve();
-                    } else {
-                      reject(new Error('兜底设备分享内容获取失败'));
-                    }
-                  },
-                  fail: (err2: any) => {
-                    reject(err2);
-                  }
-                });
-              } else {
-                reject(new Error('获取分享内容失败'));
-              }
-            } else {
-              reject(new Error('获取分享内容失败'));
-            }
+            // 不再切换到测试兜底设备获取分享内容，直接结束
+            resolve();
           }
         },
         fail: (err: any) => {
