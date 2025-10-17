@@ -352,8 +352,14 @@ function loadCities(provinceCode) {
     var provinceName = $('#c-province_code option:selected').text();
     $('#c-province_name').val(provinceName);
     
+    // 依赖加载保护
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not ready, retrying loadCities...');
+        setTimeout(function(){ loadCities(provinceCode); }, 100);
+        return;
+    }
     // 加载城市列表
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/getCities',
         data: {province_code: provinceCode},
         type: 'GET'
@@ -403,8 +409,14 @@ function loadDistricts(cityCode) {
     var cityName = $('#c-city_code option:selected').text();
     $('#c-city_name').val(cityName);
     
+    // 依赖加载保护
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not ready, retrying loadDistricts...');
+        setTimeout(function(){ loadDistricts(cityCode); }, 100);
+        return;
+    }
     // 加载区县列表
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/getDistricts',
         data: {city_code: cityCode},
         type: 'GET'
@@ -816,7 +828,7 @@ function showPrizeModal(configId) {
             if (typeof fillConfigPrizes === 'function') {
                 fillConfigPrizes(selected, getPositionToSortMapping());
             }
-        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId), deviceId: deviceIdVal, lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null) });
+        }, { merchantId: merchantId, profitConfigId: (window.currentConfigId || currentProfitConfigId), deviceId: deviceIdVal, lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null), autoCloseOnConfirm: false });
     } else {
         // 回退方案：沿用原先的模态框
         document.getElementById('prizeModal').style.display = 'block';
@@ -911,7 +923,7 @@ function getSupplierNames(supplierIds, callback) {
 // 对齐编辑页：统一由 DevicePrizeSelector 拉取与渲染
 function loadAllPrizes(supplierIds, merchantId) {
     if (typeof DevicePrizeSelector !== 'undefined') {
-        DevicePrizeSelector.showPrizeSelector(supplierIds, function() {}, { merchantId: merchantId });
+        DevicePrizeSelector.showPrizeSelector(supplierIds, function() {}, { merchantId: merchantId, autoCloseOnConfirm: false });
     } else {
         // 回退：保留原逻辑
         if (merchantId) {
@@ -1227,8 +1239,14 @@ function savePrizeSelection() {
         }
     }
     
+    // 依赖加载保护
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not ready, retrying savePrizeSelection...');
+        setTimeout(savePrizeSelection, 100);
+        return;
+    }
     // 保存供应商奖品（包括空数组）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/savePrizes',
         data: {
             profit_config_id: window.currentConfigId,
@@ -1245,7 +1263,7 @@ function savePrizeSelection() {
     });
     
     // 保存商家奖品（包括空数组）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/savePrizes',
         data: {
             profit_config_id: window.currentConfigId,

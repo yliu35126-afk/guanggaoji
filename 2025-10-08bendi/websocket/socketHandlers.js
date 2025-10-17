@@ -1,7 +1,7 @@
 const { devices, users, deviceRooms, setDeviceBusy, releaseDevice, isDeviceBusy, getDeviceStatus } = require('./deviceManager');
 const { findAvailableOrder, updateOrderStatus } = require('./orderService');
 const { getProfitConfigById } = require('./profitService');
-const { updateOrderPrize, updateDeviceOnlineStatus, verifyDevice } = require('./database');
+const { updateOrderPrize, updateDeviceOnlineStatus, verifyDevice, getDeviceConfigId, getProfitConfigPreview } = require('./database');
 
 // Socket事件处理模块
 
@@ -45,7 +45,45 @@ function handleSocketEvents(io, socket) {
         
         // 更新数据库中的设备在线状态
         await updateDeviceOnlineStatus(device_id, true, new Date());
-        
+
+        // --- 自动同步最新config_id并推送奖品预览 ---
+        try {
+            const dbConfigId = await getDeviceConfigId(device_id);
+            if (dbConfigId) {
+                const deviceInfo = devices.get(socket.id) || {};
+                const prevConfigId = deviceInfo.config_id || null;
+                if (prevConfigId !== dbConfigId) {
+                    console.log(`🔄 检测到设备 ${device_id} 配置更新: ${prevConfigId ?? '无'} → ${dbConfigId}`);
+                }
+
+                // 读取并缓存预览
+                const preview = await getProfitConfigPreview(dbConfigId);
+                devices.set(socket.id, {
+                    ...deviceInfo,
+                    config_id: dbConfigId,
+                    config_preview: preview || null
+                });
+
+                if (preview && Array.isArray(preview.prizes)) {
+                    io.to(roomName).emit('config_preview', {
+                        device_id,
+                        config_id: preview.config_id,
+                        lottery_amount: preview.lottery_amount,
+                        prizes: preview.prizes,
+                        source: 'device_register',
+                        timestamp: new Date().toISOString()
+                    });
+                    const sc = preview.supplier_count ?? 0;
+                    const mc = preview.merchant_count ?? 0;
+                    console.log(`✅ 已推送最新配置预览: 设备=${device_id}, config_id=${preview.config_id}, supplier=${sc}, merchant=${mc}`);
+                } else {
+                    console.warn(`⚠️ 设备 ${device_id} 未读取到有效的配置预览 (config_id=${dbConfigId})`);
+                }
+            }
+        } catch (e) {
+            console.error('❌ 注册阶段同步配置预览失败:', e);
+        }
+
         // 确认注册成功
         socket.emit('device_registered', {
             success: true,
@@ -102,7 +140,7 @@ function handleSocketEvents(io, socket) {
     socket.on('start_lottery', async (data) => {
         console.log('收到抽奖请求:', data);
         
-        const { device_id, user_id, openid, game_type = 'lottery', config_id } = data;
+        let { device_id, user_id, openid, game_type = 'lottery', config_id } = data;
         
         // 如果没有指定设备ID，返回错误
         if (!device_id) {
@@ -166,7 +204,13 @@ function handleSocketEvents(io, socket) {
             const saveResult = { success: true, order_id: existingOrder.id };
             const orderAmount = parseFloat(existingOrder.order_amount);
             const orderConfigId = existingOrder.config_id || config_id; // 优先使用订单中的config_id
-            console.log(`🎮 使用已支付订单: 订单ID=${existingOrder.id}, 金额=${orderAmount}元, 配置ID=${orderConfigId}`);
+
+            // 设备绑定的配置ID
+            const deviceBoundConfigId = await getDeviceConfigId(device_id);
+            // 最终配置选择：订单优先→设备绑定→默认26
+            const finalConfigId = (orderConfigId ?? deviceBoundConfigId ?? 26);
+            console.log(`🎮 使用已支付订单: 订单ID=${existingOrder.id}, 金额=${orderAmount}元, 订单配置ID=${orderConfigId ?? '无'}, 设备配置ID=${deviceBoundConfigId ?? '无'}`);
+            console.log(`[lottery_start] 使用配置ID=${finalConfigId}`);
             
             // 创建用户信息
             const userInfo = {
@@ -174,7 +218,7 @@ function handleSocketEvents(io, socket) {
                 user_id: user_id || 'user_' + Date.now(),
                 openid: openid,
                 game_type: game_type,
-                config_id: orderConfigId,
+                config_id: finalConfigId,
                 order_id: saveResult.order_id,
                 order_amount: orderAmount,
                 socket_id: socket.id,
@@ -206,11 +250,31 @@ function handleSocketEvents(io, socket) {
                 user_phone,
                 order_id: saveResult.order_id,
                 order_amount: orderAmount,
-                config_id: orderConfigId || null,
+                config_id: finalConfigId || null,
                 timestamp: new Date().toISOString()
             };
 
             console.log(`用户发起抽奖: ${device_id}`, lotteryData);
+
+            // 抽奖前推送配置预览，确保前端与设备一致
+            try {
+                const preview = await getProfitConfigPreview(finalConfigId);
+                if (preview && Array.isArray(preview.prizes)) {
+                    io.to(roomName).emit('config_preview', {
+                        device_id,
+                        config_id: preview.config_id,
+                        lottery_amount: preview.lottery_amount,
+                        prizes: preview.prizes,
+                        source: 'lottery_start',
+                        timestamp: new Date().toISOString()
+                    });
+                    const sc = preview.supplier_count ?? 0;
+                    const mc = preview.merchant_count ?? 0;
+                    console.log(`📤 抽奖前已推送配置预览: 设备=${device_id}, config_id=${preview.config_id}, supplier=${sc}, merchant=${mc}`);
+                }
+            } catch (e) {
+                console.error('❌ 推送抽奖配置预览失败:', e);
+            }
 
             // 发送抽奖指令给设备
             socket.to(targetRoomName).emit('lottery_command', lotteryData);
@@ -357,6 +421,32 @@ function handleSocketEvents(io, socket) {
             
             // 更新数据库中的心跳时间
             await updateDeviceOnlineStatus(device.device_id, true, device.last_heartbeat);
+
+            // 轮询设备绑定配置ID变化并推送预览
+            try {
+                const roomName = deviceRooms.get(device.device_id) || `device_${device.device_id}`;
+                const dbConfigId = await getDeviceConfigId(device.device_id);
+                const prevConfigId = device.config_id || null;
+                if (dbConfigId && dbConfigId !== prevConfigId) {
+                    const preview = await getProfitConfigPreview(dbConfigId);
+                    devices.set(socket.id, { ...device, config_id: dbConfigId, config_preview: preview || null });
+                    if (preview && Array.isArray(preview.prizes)) {
+                        io.to(roomName).emit('config_preview', {
+                            device_id: device.device_id,
+                            config_id: preview.config_id,
+                            lottery_amount: preview.lottery_amount,
+                            prizes: preview.prizes,
+                            source: 'heartbeat',
+                            timestamp: new Date().toISOString()
+                        });
+                        const sc = preview.supplier_count ?? 0;
+                        const mc = preview.merchant_count ?? 0;
+                        console.log(`🔁 心跳检测到配置变更，已推送预览: 设备=${device.device_id}, config_id=${preview.config_id}, supplier=${sc}, merchant=${mc}`);
+                    }
+                }
+            } catch (e) {
+                console.error('❌ 心跳阶段同步配置预览失败:', e);
+            }
         }
         socket.emit('heartbeat_response', { timestamp: new Date().toISOString() });
     });

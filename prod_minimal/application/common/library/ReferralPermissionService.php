@@ -21,12 +21,22 @@ class ReferralPermissionService
         if (!$userId) {
             return false;
         }
-        
+        // id=1 永久独立视为超管/全局账号
+        if ((int)$userId === 1) {
+            return true;
+        }
+        // 允许通过环境变量 FULL_ACCESS_IDS 注入额外的全局账号
+        $extra = getenv('FULL_ACCESS_IDS');
+        if ($extra) {
+            $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', $extra)));
+            if (!empty($ids) && in_array((int)$userId, $ids, true)) {
+                return true;
+            }
+        }
         // 检查用户是否属于超级管理员组（通常ID为1）
         $adminGroups = Db::name("auth_group_access")
             ->where("uid", $userId)
             ->column("group_id");
-            
         // 检查是否包含超级管理员组
         return in_array(1, $adminGroups);
     }

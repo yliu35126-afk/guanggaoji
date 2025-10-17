@@ -300,17 +300,21 @@ class Auth extends \fast\Auth
 
     public function isSuperAdmin()
     {
-        // 首先按权限规则通配符判断（标准做法）
+        // 0) 账号兜底：ID=1或用户名admin，视为超管
+        try {
+            $uid = intval($this->id);
+            $uname = strtolower((string)$this->username);
+            if ($uid === 1 || $uname === 'admin') {
+                return true;
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // 1) 权限规则通配符判断（标准做法）
         if (in_array('*', $this->getRuleIds())) {
             return true;
         }
 
-        // 兜底：根据分组信息识别超级管理员
-        // 某些环境下可能存在规则缓存或分组规则未正确维护的情况，导致通配符未生效
-        // 为保障超级管理员账号不被误判，这里增加分组维度的识别：
-        // - 分组ID为1（常见的“超级管理组”）
-        // - 分组规则为“*”
-        // - 分组名称包含“超级管理员”或“Super Admin”
+        // 2) 兜底：根据分组信息识别超级管理员
         try {
             $groups = $this->getGroups();
             foreach ($groups as $g) {
@@ -322,7 +326,13 @@ class Auth extends \fast\Auth
                 }
                 if (!empty($g['name'])) {
                     $name = (string)$g['name'];
-                    if (mb_strpos($name, '超级管理员') !== false || mb_stripos($name, 'Super Admin') !== false) {
+                    if (
+                        mb_strpos($name, '超级管理员') !== false ||
+                        mb_strpos($name, '管理员组') !== false ||
+                        mb_stripos($name, 'Super Admin') !== false ||
+                        mb_stripos($name, 'Admin group') !== false ||
+                        mb_stripos($name, 'admin') !== false
+                    ) {
                         return true;
                     }
                 }
@@ -331,6 +341,32 @@ class Auth extends \fast\Auth
             // 忽略异常，按默认逻辑返回
         }
 
+        return false;
+    }
+
+    /**
+     * 是否拥有全局数据访问权（可扩展）
+     * - 超级管理员永远放行
+     * - 允许通过环境变量 FULL_ACCESS_IDS=1,2,3 注入额外账号
+     */
+    public function hasFullAccess()
+    {
+        // id=1 永久全局放行（即使不在超管组）
+        if ((int)$this->id === 1) {
+            return true;
+        }
+        // 超级管理员直接放行
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+        // 允许通过环境变量 FULL_ACCESS_IDS=1,2,3 注入额外账号
+        $extra = getenv('FULL_ACCESS_IDS');
+        if ($extra) {
+            $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', $extra)));
+            if (!empty($ids) && in_array((int)$this->id, $ids, true)) {
+                return true;
+            }
+        }
         return false;
     }
 

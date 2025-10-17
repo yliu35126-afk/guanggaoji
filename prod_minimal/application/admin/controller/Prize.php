@@ -1001,8 +1001,8 @@ class Prize extends Backend
     public function getProfitConfigs()
     {
         try {
-            // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
-            if (!$this->auth->isSuperAdmin()) {
+            // 权限检查：允许超级管理员或拥有全局访问权；否则要求管理员/奖品供应商/实体商家访问
+            if (!$this->auth->isSuperAdmin() && !$this->auth->hasFullAccess()) {
                 $isAdmin = \app\common\library\PermissionService::isAdmin($this->auth->id);
                 $isSupplier = \app\common\library\PermissionService::isSupplier($this->auth->id);
                 $isMerchant = \app\common\library\PermissionService::isMerchant($this->auth->id);

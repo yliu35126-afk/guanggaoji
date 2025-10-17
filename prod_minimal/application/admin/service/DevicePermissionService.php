@@ -136,30 +136,49 @@ class DevicePermissionService
             return false;
         }
 
-        // 按分组与规则判定（不依赖运行时动态属性），适用于任意用户ID
+        // ① 优先复用 Auth 的识别逻辑，确保与前端显示一致
         try {
-            // 1) 是否属于超级管理员分组（常规为ID=1）
-            $groups = Db::name('auth_group_access')
+            $auth = new \app\admin\library\Auth();
+            if ($auth->isLogin() && intval($auth->id) === intval($userId) && ($auth->hasFullAccess() || $auth->isSuperAdmin())) {
+                return true;
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // ② 兼容：按管理员基础信息判断
+        try {
+            $admin = \think\Db::name('admin')->where('id', $userId)->find();
+            if ($admin) {
+                // 常规 FastAdmin 约定：用户名为 admin 或 ID 为 1 视为超级管理员
+                if ((string)($admin['username'] ?? '') === 'admin' || (int)$admin['id'] === 1) {
+                    return true;
+                }
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // ③ 兼容：按分组与规则判定（包含 '*' 即视为通配权限）
+        try {
+            $groups = \think\Db::name('auth_group_access')
                 ->where('uid', $userId)
                 ->column('group_id');
             if (in_array(1, $groups, true)) {
                 return true;
             }
-
             if (!empty($groups)) {
-                // 2) 是否存在拥有通配符规则“*”的分组
-                $groupRows = Db::name('auth_group')
+                $groupRows = \think\Db::name('auth_group')
                     ->where('id', 'in', $groups)
                     ->where('status', 'normal')
                     ->select();
                 foreach ($groupRows as $g) {
-                    if (isset($g['rules']) && $g['rules'] === '*') {
+                    if (isset($g['rules']) && mb_strpos((string)$g['rules'], '*') !== false) {
                         return true;
                     }
                     $name = (string)($g['name'] ?? '');
                     if ($name !== '' && (
                         mb_strpos($name, '超级管理员') !== false ||
-                        stripos($name, 'super admin') !== false
+                        stripos($name, 'super admin') !== false ||
+                        mb_strpos($name, '管理员组') !== false ||
+                        stripos($name, 'admin group') !== false ||
+                        stripos($name, 'admin') !== false
                     )) {
                         return true;
                     }
@@ -167,7 +186,6 @@ class DevicePermissionService
             }
         } catch (\Throwable $e) { /* ignore */ }
 
-        // 不再使用用户名等于“admin”的脆弱判断
         return false;
     }
     
@@ -178,26 +196,49 @@ class DevicePermissionService
      */
     private function getUserAgent($userId)
     {
-        // 测试模式：根据用户ID范围判断代理类型
-        if ($userId >= 999 && $userId <= 1010) {
-            // 模拟代理用户ID范围
-            $agentId = $userId - 999;
-            $agent = Db::name('agent')->where('id', $agentId + 1)->find();
-            return $agent;
-        }
-        
-        // 实际项目中的用户-代理关联逻辑
-        $admin = Db::name('admin')->where('id', $userId)->find();
-        if (!$admin) {
-            return null;
-        }
-        
-        // 通过用户名或昵称匹配代理
-        $agent = Db::name('agent')
-            ->where('agent_name', 'like', '%' . $admin['nickname'] . '%')
-            ->find();
-        
-        return $agent;
+        // 优先：按 admin_id 精确绑定查询代理
+        try {
+            $agent = \think\Db::name('agent')
+                ->where('admin_id', (int)$userId)
+                ->where('status', 'normal')
+                ->order('id desc')
+                ->find();
+            if ($agent) {
+                return $agent;
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // 回退：如存在用户-代理关联表则按其查询
+        try {
+            $tables = \think\Db::query("SHOW TABLES LIKE 'fa_user_agent_relation'");
+            if (!empty($tables)) {
+                $relation = \think\Db::name('user_agent_relation')
+                    ->where('admin_id', (int)$userId)
+                    ->order('id desc')
+                    ->find();
+                if ($relation && isset($relation['agent_id'])) {
+                    $agent = \think\Db::name('agent')->where('id', (int)$relation['agent_id'])->find();
+                    if ($agent) {
+                        return $agent;
+                    }
+                }
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        // 最后回退：兼容历史逻辑（按昵称模糊匹配代理名称）
+        try {
+            $admin = \think\Db::name('admin')->where('id', (int)$userId)->find();
+            if ($admin) {
+                $agent = \think\Db::name('agent')
+                    ->where('agent_name', 'like', '%' . ($admin['nickname'] ?? '') . '%')
+                    ->find();
+                if ($agent) {
+                    return $agent;
+                }
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        return null;
     }
     
     /**
@@ -217,46 +258,66 @@ class DevicePermissionService
      */
     private function getAgentManageableAreaIds($agent)
     {
-        if (!$agent || !$agent['area_id']) {
+        if (!$agent) {
             return [];
         }
-        
-        $areaIds = [$agent['area_id']];
-        
-        // 根据代理类型获取下级区域
-        switch ($agent['agent_type']) {
-            case 'province':
-                // 省代理可以管理该省及其下属所有市、区
-                $cities = Db::name('area')
-                    ->where('level', 2)
-                    ->where('pid', $agent['area_id'])
-                    ->column('id');
-                $areaIds = array_merge($areaIds, $cities);
-                
-                // 获取所有区县
-                if (!empty($cities)) {
-                    $districts = Db::name('area')
+
+        // 兼容：优先使用 area_id；若缺失，则使用旧字段 code
+        $baseAreaId = null;
+        $type = (string)($agent['agent_type'] ?? '');
+        if (!empty($agent['area_id'])) {
+            $baseAreaId = (string)$agent['area_id'];
+        } else {
+            switch ($type) {
+                case 'province':
+                    $baseAreaId = (string)($agent['province_code'] ?? '');
+                    break;
+                case 'city':
+                    $baseAreaId = (string)($agent['city_code'] ?? '');
+                    break;
+                case 'district':
+                    $baseAreaId = (string)($agent['district_code'] ?? '');
+                    break;
+            }
+        }
+
+        if (!$baseAreaId) {
+            return [];
+        }
+
+        $areaIds = [$baseAreaId];
+
+        try {
+            switch ($type) {
+                case 'province':
+                    // 省代理：该省 + 其所有市、区
+                    $cities = \think\Db::name('area')
+                        ->where('level', 2)
+                        ->where('pid', $baseAreaId)
+                        ->column('id');
+                    $areaIds = array_merge($areaIds, $cities);
+                    if (!empty($cities)) {
+                        $districts = \think\Db::name('area')
+                            ->where('level', 3)
+                            ->where('pid', 'in', $cities)
+                            ->column('id');
+                        $areaIds = array_merge($areaIds, $districts);
+                    }
+                    break;
+                case 'city':
+                    // 市代理：该市 + 其所有区
+                    $districts = \think\Db::name('area')
                         ->where('level', 3)
-                        ->where('pid', 'in', $cities)
+                        ->where('pid', $baseAreaId)
                         ->column('id');
                     $areaIds = array_merge($areaIds, $districts);
-                }
-                break;
-                
-            case 'city':
-                // 市代理可以管理该市及其下属所有区县
-                $districts = Db::name('area')
-                    ->where('level', 3)
-                    ->where('pid', $agent['area_id'])
-                    ->column('id');
-                $areaIds = array_merge($areaIds, $districts);
-                break;
-                
-            case 'district':
-                // 区代理只能管理该区
-                break;
-        }
-        
-        return array_unique($areaIds);
+                    break;
+                case 'district':
+                    // 区代理：仅该区
+                    break;
+            }
+        } catch (\Throwable $e) { /* ignore */ }
+
+        return array_values(array_unique($areaIds));
     }
 }

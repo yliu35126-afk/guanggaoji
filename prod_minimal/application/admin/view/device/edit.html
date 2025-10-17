@@ -704,7 +704,7 @@ function refreshQrcode() {
     btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
     
     // 调用生成小程序码接口（统一入口文件）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: '/index.php/api/minicode/generate',
         data: {
             device_code: deviceId,
@@ -715,7 +715,7 @@ function refreshQrcode() {
         // 成功后直接更新图片与链接，无需整页刷新
         if (ret.code === 1 && data.qrcode_url) {
             try {
-                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var full = window.Fast.api.cdnurl(data.qrcode_url, true);
                 var $container = $('.qrcode-container');
                 if ($container.length === 0) {
                     // 初次无容器：替换警告块为二维码容器
@@ -1002,7 +1002,8 @@ function showPrizeModal(configId) {
             merchantId: merchantId,
             deviceId: deviceIdVal,
             // 显式传入从卡片解析到的扫码价（价池金额）
-            lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null)
+            lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null),
+            autoCloseOnConfirm: false
         });
     } else {
         // 懒加载回退：在未定义时动态加载模块并重试
@@ -1048,7 +1049,7 @@ function refreshQrcode() {
     btn.html('<i class="fa fa-spinner fa-spin"></i> 生成中...').prop('disabled', true);
     
     // 调用生成小程序码接口（统一入口文件）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: '/index.php/api/minicode/generate',
         data: {
             device_code: deviceId,
@@ -1059,7 +1060,7 @@ function refreshQrcode() {
         // 成功后直接更新图片与链接，无需整页刷新
         if (ret.code === 1 && data.qrcode_url) {
             try {
-                var full = Fast.api.cdnurl(data.qrcode_url, true);
+                var full = window.Fast.api.cdnurl(data.qrcode_url, true);
                 var $container = $('.qrcode-container');
                 if ($container.length === 0) {
                     // 初次无容器：替换警告块为二维码容器
@@ -1323,8 +1324,26 @@ function addProfitConfig() { quickAddConfig(); }
 
 // 刷新分润配置下拉框数据
 function refreshProfitConfigOptions() {
-    Fast.api.ajax({
-        url: Fast.api.fixurl('device/getprofitconfigs'),
+    // 依赖加载保护
+    if (typeof window.$ === 'undefined') {
+        console.warn('jQuery not ready, retrying refreshProfitConfigOptions...');
+        setTimeout(refreshProfitConfigOptions, 100);
+        return;
+    }
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not ready, retrying refreshProfitConfigOptions...');
+        // 尝试通过 require 动态加载 fast 模块（若可用）
+        try {
+            if (typeof require === 'function') {
+                require(['fast'], function(FastModule){ window.Fast = FastModule; });
+            }
+        } catch(e) {}
+        setTimeout(refreshProfitConfigOptions, 100);
+        return;
+    }
+
+    window.Fast.api.ajax({
+        url: window.Fast.api.fixurl('device/getprofitconfigs'),
         type: 'GET'
     }, function(data, ret) {
         if (data && data.list) {
@@ -1390,7 +1409,7 @@ function setProfitConfigDefault(configId) {
         return;
     }
     
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: '/index.php/api/device/setCurrentConfig',
         data: { device_id: deviceId, config_id: configId },
         type: 'POST'
@@ -1619,7 +1638,7 @@ document.addEventListener('DOMContentLoaded', function() {
 function loadSavedPrizes(configId, callback) {
     console.log('loadSavedPrizes called for configId:', configId);
     
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/getConfigPrizes',
         data: {
             profit_config_id: configId
@@ -2508,8 +2527,14 @@ function savePrizeSelection() {
         }
     }
     
+    // 依赖加载保护
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not ready, retrying saveConfigPrizes...');
+        setTimeout(function(){ savePrizeSelectionForConfig(window.currentConfigId); }, 100);
+        return;
+    }
     // 保存供应商奖品（包括空数组）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/savePrizes',
         data: {
             profit_config_id: window.currentConfigId,
@@ -2526,7 +2551,7 @@ function savePrizeSelection() {
     });
     
     // 保存商家奖品（包括空数组）
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/savePrizes',
         data: {
             profit_config_id: window.currentConfigId,
@@ -2760,6 +2785,18 @@ function removeDuplicatePrizes(prizes) {
 
 // 省市区三级联动功能
 function loadCities(provinceCode) {
+    // 依赖加载保护
+    if (typeof $ === 'undefined') {
+        console.warn('jQuery not loaded yet, retrying loadCities...');
+        setTimeout(function(){ loadCities(provinceCode); }, 100);
+        return;
+    }
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not loaded yet, retrying loadCities...');
+        setTimeout(function(){ loadCities(provinceCode); }, 100);
+        return;
+    }
+
     if (!provinceCode) {
         $('#c-city_code').html('<option value="">请选择城市</option>');
         $('#c-district_code').html('<option value="">请选择区县</option>');
@@ -2777,7 +2814,7 @@ function loadCities(provinceCode) {
     var currentCityCode = $('#c-city_code').val();
     
     // 加载城市列表
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/getCities',
         data: {province_code: provinceCode},
         type: 'GET'
@@ -2817,6 +2854,12 @@ function loadDistricts(cityCode) {
         setTimeout(function() { loadDistricts(cityCode); }, 100);
         return;
     }
+    // 确保Fast已加载
+    if (!window.Fast || !window.Fast.api) {
+        console.warn('Fast not loaded yet, retrying loadDistricts...');
+        setTimeout(function(){ loadDistricts(cityCode); }, 100);
+        return;
+    }
     
     if (!cityCode) {
         $('#c-district_code').html('<option value="">请选择区县</option>');
@@ -2832,7 +2875,7 @@ function loadDistricts(cityCode) {
     var currentDistrictCode = $('#c-district_code').val();
     
     // 加载区县列表
-    Fast.api.ajax({
+    window.Fast.api.ajax({
         url: 'device/getDistricts',
         data: {city_code: cityCode},
         type: 'GET'
@@ -2890,19 +2933,41 @@ function updateInstallLocationFromNames() {
     }
 }
 
-// 页面初始化：若已识别到省份但城市为空，自动加载城市；若已识别到城市但区县为空，自动加载区县
-$(function(){
-    var provinceCode = $('#c-province_code').val();
-    var cityCode = $('#c-city_code').val();
-    var districtCode = $('#c-district_code').val();
-    if (provinceCode && (!cityCode || $('#c-city_code option').length <= 1)) {
-        loadCities(provinceCode);
+// 页面初始化：等待jQuery和Fast加载后再执行省市区初始化
+(function initWhenReady(){
+    function waitForJQuery(cb){
+        if (typeof window.$ !== 'undefined') { cb(); }
+        else {
+            console.warn('Waiting for jQuery to load for document events...');
+            setTimeout(function(){ waitForJQuery(cb); }, 100);
+        }
     }
-    var cityCodeAfter = $('#c-city_code').val();
-    if (cityCodeAfter && (!districtCode || $('#c-district_code option').length <= 1)) {
-        loadDistricts(cityCodeAfter);
+    function waitForFast(cb){
+        if (window.Fast && window.Fast.api) { cb(); }
+        else {
+            console.warn('Waiting for Fast to load...');
+            setTimeout(function(){ waitForFast(cb); }, 100);
+        }
     }
-    // 进入页面尝试用已有的省市区名称同步一次安装位置
-    updateInstallLocationFromNames();
-});
+    waitForJQuery(function(){
+        waitForFast(function(){
+            var provinceCode = $('#c-province_code').val();
+            var cityCode = $('#c-city_code').val();
+            var districtCode = $('#c-district_code').val();
+            if (provinceCode && (!cityCode || $('#c-city_code option').length <= 1)) {
+                loadCities(provinceCode);
+            }
+            var cityCodeAfter = $('#c-city_code').val();
+            if (cityCodeAfter && (!districtCode || $('#c-district_code option').length <= 1)) {
+                loadDistricts(cityCodeAfter);
+            }
+            // 进入页面尝试用已有的省市区名称同步一次安装位置
+            updateInstallLocationFromNames();
+            // 依赖 Fast 的分润配置刷新，等待 Fast 后再尝试
+            if (typeof refreshProfitConfigOptions === 'function') {
+                try { refreshProfitConfigOptions(); } catch (e) { console.warn('refreshProfitConfigOptions failed early:', e); }
+            }
+        });
+    });
+})();
 </script>

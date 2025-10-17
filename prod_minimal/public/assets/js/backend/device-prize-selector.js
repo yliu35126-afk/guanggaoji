@@ -380,8 +380,14 @@ var DevicePrizeSelector = {
             return Math.abs(a2 - b2) <= 0.005;
         }
 
-        // 若为分润配置接口，直接渲染统一列表（含原价/活动价）
-        if (data.list && Array.isArray(data.list) && data.list.length > 0) {
+        // 优先显示“供应商/商家”分区；仅当分区数据缺失时回退到统一列表
+        var hasSegment = !!(data && (
+            (Array.isArray(data.supplier_groups) && data.supplier_groups.length > 0) ||
+            (Array.isArray(data.merchant_prizes) && data.merchant_prizes.length > 0)
+        ));
+
+        // 若分区数据缺失，则渲染统一列表（含原价/活动价）
+        if (!hasSegment && data.list && Array.isArray(data.list) && data.list.length > 0) {
             modalHtml += '<div class="panel panel-info">';
             modalHtml += '<div class="panel-heading">';
             var subtitle = lotteryAmount != null
@@ -415,138 +421,157 @@ var DevicePrizeSelector = {
             modalHtml += '</tbody></table></div></div></div>';
         }
         
-        // 供应商奖品标签页
-        if ((!data.list || data.list.length === 0) && data.supplier_groups && data.supplier_groups.length > 0) {
-            modalHtml += '<div class="panel panel-primary">';
-            modalHtml += '<div class="panel-heading">';
-            var sub2 = lotteryAmount != null
-                ? ' 扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2)
-                : ' （仅允许活动价与扫码价相等的奖品）';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-industry"></i> 供应商奖品 (' + data.total_supplier_prizes + '个) ' + sub2 + '</h5>';
-            modalHtml += '</div>';
-            modalHtml += '<div class="panel-body">';
-            
-            // 供应商标签页（保留，但移除各自的全选）
-            modalHtml += '<ul class="nav nav-tabs" role="tablist">';
-            data.supplier_groups.forEach(function(group, index) {
-                var activeClass = index === 0 ? 'active' : '';
-                modalHtml += '<li role="presentation" class="' + activeClass + '">';
-                modalHtml += '<a href="#supplier-' + group.supplier_id + '" role="tab" data-toggle="tab">';
-                modalHtml += group.supplier_name + ' (' + group.prizes.length + ')';
-                modalHtml += '</a>';
-                modalHtml += '</li>';
-            });
-            modalHtml += '</ul>';
-            
-            // 供应商奖品内容
-            modalHtml += '<div class="tab-content" style="margin-top: 10px;">';
-            data.supplier_groups.forEach(function(group, index) {
-                var activeClass = index === 0 ? 'active' : '';
-                modalHtml += '<div role="tabpanel" class="tab-pane ' + activeClass + '" id="supplier-' + group.supplier_id + '">';
-                modalHtml += '<div class="table-responsive">';
-                modalHtml += '<table class="table table-striped table-hover">';
-                modalHtml += '<thead>';
-                modalHtml += '<tr>';
-                modalHtml += '<th width="40"></th>';
-                modalHtml += '<th>奖品名称</th>';
-                modalHtml += '<th>原价</th>';
-                modalHtml += '<th>活动价</th>';
-                modalHtml += '<th>库存</th>';
-                modalHtml += '<th>图片</th>';
-                modalHtml += '</tr>';
-                modalHtml += '</thead>';
-                modalHtml += '<tbody>';
-                
-                group.prizes.forEach(function(prize) {
-                    var act = (prize.activity_price != null ? prize.activity_price : 0);
-                    var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
-                    var disabled = !sameZone;
-                    try { console.log('[供应商分组] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
-                    modalHtml += '<tr>';
-                    modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
-                    modalHtml += '<td>' + (prize.prize_name || '') + '</td>';
-                    modalHtml += '<td>¥' + (prize.original_price || 0) + '</td>';
-                    modalHtml += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
-                    var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
-                    modalHtml += '<td>' + stock + '</td>';
-                    modalHtml += '<td>';
-                    var img2 = resolveImg(prize);
-                    if (img2) {
-                        modalHtml += '<img src="' + img2 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
-                    } else {
-                        modalHtml += '<span class="text-muted">无图片</span>';
-                    }
-                    modalHtml += '</td>';
-                    modalHtml += '</tr>';
-                });
-                
-                modalHtml += '</tbody>';
-                modalHtml += '</table>';
-                modalHtml += '</div>';
-                modalHtml += '</div>';
-            });
-            modalHtml += '</div>';
-            
-            modalHtml += '</div>';
-            modalHtml += '</div>';
-        }
-        
-        // 商家奖品
-        if ((!data.list || data.list.length === 0) && data.merchant_prizes && data.merchant_prizes.length > 0) {
-            modalHtml += '<div class="panel panel-success">';
-            modalHtml += '<div class="panel-heading">';
+        // 根据存在情况准备面板HTML，并在同时存在时并排显示
+        var hasMerchant = (data.merchant_prizes && data.merchant_prizes.length > 0);
+        var hasSupplier = (data.supplier_groups && data.supplier_groups.length > 0);
+        var merchantSection = '';
+        var supplierSection = '';
+
+        // 商家面板（内容生成到 merchantSection）
+        if (hasMerchant) {
+            merchantSection += '<div class="panel panel-primary">';
+            merchantSection += '<div class="panel-heading">';
             var sub3 = lotteryAmount != null
                 ? '（扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2) + '）'
                 : '（仅允许活动价与扫码价相等的奖品）';
-            modalHtml += '<h5 class="panel-title"><i class="fa fa-store"></i> 商家奖品 (' + data.total_merchant_prizes + '个)' + sub3 + '</h5>';
-            modalHtml += '</div>';
-            modalHtml += '<div class="panel-body">';
-            modalHtml += '<div class="table-responsive">';
-            modalHtml += '<table class="table table-striped table-hover">';
-            modalHtml += '<thead>';
-            modalHtml += '<tr>';
-            modalHtml += '<th width="40"></th>';
-            modalHtml += '<th>奖品名称</th>';
-            modalHtml += '<th>原价</th>';
-            modalHtml += '<th>活动价</th>';
-            modalHtml += '<th>库存</th>';
-            modalHtml += '<th>图片</th>';
-            modalHtml += '</tr>';
-            modalHtml += '</thead>';
-            modalHtml += '<tbody>';
+            merchantSection += '<h5 class="panel-title"><i class="fa fa-store"></i> 商家奖品 (' + data.total_merchant_prizes + '个)' + sub3 + '</h5>';
+            merchantSection += '</div>';
+            merchantSection += '<div class="panel-body">';
+            merchantSection += '<div class="table-responsive">';
+            merchantSection += '<table class="table table-striped table-hover">';
+            merchantSection += '<thead>';
+            merchantSection += '<tr>';
+            merchantSection += '<th width="40"></th>';
+            merchantSection += '<th>奖品名称</th>';
+            merchantSection += '<th>原价</th>';
+            merchantSection += '<th>活动价</th>';
+            merchantSection += '<th>库存</th>';
+            merchantSection += '<th>图片</th>';
+            merchantSection += '</tr>';
+            merchantSection += '</thead>';
+            merchantSection += '<tbody>';
             
             data.merchant_prizes.forEach(function(prize) {
                 var act = (prize.activity_price != null ? prize.activity_price : 0);
                 var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
                 var disabled = !sameZone;
                 try { console.log('[商家列表] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
-                modalHtml += '<tr>';
-                modalHtml += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
-                modalHtml += '<td>' + (prize.prize_name || '') + '</td>';
-                modalHtml += '<td>¥' + (prize.original_price || 0) + '</td>';
-                modalHtml += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
+                merchantSection += '<tr>';
+                merchantSection += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                merchantSection += '<td>' + (prize.prize_name || '') + '</td>';
+                merchantSection += '<td>¥' + (prize.original_price || 0) + '</td>';
+                merchantSection += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
-                modalHtml += '<td>' + stock + '</td>';
-                modalHtml += '<td>';
+                merchantSection += '<td>' + stock + '</td>';
+                merchantSection += '<td>';
                 var img3 = resolveImg(prize);
                 if (img3) {
-                    modalHtml += '<img src="' + img3 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
+                    merchantSection += '<img src="' + img3 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
                 } else {
-                    modalHtml += '<span class="text-muted">无图片</span>';
+                    merchantSection += '<span class="text-muted">无图片</span>';
                 }
-                modalHtml += '</td>';
-                modalHtml += '</tr>';
+                merchantSection += '</td>';
+                merchantSection += '</tr>';
             });
             
-            modalHtml += '</tbody>';
-            modalHtml += '</table>';
-            modalHtml += '</div>';
-            modalHtml += '</div>';
-            modalHtml += '</div>';
+            merchantSection += '</tbody>';
+            merchantSection += '</table>';
+            merchantSection += '</div>';
+            merchantSection += '</div>';
+            merchantSection += '</div>';
         }
         
-        // 如果没有奖品
-        if ((!data.list || data.list.length === 0) && (!data.supplier_groups || data.supplier_groups.length === 0) && 
+        // 供应商面板（内容生成到 supplierSection）
+        if (hasSupplier) {
+            supplierSection += '<div class="panel panel-primary">';
+            supplierSection += '<div class="panel-heading">';
+            var sub2 = lotteryAmount != null
+                ? ' 扫码价¥' + lotteryAmount.toFixed(2) + '：仅允许活动价等于¥' + lotteryAmount.toFixed(2)
+                : ' （仅允许活动价与扫码价相等的奖品）';
+            supplierSection += '<h5 class="panel-title"><i class="fa fa-industry"></i> 供应商奖品 (' + data.total_supplier_prizes + '个) ' + sub2 + '</h5>';
+            supplierSection += '</div>';
+            supplierSection += '<div class="panel-body">';
+            
+            // 供应商标签页（保留，但移除各自的全选）
+            supplierSection += '<ul class="nav nav-tabs" role="tablist">';
+            data.supplier_groups.forEach(function(group, index) {
+                var activeClass = index === 0 ? 'active' : '';
+                supplierSection += '<li role="presentation" class="' + activeClass + '">';
+                supplierSection += '<a href="#supplier-' + group.supplier_id + '" role="tab" data-toggle="tab">';
+                supplierSection += group.supplier_name + ' (' + group.prizes.length + ')';
+                supplierSection += '</a>'; 
+                supplierSection += '</li>';
+            });
+            supplierSection += '</ul>';
+            
+            // 供应商奖品内容
+            supplierSection += '<div class="tab-content" style="margin-top: 10px;">';
+            data.supplier_groups.forEach(function(group, index) {
+                var activeClass = index === 0 ? 'active' : '';
+                supplierSection += '<div role="tabpanel" class="tab-pane ' + activeClass + '" id="supplier-' + group.supplier_id + '">';
+                supplierSection += '<div class="table-responsive">';
+                supplierSection += '<table class="table table-striped table-hover">';
+                supplierSection += '<thead>';
+                supplierSection += '<tr>';
+                supplierSection += '<th width="40"></th>';
+                supplierSection += '<th>奖品名称</th>';
+                supplierSection += '<th>原价</th>';
+                supplierSection += '<th>活动价</th>';
+                supplierSection += '<th>库存</th>';
+                supplierSection += '<th>图片</th>';
+                supplierSection += '</tr>';
+                supplierSection += '</thead>';
+                supplierSection += '<tbody>';
+                
+                group.prizes.forEach(function(prize) {
+                    var act = (prize.activity_price != null ? prize.activity_price : 0);
+                    var sameZone = (lotteryAmount != null) && __pricesMatch(act, lotteryAmount);
+                    var disabled = !sameZone;
+                    try { console.log('[供应商分组] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
+                    supplierSection += '<tr>';
+                    supplierSection += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
+                    supplierSection += '<td>' + (prize.prize_name || '') + '</td>';
+                    supplierSection += '<td>¥' + (prize.original_price || 0) + '</td>';
+                    supplierSection += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
+                    var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
+                    supplierSection += '<td>' + stock + '</td>';
+                    supplierSection += '<td>';
+                    var img2 = resolveImg(prize);
+                    if (img2) {
+                        supplierSection += '<img src="' + img2 + '" style="width: 40px; height: 40px; object-fit: cover;" alt="奖品图片" onerror="this.style.display=\'none\'">';
+                    } else {
+                        supplierSection += '<span class="text-muted">无图片</span>';
+                    }
+                    supplierSection += '</td>';
+                    supplierSection += '</tr>';
+                });
+                
+                supplierSection += '</tbody>';
+                supplierSection += '</table>';
+                supplierSection += '</div>';
+                supplierSection += '</div>';
+            });
+            supplierSection += '</div>';
+            
+            supplierSection += '</div>';
+            supplierSection += '</div>';
+        }
+
+        // 输出：同时存在时并排，否则按照“商家在上、供应商在下”顺序堆叠
+        if (hasMerchant && hasSupplier) {
+            modalHtml += '<div class="row">';
+            modalHtml += '<div class="col-md-6">' + merchantSection + '</div>';
+            modalHtml += '<div class="col-md-6">' + supplierSection + '</div>';
+            modalHtml += '</div>';
+        } else {
+            // 单列显示时，商家优先
+            modalHtml += merchantSection;
+            modalHtml += supplierSection;
+        }
+        
+        // 如果没有任何奖品（分区与统一列表都为空）
+        var listEmpty = !(data.list && Array.isArray(data.list) && data.list.length > 0);
+        if (listEmpty && (!data.supplier_groups || data.supplier_groups.length === 0) && 
             (!data.merchant_prizes || data.merchant_prizes.length === 0)) {
             modalHtml += '<div class="alert alert-warning">';
             modalHtml += '<i class="fa fa-exclamation-triangle"></i> 没有找到符合条件的奖品';
@@ -1123,8 +1148,16 @@ var DevicePrizeSelector = {
                 console.warn('确认选择时保存分润配置奖品异常:', e);
             }
 
-            // 关闭弹窗
-            self.closeModal();
+            // 根据选项决定是否自动关闭弹窗（默认关闭）
+            try {
+                var shouldClose = true;
+                if (options && options.autoCloseOnConfirm === false) {
+                    shouldClose = false;
+                }
+                if (shouldClose) {
+                    self.closeModal();
+                }
+            } catch(e) { self.closeModal(); }
             
             // 执行回调
             if (callback && typeof callback === 'function') {

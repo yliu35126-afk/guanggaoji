@@ -1,3 +1,11 @@
+/*
+ * [废弃] 旧版设备奖品选择脚本 device_old.js
+ * 请使用新版：backend/device-prize-selector.js（支持商家/供应商区分、价池过滤与右侧预览）
+ * 此文件仅保留以防回退，不应在任何页面中引用。
+ */
+if (typeof console !== 'undefined' && console.warn) {
+  console.warn('[废弃] 加载了 device_old.js，请改用 backend/device-prize-selector.js');
+}
 define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefined, Backend, Table, Form) {
 
     var Controller = {

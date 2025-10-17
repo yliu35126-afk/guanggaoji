@@ -26,8 +26,31 @@ class Device extends Backend
             // 兼容：若未携带 Ajax 头，也允许继续执行以返回空列表，避免前端阻塞
         }
         
-        // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
-        if (!$this->auth->isSuperAdmin()) {
+        // ✅ 超级管理员绕过所有过滤，直接返回所有价格专区
+        if ($this->auth->isSuperAdmin()) {
+            try {
+                $list = \app\admin\model\ProfitConfig::where('status', 'normal')->select();
+                $this->success('获取成功', null, ['list' => $list]);
+                return;
+            } catch (\Exception $e) {
+                // 如果模型不存在，使用原生查询
+                try {
+                    $list = Db::name('profit_config')
+                        ->where('status', 'normal')
+                        ->field('id,config_name,lottery_amount,config_data')
+                        ->order('id desc')
+                        ->select();
+                    $this->success('获取成功', null, ['list' => $list]);
+                    return;
+                } catch (\Exception $e2) {
+                    $this->success('获取成功', null, ['list' => []]);
+                    return;
+                }
+            }
+        }
+        
+        // 权限检查：允许超级管理员或拥有全局访问权；否则要求管理员/奖品供应商/实体商家角色
+        if (!$this->auth->isSuperAdmin() && !$this->auth->hasFullAccess()) {
             $uid = $this->auth->id;
             $isAdmin = \app\common\library\PermissionService::isAdmin($uid);
             $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
@@ -122,6 +145,16 @@ class Device extends Backend
             $listName = $this->getRoleListName($group->name);
             if ($listName) {
                 $roleData[$listName] = $this->getRoleUsers($group->id);
+                // 排除超级管理员：供应商列表不允许出现超级管理员账号
+                if ($listName === 'jiangpinGongyingshangList') {
+                    $filtered = [];
+                    foreach ($roleData[$listName] as $uid => $name) {
+                        if (!\app\common\library\ReferralPermissionService::isSuperAdmin($uid)) {
+                            $filtered[$uid] = $name;
+                        }
+                    }
+                    $roleData[$listName] = $filtered;
+                }
             }
         }
         
@@ -179,8 +212,8 @@ class Device extends Backend
      */
     private function addRoleFilter($model)
     {
-        // 如果是超级管理员，不添加任何过滤条件
-        if ($this->auth->isSuperAdmin()) {
+        // 如果拥有全局访问权（超管或指定账号），不添加任何过滤条件
+        if ($this->auth->hasFullAccess()) {
             return $model;
         }
         
@@ -326,8 +359,8 @@ class Device extends Backend
             $this->error(__('No Results were found'));
         }
         
-        // 权限检查：非超级管理员只能查看自己相关的设备
-        if (!$this->auth->isSuperAdmin()) {
+        // 权限检查：非全局访问用户只能查看自己相关的设备
+        if (!$this->auth->hasFullAccess()) {
             if (!\app\common\library\PermissionService::canAccessDevice($row, $this->auth->id)) {
                 $this->error(__('You have no permission'));
             }
@@ -1047,8 +1080,8 @@ class Device extends Backend
             $this->error(__('No Results were found'));
         }
         
-        // 权限检查：非超级管理员只能编辑自己相关的设备
-        if (!$this->auth->isSuperAdmin()) {
+        // 权限检查：非全局访问用户只能编辑自己相关的设备
+        if (!$this->auth->hasFullAccess()) {
             if (!\app\common\library\PermissionService::canAccessDevice($row, $this->auth->id)) {
                 $this->error(__('You have no permission'));
             }
@@ -1153,6 +1186,10 @@ class Device extends Backend
             if (empty($jiangpinGongyingshangIds) && !empty($row['jiangpin_gongyingshang_id'])) {
                 $jiangpinGongyingshangIds = [$row['jiangpin_gongyingshang_id']];
             }
+            // 过滤掉超级管理员ID，避免展示或保存 Admin
+            $jiangpinGongyingshangIds = array_values(array_filter(array_unique(array_map('intval', $jiangpinGongyingshangIds)), function($v){
+                return $v > 0 && !\app\common\library\ReferralPermissionService::isSuperAdmin($v);
+            }));
             
             // 确保角色列表数据被正确分配
             // 动态获取所有角色组的用户列表
@@ -1164,6 +1201,16 @@ class Device extends Backend
                 $listName = $this->getRoleListName($group->name);
                 if ($listName) {
                     $roleData[$listName] = $this->getRoleUsers($group->id);
+                    // 排除超级管理员：供应商列表不允许出现超级管理员账号
+                    if ($listName === 'jiangpinGongyingshangList') {
+                        $filtered = [];
+                        foreach ($roleData[$listName] as $uid => $name) {
+                            if (!\app\common\library\ReferralPermissionService::isSuperAdmin($uid)) {
+                                $filtered[$uid] = $name;
+                            }
+                        }
+                        $roleData[$listName] = $filtered;
+                    }
                 }
             }
             
@@ -1320,11 +1367,42 @@ class Device extends Backend
             $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
         }
         
-        // 处理多选奖品供应商IDs数组
-        if (isset($params['jiangpin_gongyingshang_ids']) && is_array($params['jiangpin_gongyingshang_ids'])) {
-            $params['jiangpin_gongyingshang_ids'] = json_encode($params['jiangpin_gongyingshang_ids']);
+        // 处理多选奖品供应商IDs数组（过滤超级管理员）
+        if (isset($params['jiangpin_gongyingshang_ids'])) {
+            if (is_array($params['jiangpin_gongyingshang_ids'])) {
+                $ids = array_values(array_unique(array_map('intval', $params['jiangpin_gongyingshang_ids'])));
+            } else if (is_string($params['jiangpin_gongyingshang_ids'])) {
+                $decoded = json_decode($params['jiangpin_gongyingshang_ids'], true);
+                if (is_array($decoded)) {
+                    $ids = array_values(array_unique(array_map('intval', $decoded)));
+                } else {
+                    $parts = preg_split('/[\,\s]+/', $params['jiangpin_gongyingshang_ids'], -1, PREG_SPLIT_NO_EMPTY);
+                    $ids = array_values(array_unique(array_map('intval', $parts)));
+                }
+            } else {
+                $ids = [];
+            }
+            $ids = array_values(array_filter($ids, function($v){
+                return $v > 0 && !\app\common\library\ReferralPermissionService::isSuperAdmin($v);
+            }));
+            sort($ids);
+            $params['jiangpin_gongyingshang_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
         } else {
-            $params['jiangpin_gongyingshang_ids'] = json_encode([]);
+            $params['jiangpin_gongyingshang_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
+        }
+        
+        // 兼容旧字段：如存在则合并到多选并移除超级管理员
+        if (isset($params['jiangpin_gongyingshang_id'])) {
+            $single = intval($params['jiangpin_gongyingshang_id']);
+            if ($single > 0 && !\app\common\library\ReferralPermissionService::isSuperAdmin($single)) {
+                $currentIds = json_decode($params['jiangpin_gongyingshang_ids'], true);
+                if (!in_array($single, $currentIds)) {
+                    $currentIds[] = $single;
+                    sort($currentIds);
+                    $params['jiangpin_gongyingshang_ids'] = json_encode($currentIds, JSON_UNESCAPED_UNICODE);
+                }
+            }
+            unset($params['jiangpin_gongyingshang_id']);
         }
         
         // 防止设备ID被修改
@@ -1560,10 +1638,13 @@ class Device extends Backend
      */
     public function getSupplierPrizes()
     {
-        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
-        if (!$this->auth->isSuperAdmin()) {
-            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
-                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+        // 权限检查：允许超级管理员或拥有全局访问权；否则要求管理员/奖品供应商/实体商家访问
+        if (!$this->auth->isSuperAdmin() && !$this->auth->hasFullAccess()) {
+            $uid = $this->auth->id;
+            $isAdmin    = \app\common\library\PermissionService::isAdmin($uid);
+            $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($uid);
+            if (!$isAdmin && !$isSupplier && !$isMerchant) {
                 return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
             }
         }
@@ -1573,8 +1654,8 @@ class Device extends Backend
         // （已删除）调试日志：请求参数
         
         if (!$supplierId) {
-            // 兼容：当超级管理员未指定 supplier_id 时，返回可选的所有正常奖品（便于快速选择）
-            if ($this->auth->isSuperAdmin()) {
+            // 兼容：当超级管理员或全局账号未指定 supplier_id 时，返回可选的所有正常奖品（便于快速选择）
+            if ($this->auth->isSuperAdmin() || $this->auth->hasFullAccess()) {
                 try {
                     $query = Db::name('prize')
                         ->where('status', 'in', [1, 'normal']);
@@ -1635,10 +1716,13 @@ class Device extends Backend
      */
     public function getMerchantPrizes()
     {
-        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
-        if (!$this->auth->isSuperAdmin()) {
-            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
-                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+        // 权限检查：允许超级管理员或拥有全局访问权；否则要求管理员/奖品供应商/实体商家访问
+        if (!$this->auth->isSuperAdmin() && !$this->auth->hasFullAccess()) {
+            $uid = $this->auth->id;
+            $isAdmin    = \app\common\library\PermissionService::isAdmin($uid);
+            $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($uid);
+            if (!$isAdmin && !$isSupplier && !$isMerchant) {
                 return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
             }
         }
@@ -1647,8 +1731,8 @@ class Device extends Backend
         $profitConfigId = $this->request->param('profit_config_id');
         
         if (!$merchantId) {
-            // 兼容：当超级管理员未指定 merchant_id 时，返回可选的所有正常奖品（便于快速选择）
-            if ($this->auth->isSuperAdmin()) {
+            // 兼容：当超级管理员或全局账号未指定 merchant_id 时，返回可选的所有正常奖品（便于快速选择）
+            if ($this->auth->isSuperAdmin() || $this->auth->hasFullAccess()) {
                 try {
                     $query = Db::name('prize')
                         ->where('status', 'in', [1, 'normal']);
@@ -1714,10 +1798,13 @@ class Device extends Backend
             'path' => $this->request->path(),
             'ip' => $this->request->ip(),
         ]);
-        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
-        if (!$this->auth->isSuperAdmin()) {
-            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
-                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+        // 权限检查：允许超级管理员或拥有全局访问权；否则要求管理员/奖品供应商/实体商家访问
+        if (!$this->auth->isSuperAdmin() && !$this->auth->hasFullAccess()) {
+            $uid = $this->auth->id;
+            $isAdmin    = \app\common\library\PermissionService::isAdmin($uid);
+            $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($uid);
+            if (!$isAdmin && !$isSupplier && !$isMerchant) {
                 return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
             }
         }
@@ -1868,10 +1955,13 @@ class Device extends Backend
      */
     public function getConfigPrizes()
     {
-        // 权限检查：允许超级管理员、奖品供应商、实体商家访问
+        // 权限检查：允许超级管理员、管理员、奖品供应商、实体商家访问
         if (!$this->auth->isSuperAdmin()) {
-            if (!\app\common\library\PermissionService::isSupplier($this->auth->id) && 
-                !\app\common\library\PermissionService::isMerchant($this->auth->id)) {
+            $uid = $this->auth->id;
+            $isAdmin    = \app\common\library\PermissionService::isAdmin($uid);
+            $isSupplier = \app\common\library\PermissionService::isSupplier($uid);
+            $isMerchant = \app\common\library\PermissionService::isMerchant($uid);
+            if (!$isAdmin && !$isSupplier && !$isMerchant) {
                 return json(['code' => 0, 'msg' => '没有权限访问此功能', 'data' => []]);
             }
         }

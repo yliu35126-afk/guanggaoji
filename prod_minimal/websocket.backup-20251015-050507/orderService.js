@@ -30,8 +30,8 @@ async function findAvailableOrder(openid, deviceId = null, orderId = null) {
                     if (ord.device_id && deviceId && String(ord.device_id) !== String(deviceId)) {
                         console.warn(`⚠️ 指定订单device不匹配: order.device_id=${ord.device_id}, current.deviceId=${deviceId}`);
                     }
-                    if ([0,1].includes(parseInt(ord.order_status))) {
-                        // 立即标记该订单为正在使用
+                    // 放宽条件：允许已锁定(2)的订单在同一次会话内复用
+                    if ([0,1,2].includes(parseInt(ord.order_status))) {
                         await connection.execute(
                             `UPDATE fa_order SET order_status = 2, updatetime = ? WHERE id = ?`,
                             [Math.floor(Date.now() / 1000), ord.id]
@@ -41,7 +41,7 @@ async function findAvailableOrder(openid, deviceId = null, orderId = null) {
                             order_amount: ord.order_amount,
                             config_id: ord.config_id
                         };
-                        console.log(`🔒 按指定订单锁定: ID=${ord.id}, 金额=${ord.order_amount}元`);
+                        console.log(`🔒 按指定订单锁定: ID=${ord.id}, 金额=${ord.order_amount}元 (原状态=${ord.order_status})`);
                         await connection.commit();
                         return existingOrder;
                     } else {

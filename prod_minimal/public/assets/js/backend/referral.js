@@ -179,7 +179,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         {field: 'device_id', title: '设备ID', operate: 'LIKE'},
                         {field: 'status', title: '状态', searchList: {"1":"正常","0":"隐藏"}, formatter: Table.api.formatter.status},
                         {field: 'createtime', title: '创建时间', operate:'RANGE', addclass:'datetimerange', formatter: Table.api.formatter.datetime},
-                        {field: 'operate', title: '操作', table: table, events: Table.api.events.operate, formatter: Table.api.formatter.operate}
+                        {field: 'remark', title: '备注'}
                     ]
                 ]
             });
@@ -343,6 +343,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
         generateCode: function () {
             // 使用精确的表单选择器并提供成功/失败回调，避免弹窗直接显示JSON
             var $form = $('#generate-code-form');
+            // 防止重复绑定：同一弹窗可能被动作路由与modal事件双重触发
+            if (!$form.length) { return; }
+            if ($form.data('refBindDone')) {
+                try { __ref_dbg('generateCode skip duplicate bind'); } catch(e) {}
+                return;
+            }
+            $form.data('refBindDone', true);
+
             try { __ref_dbg('generateCode bind form', $form && $form.length); } catch(e) {}
             Form.api.bindevent($form, function (data, ret) {
                 try { __ref_dbg('form success ret', ret); } catch(e) {}
@@ -371,7 +379,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                                     var row = selections[0];
                                     useCode = row.referral_code || row.code || '';
                                 }
-                            } catch (e) {}
+                            } catch (ex) {}
                         }
                         // 进一步回退：若仍无推荐码，使用弹窗表单选择的用户ID，让服务层自行取码
                         var useUserId = 0;

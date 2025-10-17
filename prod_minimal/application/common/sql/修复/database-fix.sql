@@ -377,3 +377,326 @@ WHERE `id` IN (1,2) AND @new_rule_ids IS NOT NULL;
 -- 提示：执行完毕后，在后端目录运行 `php think clear` 清缓存并重新登录
 
 SELECT '数据库修复完成：请刷新后台订单列表' AS done;
+
+/* =========================
+   九、解除超级管理员绑定（代理/设备角色）并校验
+   ========================= */
+SET NAMES utf8mb4;
+
+-- 检测超级管理员ID：优先 username='admin'/ID=1，其次分组ID=1，最后拥有规则'*'或名称含'超级管理员'
+SELECT a.id INTO @SUPER_ADMIN_ID FROM `fa_admin` a WHERE a.username='admin' OR a.id=1 ORDER BY a.id LIMIT 1;
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (SELECT aga.uid FROM `fa_auth_group_access` aga WHERE aga.group_id=1 LIMIT 1));
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (
+  SELECT a.id FROM `fa_admin` a
+  JOIN `fa_auth_group_access` aga ON aga.uid=a.id
+  JOIN `fa_auth_group` ag ON ag.id=aga.group_id
+  WHERE (ag.status IN ('normal',1)) AND (ag.rules='*' OR ag.name LIKE '%超级管理员%')
+  LIMIT 1
+));
+
+-- 若仍为空，则选一个最早的管理员作为兜底（避免脚本抛错）
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (SELECT a.id FROM `fa_admin` a ORDER BY a.id LIMIT 1));
+SELECT @SUPER_ADMIN_ID AS super_admin_id_for_unbind;
+
+-- 1) 解除代理与超级管理员的绑定（仅清 admin_id，不删除代理）
+UPDATE `fa_agent` SET `admin_id` = NULL WHERE `admin_id` = @SUPER_ADMIN_ID;
+
+-- 2) 移除超级管理员在“代理相关”权限分组的绑定（保留超级管理员组 ID=1）
+DELETE aga FROM `fa_auth_group_access` aga
+JOIN `fa_auth_group` ag ON ag.id = aga.group_id
+WHERE aga.uid = @SUPER_ADMIN_ID
+  AND ag.id <> 1
+  AND (
+    ag.name LIKE '%代理%' OR ag.name LIKE '%省代理%' OR ag.name LIKE '%市代理%' OR ag.name LIKE '%区县代理%'
+  );
+
+-- 3) 解除设备上的角色绑定（不删除设备，清空归属字段）
+UPDATE `fa_device` SET `sheng_daili_id` = NULL WHERE `sheng_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shi_daili_id` = NULL WHERE `shi_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `quxian_daili_id` = NULL WHERE `quxian_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shebei_goumaizhe_id` = NULL WHERE `shebei_goumaizhe_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shebei_pushezhe_id` = NULL WHERE `shebei_pushezhe_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shiti_shangjia_id` = NULL WHERE `shiti_shangjia_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `jiangpin_gongyingshang_id` = NULL WHERE `jiangpin_gongyingshang_id` = @SUPER_ADMIN_ID;
+
+-- 3.1) 供应商ID数组中移除超级管理员（优先尝试 JSON 函数，失败时回退为 '[]'）
+-- 若环境支持 JSON_SEARCH/JSON_REMOVE
+UPDATE `fa_device`
+SET `jiangpin_gongyingshang_ids` = JSON_REMOVE(
+    COALESCE(`jiangpin_gongyingshang_ids`, '[]'),
+    JSON_UNQUOTE(JSON_SEARCH(COALESCE(`jiangpin_gongyingshang_ids`, '[]'), 'one', CAST(@SUPER_ADMIN_ID AS CHAR), NULL))
+)
+WHERE JSON_VALID(COALESCE(`jiangpin_gongyingshang_ids`, '[]'))=1
+  AND JSON_SEARCH(COALESCE(`jiangpin_gongyingshang_ids`, '[]'), 'one', CAST(@SUPER_ADMIN_ID AS CHAR), NULL) IS NOT NULL;
+
+-- 无 JSON 函数环境的回退（简单安全）：若包含超级管理员ID，则置为 '[]'
+UPDATE `fa_device`
+SET `jiangpin_gongyingshang_ids` = '[]'
+WHERE `jiangpin_gongyingshang_ids` LIKE CONCAT('%"', @SUPER_ADMIN_ID, '"%');
+
+-- 4) 校验剩余绑定数量（便于人工确认）
+SELECT
+  (SELECT COUNT(*) FROM `fa_agent` WHERE `admin_id` = @SUPER_ADMIN_ID) AS remaining_agent_bindings,
+  (SELECT COUNT(*) FROM `fa_device` WHERE 
+      `sheng_daili_id` = @SUPER_ADMIN_ID OR `shi_daili_id` = @SUPER_ADMIN_ID OR `quxian_daili_id` = @SUPER_ADMIN_ID OR
+      `shebei_goumaizhe_id` = @SUPER_ADMIN_ID OR `shebei_pushezhe_id` = @SUPER_ADMIN_ID OR `shiti_shangjia_id` = @SUPER_ADMIN_ID OR
+      `jiangpin_gongyingshang_id` = @SUPER_ADMIN_ID OR COALESCE(`jiangpin_gongyingshang_ids`, '') LIKE CONCAT('%"', @SUPER_ADMIN_ID, '"%')
+  ) AS remaining_device_bindings;
+
+-- 5) 提示：执行完毕后请清理后台缓存并重启服务
+--    Windows 本地：php think clear
+--    然后重启内置服务器：php -S 127.0.0.1:8001 -t public public/router.php
+
+/* =========================
+   九、清理设备供应商中的超级管理员（安全追加，不使用存储过程）
+   ========================= */
+-- 说明：本段兼容 MySQL 5.7 / 8.0。为避免 1064（DELIMITER/存储过程）问题，全部使用普通语句。
+-- 执行前建议：先在宝塔备份数据库；若为 MySQL 5.7，请跳过含 REGEXP_REPLACE 的三行（8.0 专用）。
+
+-- 1) 收集属于组ID为 1 的“超级管理员”UID（兼容两种表前缀）
+DROP TEMPORARY TABLE IF EXISTS tmp_super_admin_uids;
+CREATE TEMPORARY TABLE tmp_super_admin_uids (uid INT PRIMARY KEY) ENGINE=MEMORY;
+
+-- 动态检测两种权限表是否存在（避免 1146 错误）
+SELECT COUNT(*) INTO @has_auth_group_access
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='auth_group_access';
+
+SELECT COUNT(*) INTO @has_fa_auth_group_access
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fa_auth_group_access';
+
+-- 根据存在的表构造插入语句（幂等、无表则插空集）
+SET @insert_tmp_uids := CASE
+  WHEN @has_auth_group_access>0 AND @has_fa_auth_group_access>0 THEN
+    'INSERT INTO tmp_super_admin_uids(uid) SELECT uid FROM auth_group_access WHERE group_id=1 UNION SELECT uid FROM fa_auth_group_access WHERE group_id=1;'
+  WHEN @has_fa_auth_group_access>0 THEN
+    'INSERT INTO tmp_super_admin_uids(uid) SELECT uid FROM fa_auth_group_access WHERE group_id=1;'
+  WHEN @has_auth_group_access>0 THEN
+    'INSERT INTO tmp_super_admin_uids(uid) SELECT uid FROM auth_group_access WHERE group_id=1;'
+  ELSE
+    'INSERT INTO tmp_super_admin_uids(uid) SELECT 0 WHERE 1=0;'
+END;
+PREPARE stmt FROM @insert_tmp_uids; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 2) 清空设备单选供应商字段中的超管UID
+UPDATE fa_device
+SET jiangpin_gongyingshang_id = NULL
+WHERE jiangpin_gongyingshang_id IN (SELECT uid FROM tmp_super_admin_uids);
+
+-- 3) 预处理多选数组：去空格和方括号，统一为逗号分隔，并在两侧包裹逗号，便于边界安全 REPLACE
+UPDATE fa_device
+SET jiangpin_gongyingshang_ids = CONCAT(
+  ',',
+  REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(jiangpin_gongyingshang_ids,''), ' ', ''), '"', ''), '[', ''), ']', ''),
+  ','
+)
+WHERE jiangpin_gongyingshang_ids IS NOT NULL AND jiangpin_gongyingshang_ids <> '';
+
+/* 3.1) MySQL 8.0：使用 REGEXP_REPLACE 动态移除所有超管UID（按版本自动执行；5.7 跳过） */
+SELECT SUBSTRING_INDEX(VERSION(), '.', 1) INTO @mysql_major;
+SET @uid_pattern := (SELECT GROUP_CONCAT(uid SEPARATOR '|') FROM tmp_super_admin_uids);
+-- 构造 8.0 动态 SQL（当版本>=8 且存在UID时执行；否则为 SELECT 1）
+SELECT IF(@mysql_major >= 8 AND IFNULL(@uid_pattern,'') <> '',
+  CONCAT(
+    'UPDATE fa_device SET jiangpin_gongyingshang_ids = REGEXP_REPLACE(COALESCE(jiangpin_gongyingshang_ids, ''''), ',
+    CONCAT('''(^,|,)(?:', IFNULL(@uid_pattern,''), ')(?=,|$)'''),
+    ', '''')'
+  ),
+  'SELECT 1'
+) INTO @sql80;
+PREPARE stmt FROM @sql80; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+/* 3.2) MySQL 5.7：逐 UID 的 REPLACE 安全移除（自动生成嵌套 REPLACE，避免 DELIMITER） */
+-- 说明：构造 REPLACE(REPLACE(...REPLACE(x, ',uid,', ''))) 链，x 用字段 jiangpin_gongyingshang_ids 替换。
+SELECT COUNT(*) INTO @uid_count FROM tmp_super_admin_uids;
+
+SELECT GROUP_CONCAT(
+  CONCAT(', ', QUOTE(CONCAT(',', uid, ',')), ', ', '''''', ')')
+  ORDER BY uid SEPARATOR ''
+) INTO @replace_tail
+FROM tmp_super_admin_uids;
+
+SET @nested := CONCAT(
+  REPEAT('REPLACE(', COALESCE(@uid_count,0)),
+  'x',
+  COALESCE(@replace_tail, '')
+);
+
+SET @nested := IFNULL(@nested, 'x');
+SET @sql57 := CONCAT(
+  'UPDATE fa_device SET jiangpin_gongyingshang_ids = TRIM(BOTH '','' FROM ',
+  REPLACE(@nested, 'x', 'jiangpin_gongyingshang_ids'),
+  ');'
+);
+PREPARE stmt FROM @sql57; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 3.3) 规范化数组边界：收缩重复逗号、去掉两侧逗号并恢复为 JSON 数组格式
+UPDATE fa_device SET jiangpin_gongyingshang_ids = REPLACE(jiangpin_gongyingshang_ids, ',,', ',');
+UPDATE fa_device SET jiangpin_gongyingshang_ids = REPLACE(jiangpin_gongyingshang_ids, ',,', ',');
+
+UPDATE fa_device
+SET jiangpin_gongyingshang_ids =
+  CASE
+    WHEN jiangpin_gongyingshang_ids IS NULL OR jiangpin_gongyingshang_ids='' OR jiangpin_gongyingshang_ids=',' THEN '[]'
+    ELSE CONCAT('[', TRIM(BOTH ',' FROM jiangpin_gongyingshang_ids), ']')
+  END;
+
+-- 4) 输出简要统计
+SELECT
+  (SELECT COUNT(*) FROM tmp_super_admin_uids) AS super_admin_uids,
+  (SELECT COUNT(*) FROM fa_device WHERE jiangpin_gongyingshang_id IS NULL OR jiangpin_gongyingshang_id=0) AS single_supplier_cleared,
+  (SELECT COUNT(*) FROM fa_device WHERE jiangpin_gongyingshang_ids='[]') AS multi_suppliers_empty,
+  (SELECT COUNT(*) FROM fa_device WHERE jiangpin_gongyingshang_ids<>'[]' AND jiangpin_gongyingshang_ids IS NOT NULL) AS multi_suppliers_remaining;
+
+/* =========================
+   九、权限修复：超级管理员全局权限与接口节点补齐（安全追加）
+   ========================= */
+-- 说明：
+-- 1) 将超级管理员组（id=1）的 rules 设置为 '*'，确保拥有全部权限
+-- 2) 补齐关键接口权限节点（仅在缺失时插入），避免 FastAdmin 权限校验拦截
+-- 3) 此段为追加内容，不会影响上方已有 SQL 逻辑
+
+/* 9.1 超级管理员组 rules='*' */
+UPDATE `fa_auth_group` SET `rules`='*' WHERE `id`=1 AND (`rules` IS NULL OR `rules`<>'*');
+
+/* 9.2 自适应 fa_auth_rule 字段类型与列存在性（重复安全） */
+-- status 类型自适应（整型用 1，字符用 'normal'）
+SELECT DATA_TYPE INTO @ar_status_type
+FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fa_auth_rule' AND COLUMN_NAME='status' LIMIT 1;
+SET @ar_status_normal := CASE WHEN @ar_status_type IN ('int','tinyint','bigint','smallint','mediumint','decimal','numeric') THEN 1 ELSE 'normal' END;
+SET @ar_status_normal_val := CASE WHEN @ar_status_type IN ('int','tinyint','bigint','smallint','mediumint','decimal','numeric') THEN '1' ELSE QUOTE('normal') END;
+
+-- type 类型自适应（整型用 1，字符用 'menu'）
+SELECT DATA_TYPE INTO @ar_type_type
+FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fa_auth_rule' AND COLUMN_NAME='type' LIMIT 1;
+SET @ar_type_menu_val := CASE WHEN @ar_type_type IN ('int','tinyint','bigint','smallint','mediumint','decimal','numeric') THEN '1' ELSE QUOTE('menu') END;
+
+-- weigh 列是否存在（用以决定插入列清单）
+SELECT COUNT(*) INTO @ar_weigh_exists FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fa_auth_rule' AND COLUMN_NAME='weigh';
+SET @ar_cols_list := IF(@ar_weigh_exists>0, '`type`,`pid`,`name`,`title`,`status`,`weigh`', '`type`,`pid`,`name`,`title`,`status`');
+
+/* 9.3 追加缺失的接口权限节点（仅在缺失时插入） */
+-- device/getProfitConfigs
+SET @ar_sql := CONCAT('INSERT INTO `fa_auth_rule` (', @ar_cols_list, ') SELECT ',
+  IF(@ar_weigh_exists>0,
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/getProfitConfigs'), ',', QUOTE('获取价格专区'), ',', @ar_status_normal_val, ',0'),
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/getProfitConfigs'), ',', QUOTE('获取价格专区'), ',', @ar_status_normal_val)
+  ),
+  ' WHERE NOT EXISTS (SELECT 1 FROM `fa_auth_rule` WHERE `name`=', QUOTE('device/getProfitConfigs'), ');'
+);
+PREPARE stmt FROM @ar_sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- device/getSuppliers（若前文已包含，NOT EXISTS 将避免重复）
+SET @ar_sql := CONCAT('INSERT INTO `fa_auth_rule` (', @ar_cols_list, ') SELECT ',
+  IF(@ar_weigh_exists>0,
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/getSuppliers'), ',', QUOTE('获取奖品供应商'), ',', @ar_status_normal_val, ',0'),
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/getSuppliers'), ',', QUOTE('获取奖品供应商'), ',', @ar_status_normal_val)
+  ),
+  ' WHERE NOT EXISTS (SELECT 1 FROM `fa_auth_rule` WHERE `name`=', QUOTE('device/getSuppliers'), ');'
+);
+PREPARE stmt FROM @ar_sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- device/qrcode
+SET @ar_sql := CONCAT('INSERT INTO `fa_auth_rule` (', @ar_cols_list, ') SELECT ',
+  IF(@ar_weigh_exists>0,
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/qrcode'), ',', QUOTE('获取设备二维码'), ',', @ar_status_normal_val, ',0'),
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('device/qrcode'), ',', QUOTE('获取设备二维码'), ',', @ar_status_normal_val)
+  ),
+  ' WHERE NOT EXISTS (SELECT 1 FROM `fa_auth_rule` WHERE `name`=', QUOTE('device/qrcode'), ');'
+);
+PREPARE stmt FROM @ar_sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- prizeapi/list_fenrun
+SET @ar_sql := CONCAT('INSERT INTO `fa_auth_rule` (', @ar_cols_list, ') SELECT ',
+  IF(@ar_weigh_exists>0,
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('prizeapi/list_fenrun'), ',', QUOTE('分润配置列表'), ',', @ar_status_normal_val, ',0'),
+     CONCAT(@ar_type_menu_val, ',0,', QUOTE('prizeapi/list_fenrun'), ',', QUOTE('分润配置列表'), ',', @ar_status_normal_val)
+  ),
+  ' WHERE NOT EXISTS (SELECT 1 FROM `fa_auth_rule` WHERE `name`=', QUOTE('prizeapi/list_fenrun'), ');'
+);
+PREPARE stmt FROM @ar_sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 计算新增节点ID串
+SET @new_rule_ids := (
+  SELECT GROUP_CONCAT(id) FROM `fa_auth_rule`
+  WHERE `name` IN ('device/getSuppliers','device/getPriceZones','device/getBuyers','device/getMerchantSuppliers','device/qrcode','prizeapi/list_fenrun')
+);
+
+-- 追加到管理员/商家组；若 rules='*' 则保持不变
+UPDATE `fa_auth_group`
+SET `rules` = IF(`rules`='*', `rules`, CONCAT_WS(',', `rules`, @new_rule_ids))
+WHERE `id` IN (1,2) AND @new_rule_ids IS NOT NULL;
+
+-- 提示：执行完毕后，在后端目录运行 `php think clear` 清缓存并重新登录
+
+SELECT '数据库修复完成：请刷新后台订单列表' AS done;
+
+/* =========================
+   九、解除超级管理员绑定（代理/设备角色）并校验
+   ========================= */
+SET NAMES utf8mb4;
+
+-- 检测超级管理员ID：优先 username='admin'/ID=1，其次分组ID=1，最后拥有规则'*'或名称含'超级管理员'
+SELECT a.id INTO @SUPER_ADMIN_ID FROM `fa_admin` a WHERE a.username='admin' OR a.id=1 ORDER BY a.id LIMIT 1;
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (SELECT aga.uid FROM `fa_auth_group_access` aga WHERE aga.group_id=1 LIMIT 1));
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (
+  SELECT a.id FROM `fa_admin` a
+  JOIN `fa_auth_group_access` aga ON aga.uid=a.id
+  JOIN `fa_auth_group` ag ON ag.id=aga.group_id
+  WHERE (ag.status IN ('normal',1)) AND (ag.rules='*' OR ag.name LIKE '%超级管理员%')
+  LIMIT 1
+));
+
+-- 若仍为空，则选一个最早的管理员作为兜底（避免脚本抛错）
+SET @SUPER_ADMIN_ID := IFNULL(@SUPER_ADMIN_ID, (SELECT a.id FROM `fa_admin` a ORDER BY a.id LIMIT 1));
+SELECT @SUPER_ADMIN_ID AS super_admin_id_for_unbind;
+
+-- 1) 解除代理与超级管理员的绑定（仅清 admin_id，不删除代理）
+UPDATE `fa_agent` SET `admin_id` = NULL WHERE `admin_id` = @SUPER_ADMIN_ID;
+
+-- 2) 移除超级管理员在“代理相关”权限分组的绑定（保留超级管理员组 ID=1）
+DELETE aga FROM `fa_auth_group_access` aga
+JOIN `fa_auth_group` ag ON ag.id = aga.group_id
+WHERE aga.uid = @SUPER_ADMIN_ID
+  AND ag.id <> 1
+  AND (
+    ag.name LIKE '%代理%' OR ag.name LIKE '%省代理%' OR ag.name LIKE '%市代理%' OR ag.name LIKE '%区县代理%'
+  );
+
+-- 3) 解除设备上的角色绑定（不删除设备，清空归属字段）
+UPDATE `fa_device` SET `sheng_daili_id` = NULL WHERE `sheng_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shi_daili_id` = NULL WHERE `shi_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `quxian_daili_id` = NULL WHERE `quxian_daili_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shebei_goumaizhe_id` = NULL WHERE `shebei_goumaizhe_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shebei_pushezhe_id` = NULL WHERE `shebei_pushezhe_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `shiti_shangjia_id` = NULL WHERE `shiti_shangjia_id` = @SUPER_ADMIN_ID;
+UPDATE `fa_device` SET `jiangpin_gongyingshang_id` = NULL WHERE `jiangpin_gongyingshang_id` = @SUPER_ADMIN_ID;
+
+-- 3.1) 供应商ID数组中移除超级管理员（优先尝试 JSON 函数，失败时回退为 '[]'）
+-- 若环境支持 JSON_SEARCH/JSON_REMOVE
+UPDATE `fa_device`
+SET `jiangpin_gongyingshang_ids` = JSON_REMOVE(
+    COALESCE(`jiangpin_gongyingshang_ids`, '[]'),
+    JSON_UNQUOTE(JSON_SEARCH(COALESCE(`jiangpin_gongyingshang_ids`, '[]'), 'one', CAST(@SUPER_ADMIN_ID AS CHAR), NULL))
+)
+WHERE JSON_VALID(COALESCE(`jiangpin_gongyingshang_ids`, '[]'))=1
+  AND JSON_SEARCH(COALESCE(`jiangpin_gongyingshang_ids`, '[]'), 'one', CAST(@SUPER_ADMIN_ID AS CHAR), NULL) IS NOT NULL;
+
+-- 无 JSON 函数环境的回退（简单安全）：若包含超级管理员ID，则置为 '[]'
+UPDATE `fa_device`
+SET `jiangpin_gongyingshang_ids` = '[]'
+WHERE `jiangpin_gongyingshang_ids` LIKE CONCAT('%"', @SUPER_ADMIN_ID, '"%');
+
+-- 4) 校验剩余绑定数量（便于人工确认）
+SELECT
+  (SELECT COUNT(*) FROM `fa_agent` WHERE `admin_id` = @SUPER_ADMIN_ID) AS remaining_agent_bindings,
+  (SELECT COUNT(*) FROM `fa_device` WHERE 
+      `sheng_daili_id` = @SUPER_ADMIN_ID OR `shi_daili_id` = @SUPER_ADMIN_ID OR `quxian_daili_id` = @SUPER_ADMIN_ID OR
+      `shebei_goumaizhe_id` = @SUPER_ADMIN_ID OR `shebei_pushezhe_id` = @SUPER_ADMIN_ID OR `shiti_shangjia_id` = @SUPER_ADMIN_ID OR
+      `jiangpin_gongyingshang_id` = @SUPER_ADMIN_ID OR COALESCE(`jiangpin_gongyingshang_ids`, '') LIKE CONCAT('%"', @SUPER_ADMIN_ID, '"%')
+  ) AS remaining_device_bindings;
+
+-- 5) 提示：执行完毕后请清理后台缓存并重启服务
+--    Windows 本地：php think clear
+--    然后重启内置服务器：php -S 127.0.0.1:8001 -t public public/router.php

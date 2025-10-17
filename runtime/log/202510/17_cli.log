@@ -1,0 +1,41 @@
+[ 2025-10-17T14:49:37+00:00 ][ info ] [ DB ] INIT mysql
+[ info ] [ LOG ] INIT File
+info
+[ 2025-10-17T14:49:37+00:00 ][ sql ] [ DB ] CONNECT:[ UseTime:0.002964s ] mysql:host=127.0.0.1;port=3306;dbname=beifenxianshang;charset=utf8mb4
+sql
+[ 2025-10-17T14:49:37+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_profit_config` [ RunTime:0.001523s ]
+sql
+[ 2025-10-17T14:49:37+00:00 ][ sql ] [ SQL ] SELECT * FROM `fa_profit_config` WHERE  `id` = 32 LIMIT 1 [ RunTime:0.000531s ]
+sql
+[ 2025-10-17T14:49:37+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_prize` [ RunTime:0.000836s ]
+sql
+[ 2025-10-17T14:49:59+00:00 ][ info ] [ DB ] INIT mysql
+[ info ] [ LOG ] INIT File
+info
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ DB ] CONNECT:[ UseTime:0.002402s ] mysql:host=127.0.0.1;port=3306;dbname=beifenxianshang;charset=utf8mb4
+sql
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_profit_config` [ RunTime:0.002356s ]
+sql
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ SQL ] SELECT * FROM `fa_profit_config` WHERE  `id` = 32 LIMIT 1 [ RunTime:0.000492s ]
+sql
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_prize` [ RunTime:0.000939s ]
+sql
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ SQL ] SELECT COUNT(*) AS tp_count FROM `fa_prize` WHERE  `profit_config_id` = 32 LIMIT 1 [ RunTime:0.000375s ]
+sql
+[ 2025-10-17T14:49:59+00:00 ][ sql ] [ SQL ] SELECT * FROM `fa_prize` WHERE  `profit_config_id` = 32 [ RunTime:0.000518s ]
+sql
+[ 2025-10-17T14:50:20+00:00 ][ info ] [ DB ] INIT mysql
+[ info ] [ LOG ] INIT File
+info
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ DB ] CONNECT:[ UseTime:0.002274s ] mysql:host=127.0.0.1;port=3306;dbname=beifenxianshang;charset=utf8mb4
+sql
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_profit_config` [ RunTime:0.000864s ]
+sql
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ SQL ] SELECT * FROM `fa_profit_config` WHERE  `id` = 32 LIMIT 1 [ RunTime:0.000476s ]
+sql
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ SQL ] SHOW COLUMNS FROM `fa_prize` [ RunTime:0.000740s ]
+sql
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ SQL ] SELECT COUNT(*) AS tp_count FROM `fa_prize` WHERE  `profit_config_id` = 32 LIMIT 1 [ RunTime:0.000348s ]
+sql
+[ 2025-10-17T14:50:20+00:00 ][ sql ] [ SQL ] SELECT * FROM `fa_prize` WHERE  `profit_config_id` = 32 LIMIT 5 [ RunTime:0.000392s ]
+sql

@@ -182,6 +182,20 @@ class OrderStatusService
      */
     private static function assignFallbackPrizeIfNeeded($orderPrimaryId)
     {
+        // 是否启用“必中奖”模式（默认关闭）。当关闭时，不进行支付后的兜底奖品分配。
+        // 支持 .env 或环境变量：LOTTERY_ALWAYS_WIN=true|false
+        try {
+            $alwaysWinRaw = strtolower((string)(getenv('LOTTERY_ALWAYS_WIN') ?: 'false'));
+        } catch (\Throwable $e) {
+            $alwaysWinRaw = strtolower((string)getenv('LOTTERY_ALWAYS_WIN'));
+            if ($alwaysWinRaw === '') { $alwaysWinRaw = 'false'; }
+        }
+        $alwaysWin = in_array($alwaysWinRaw, ['1', 'true', 'yes', 'on']);
+        if (!$alwaysWin) {
+            // 未开启必中奖模式，直接跳过兜底分配
+            return;
+        }
+
         // 重新读取订单，避免使用事务中的旧数据
         $order = Db::name('order')->where('id', $orderPrimaryId)->find();
         if (!$order) { return; }
@@ -244,6 +258,25 @@ class OrderStatusService
         ]);
 
         Log::info("订单{$order['order_id']} 奖品兜底分配: prize_id={$chosen['id']}, prize_name=" . ($chosen['prize_name'] ?? ''));
+    }
+
+    /**
+     * 抽奖未中奖后的状态更新（显式清空奖品信息）
+     */
+    public static function handleLotteryNoWin($orderId)
+    {
+        $extraData = [
+            'prize_id' => 0,
+            'prize_name' => ''
+        ];
+
+        return self::updateOrderStatus(
+            $orderId,
+            self::ORDER_STATUS_PROCESSING,
+            null,
+            '抽奖未中奖',
+            $extraData
+        );
     }
 
     /**

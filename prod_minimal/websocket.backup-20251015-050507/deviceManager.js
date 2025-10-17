@@ -50,6 +50,9 @@ function getAllDeviceStatus() {
 const devices = new Map(); // 设备连接信息
 const users = new Map();   // 用户连接信息
 const deviceRooms = new Map(); // 设备房间管理
+// 新增：用户与设备的快速映射
+const userMap = new Map();   // 用户ID -> socket.id
+const deviceMap = new Map(); // 设备ID -> socket.id
 // 引入配置，用于按环境控制心跳超时的断开策略
 const config = require('./config.js');
 
@@ -92,6 +95,7 @@ function startHeartbeatCheck(io, updateDeviceOnlineStatus) {
                 // 清理设备信息
                 devices.delete(socketId);
                 deviceRooms.delete(device.device_id);
+                deviceMap.delete(device.device_id);
             }
         }
     }, 60000); // 每分钟检查一次
@@ -111,6 +115,8 @@ module.exports = {
     devices,
     users,
     deviceRooms,
+    userMap,
+    deviceMap,
     
     // 心跳管理
     startHeartbeatCheck

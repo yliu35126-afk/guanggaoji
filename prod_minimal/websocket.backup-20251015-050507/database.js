@@ -155,5 +155,63 @@ module.exports = {
     updateOrderPrize,
     getLotteryAmount,
     updateDeviceOnlineStatus,
-    verifyDevice
+    verifyDevice,
+    // 新增：读取设备当前绑定的 config_id（扫码价池选择）
+    async getDeviceConfigId(deviceId) {
+        const connection = await pool.getConnection();
+        try {
+            const [rows] = await connection.execute(
+                'SELECT config_id FROM fa_device WHERE device_id = ? LIMIT 1',
+                [deviceId]
+            );
+            if (rows && rows.length > 0) {
+                const raw = rows[0].config_id;
+                const cfgId = raw === null ? null : parseInt(raw, 10);
+                return Number.isNaN(cfgId) ? null : cfgId;
+            }
+            return null;
+        } catch (error) {
+            console.error(`❌ 读取设备${deviceId}配置ID失败:`, error);
+            return null;
+        } finally {
+            connection.release();
+        }
+    },
+    // 新增：根据 config_id 取配置 preview（含 prizes 原始结构）
+    async getProfitConfigPreview(configId) {
+        const connection = await pool.getConnection();
+        try {
+            const cfgIdNum = parseInt(configId, 10);
+            if (Number.isNaN(cfgIdNum) || cfgIdNum <= 0) return null;
+            const [rows] = await connection.execute(
+                'SELECT id, config_name, lottery_amount, config_data, status FROM fa_profit_config WHERE id = ? LIMIT 1',
+                [cfgIdNum]
+            );
+            if (!rows || rows.length === 0) return null;
+            const row = rows[0];
+            if (!(row.status === 1 || String(row.status).toLowerCase() === 'normal')) {
+                console.warn(`⚠️ 分润配置ID=${cfgIdNum}未启用，跳过预览推送`);
+                return null;
+            }
+            let cfg = {};
+            try { cfg = JSON.parse(row.config_data || '{}') || {}; } catch (_) { cfg = {}; }
+            const prizes = cfg.prizes || {};
+            const supplier = prizes.supplier && Array.isArray(prizes.supplier.data) ? prizes.supplier.data : [];
+            const merchant = prizes.merchant && Array.isArray(prizes.merchant.data) ? prizes.merchant.data : [];
+            return {
+                config_id: row.id,
+                config_name: row.config_name || '',
+                lottery_amount: parseFloat(row.lottery_amount || 0),
+                prizes: {
+                    supplier: { type: 'supplier', data: supplier },
+                    merchant: { type: 'merchant', data: merchant }
+                }
+            };
+        } catch (error) {
+            console.error(`❌ 获取分润配置预览失败:`, error);
+            return null;
+        } finally {
+            connection.release();
+        }
+    }
 };

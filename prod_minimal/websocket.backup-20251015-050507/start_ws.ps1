@@ -6,4 +6,10 @@ param(
 Write-Host "Starting WebSocket server on port $Port..."
 $env:PORT=$Port
 $env:WS_PORT=$Port
-node server.js
+
+# 执行字段巡检脚本，确保 fa_device.config_id 存在
+Write-Host "Checking DB schema: fa_device.config_id"
+node ./tools/check_and_add_config_id_column.js
+
+# 启动新版 server_new.js（含预热逻辑）
+node server_new.js

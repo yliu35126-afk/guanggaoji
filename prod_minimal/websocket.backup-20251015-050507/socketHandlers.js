@@ -1,13 +1,23 @@
-const { devices, users, deviceRooms, setDeviceBusy, releaseDevice, isDeviceBusy, getDeviceStatus } = require('./deviceManager');
+const { devices, users, deviceRooms, userMap, deviceMap, setDeviceBusy, releaseDevice, isDeviceBusy, getDeviceStatus } = require('./deviceManager');
 const { findAvailableOrder, updateOrderStatus } = require('./orderService');
 const { getProfitConfigById } = require('./profitService');
-const { updateDeviceOnlineStatus, verifyDevice } = require('./database');
+const { updateDeviceOnlineStatus, verifyDevice, getDeviceConfigId, getProfitConfigPreview } = require('./database');
 const axios = require('axios');
 const config = require('./config');
+
+// 启动级设备配置缓存（供 server_new.js 预热写入）
+const deviceCache = {};
 
 // Socket事件处理模块
 
 function handleSocketEvents(io, socket) {
+    // 辅助：按设备ID查找设备信息（devices为socketId->deviceInfo）
+    const getDeviceInfoByDeviceId = (deviceId) => {
+        for (const [, info] of devices.entries()) {
+            if (info && info.device_id === deviceId) return info;
+        }
+        return null;
+    };
     
     // 设备注册
     socket.on('device_register', async (data) => {
@@ -30,15 +40,21 @@ function handleSocketEvents(io, socket) {
             return;
         }
         
-        // 保存设备信息
+        // 读取设备绑定的配置ID
+        const dbConfigId = await getDeviceConfigId(device_id);
+
+        // 保存设备信息（包含当前配置ID）
         devices.set(socket.id, {
             device_id,
             device_name,
             device_type,
             socket_id: socket.id,
             registered_at: new Date(),
-            last_heartbeat: new Date()
+            last_heartbeat: new Date(),
+            config_id: dbConfigId || null
         });
+        // 快速映射：设备ID -> socket.id
+        deviceMap.set(device_id, socket.id);
         
         // 创建或加入设备房间
         const roomName = `device_${device_id}`;
@@ -47,6 +63,21 @@ function handleSocketEvents(io, socket) {
         
         // 更新数据库中的设备在线状态
         await updateDeviceOnlineStatus(device_id, true, new Date());
+
+        // 推送当前配置预览（若存在）到房间，保证前端与后台一致
+        if (dbConfigId) {
+            const preview = await getProfitConfigPreview(dbConfigId);
+            if (preview) {
+                io.to(roomName).emit('config_preview', preview);
+                const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
+                const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
+                console.log(`🔄 推送配置预览至设备房间 ${roomName}: config_id=${dbConfigId}, supplier=${supplierCount}, merchant=${merchantCount}`);
+            } else {
+                console.warn(`⚠️ 配置ID=${dbConfigId} 无法生成预览或未启用，暂不推送`);
+            }
+        } else {
+            console.warn(`⚠️ 设备 ${device_id} 未在DB绑定配置ID（config_id为空），前端可能使用默认缓存`);
+        }
         
         // 确认注册成功
         socket.emit('device_registered', {
@@ -69,10 +100,13 @@ function handleSocketEvents(io, socket) {
         const roomName = `device_${device_id}`;
         socket.join(roomName);
         
+        // 规整用户ID：优先 user_id，其次 openid，最后 socket.id
+        const normalizedUserId = user_id || openid || socket.id;
+        
         // 保存用户信息
         users.set(socket.id, {
             device_id,
-            user_id,
+            user_id: normalizedUserId,
             user_name,
             openid,
             game_type,
@@ -80,31 +114,36 @@ function handleSocketEvents(io, socket) {
             joined_at: new Date()
         });
         
+        // 快速映射：用户ID -> socket.id
+        userMap.set(normalizedUserId, socket.id);
+        
         // 确认加入成功
         socket.emit('joined_device', {
             success: true,
             device_id,
-            user_id,
+            user_id: normalizedUserId,
             message: `已加入设备 ${device_id}`,
             room: roomName
         });
         
         // 通知设备有新用户加入
         socket.to(roomName).emit('user_joined', {
-            user_id,
+            user_id: normalizedUserId,
             user_name,
             device_id,
             timestamp: new Date().toISOString()
         });
         
-        console.log(`✅ 用户 ${user_id} 加入设备 ${device_id} 成功`);
+        console.log(`✅ 用户 ${normalizedUserId} 加入设备 ${device_id} 成功`);
     });
     
     // 用户发起抽奖
     socket.on('start_lottery', async (data) => {
         console.log('收到抽奖请求:', data);
         
-        const { device_id, user_id, openid, game_type = 'lottery', config_id } = data;
+        const { device_id, user_id, openid, game_type = 'lottery' } = data;
+        // config_id 在生产流程中可能需要置空回退，因此使用可变变量
+        let config_id = data && data.config_id;
         
         // 如果没有指定设备ID，返回错误
         if (!device_id) {
@@ -178,6 +217,7 @@ function handleSocketEvents(io, socket) {
                 user_id: user_id || 'user_' + Date.now(),
                 openid: openid,
                 game_type: game_type,
+                // 先使用订单config_id；若无则后续按设备绑定ID或默认26回退
                 config_id: orderConfigId,
                 order_id: saveResult.order_id,
                 order_amount: orderAmount,
@@ -190,6 +230,10 @@ function handleSocketEvents(io, socket) {
             
             // 保存用户信息
             users.set(socket.id, userInfo);
+            // 快速映射：用户ID -> socket.id
+            if (userInfo && userInfo.user_id) {
+                userMap.set(userInfo.user_id, socket.id);
+            }
             
             const { lottery_type = 1, user_name, user_phone } = data;
             
@@ -202,7 +246,28 @@ function handleSocketEvents(io, socket) {
                 console.log(`设备 ${device_id} 离线，尝试发送指令到房间 ${targetRoomName}`);
             }
 
-            const configToSend = orderConfigId || 26;
+            // 计算设备级回退配置：订单指定优先→设备绑定→默认26
+            const devInfo = getDeviceInfoByDeviceId(device_id);
+            const deviceConfigId = devInfo && devInfo.config_id ? devInfo.config_id : null;
+            const configToSend = orderConfigId || deviceConfigId || 26;
+            // 同步用户状态使用的配置ID，避免后续结果处理错配
+            userInfo.config_id = configToSend;
+
+            // 在抽奖前广播配置预览，确保前端与设备一致并打印验收日志
+            try {
+                const preview = await getProfitConfigPreview(configToSend);
+                if (preview) {
+                    // 仅推送到设备房间，取消用户通道双发
+                    io.to(roomName).emit('config_preview', preview);
+                    const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
+                    const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
+                    console.log(`🔄 抽奖前推送配置预览: device=${device_id}, config_id=${configToSend}, supplier=${supplierCount}, merchant=${merchantCount}`);
+                } else {
+                    console.warn(`⚠️ 抽奖前未能生成配置预览: config_id=${configToSend}`);
+                }
+            } catch (e) {
+                console.error('❌ 抽奖前推送配置预览失败:', e && e.message ? e.message : e);
+            }
             const lotteryData = {
                 user_id: userInfo.user_id,
                 device_id: device_id,
@@ -356,7 +421,44 @@ function handleSocketEvents(io, socket) {
                 });
                 console.log(`🎯 抽奖结果已发送给用户: ${user_id} (socket: ${userSocketId})`);
             } else {
-                console.warn(`⚠️ 未找到用户${user_id}的socket连接，无法发送中奖结果`);
+                // 兜底：尝试通过 userMap 定位用户socket
+                const mappedSocket = userMap.get(user_id);
+                if (mappedSocket) {
+                    io.to(mappedSocket).emit('lottery_result', {
+                        success: true,
+                        result,
+                        prize_info,
+                        lottery_record_id,
+                        device_id: device.device_id,
+                        order_id: payload.order_id || targetOrderId || 0,
+                        timestamp: new Date().toISOString()
+                    });
+                    console.log(`📤 兜底推送中奖结果到 userMap 映射: ${user_id} (socket: ${mappedSocket})`);
+                } else {
+                    // 再兜底：取设备房间最后一个加入的socket
+                    const clients = await io.in(roomName).allSockets();
+                    const latestSocket = clients && clients.size ? Array.from(clients).pop() : null;
+                    if (latestSocket) {
+                        io.to(latestSocket).emit('lottery_result', {
+                            success: true,
+                            result,
+                            prize_info,
+                            lottery_record_id,
+                            device_id: device.device_id,
+                            order_id: payload.order_id || targetOrderId || 0,
+                            timestamp: new Date().toISOString()
+                        });
+                        console.log(`📤 兜底推送中奖结果到最后一个连接: ${latestSocket}`);
+                    } else {
+                        console.warn(`⚠️ 设备${device.device_id}房间内无用户连接，中奖结果未推送`);
+                    }
+                }
+
+                // 调试输出在线映射，便于排查绑定问题
+                try {
+                    console.log('当前在线用户:', Array.from(userMap.keys()));
+                    console.log('当前在线设备:', Array.from(deviceMap.keys()));
+                } catch (e) {}
             }
 
             // 广播给房间内所有用户（用于大屏显示）
@@ -380,6 +482,25 @@ function handleSocketEvents(io, socket) {
             
             // 更新数据库中的心跳时间
             await updateDeviceOnlineStatus(device.device_id, true, device.last_heartbeat);
+
+            // 自动刷新设备配置：当DB绑定ID变化时，更新缓存并推送最新预览
+            try {
+                const dbConfigId = await getDeviceConfigId(device.device_id);
+                const roomName = deviceRooms.get(device.device_id);
+                if (dbConfigId && dbConfigId !== device.config_id) {
+                    console.log(`🔄 检测到设备 ${device.device_id} 配置更新: ${device.config_id || 'null'} → ${dbConfigId}`);
+                    device.config_id = dbConfigId;
+                    const preview = await getProfitConfigPreview(dbConfigId);
+                    if (preview && roomName) {
+                        io.to(roomName).emit('config_preview', preview);
+                        const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
+                        const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
+                        console.log(`🟢 已推送最新配置预览: device=${device.device_id}, config_id=${dbConfigId}, supplier=${supplierCount}, merchant=${merchantCount}`);
+                    }
+                }
+            } catch (e) {
+                console.warn(`⚠️ 心跳同步设备配置失败: ${e && e.message ? e.message : e}`);
+            }
         }
         socket.emit('heartbeat_response', { timestamp: new Date().toISOString() });
     });
@@ -415,6 +536,8 @@ function handleSocketEvents(io, socket) {
             
             devices.delete(socket.id);
             deviceRooms.delete(device.device_id);
+            // 同步清理设备映射
+            try { deviceMap.delete(device.device_id); } catch (e) {}
             
             // 如果设备断开，释放其状态
             releaseDevice(device.device_id);
@@ -423,6 +546,8 @@ function handleSocketEvents(io, socket) {
         if (user) {
             console.log(`用户断开连接: ${user.user_id}`);
             users.delete(socket.id);
+            // 同步清理用户映射
+            try { if (user.user_id) userMap.delete(user.user_id); } catch (e) {}
             
             // 如果用户断开且设备正在被其占用，释放设备
             if (user.device_id) {
@@ -436,4 +561,4 @@ function handleSocketEvents(io, socket) {
     });
 }
 
-module.exports = { handleSocketEvents };
+module.exports = { handleSocketEvents, deviceCache };

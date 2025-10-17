@@ -131,7 +131,7 @@ class Pay extends Api
         } catch (\Exception $e) {}
         $body = $this->request->param('body', '抽奖支付');
         $device_id = $this->request->param('device_id', 'PAY_DEVICE'); // 接收设备ID
-        $config_id = $this->request->param('config_id', 0); // 接收分润配置ID
+        $config_id = $this->request->param('config_id', defined('DEFAULT_PROFIT_CONFIG_ID') ? DEFAULT_PROFIT_CONFIG_ID : 26); // 接收分润配置ID（统一默认）
         $openid = $this->request->param('openid') ?: $this->request->param('user_id') ?: $user_openid; // 兼容openid和user_id参数
 
         // 参数验证
@@ -1327,7 +1327,8 @@ class Pay extends Api
         $lotteryData = [
             'device_id' => $order['device_id'],
             'order_id' => $order['order_id'],
-            'user_id' => $order['user_id'] ?? 0,
+            // 优先使用真实 user_id；若为空或为0，则回退为 openid（与小程序 join 映射一致）
+            'user_id' => ((isset($order['user_id']) ? $order['user_id'] : 0) ?: ((isset($order['openid']) ? $order['openid'] : ''))),
             'openid' => $order['openid'] ?? '',
             'amount' => floatval($order['order_amount']),
             'config_id' => intval($order['config_id'] ?? 0),
@@ -1335,7 +1336,18 @@ class Pay extends Api
         ];
 
         // 发送HTTP请求到WebSocket服务
-        $wsUrl = 'http://127.0.0.1:3001/api/start-lottery';
+        // 优先读取环境变量，可快速切换到本地/线上Node服务
+        // WS_LOTTERY_START_URL 例如: http://127.0.0.1:3002/lottery-start
+        $wsUrl = getenv('WS_LOTTERY_START_URL');
+        if (!$wsUrl || !is_string($wsUrl)) {
+            // 默认使用新兼容路由 /lottery-start；本地联调端口为3001（server_new.js）
+            $wsUrl = 'http://127.0.0.1:3001/lottery-start';
+        }
+
+        // 记录桥接调用日志，用于快速定位 PHP→Node
+        try {
+            Log::info("🚀 调用 Node lottery-start: {$wsUrl} " . json_encode($lotteryData));
+        } catch (\Throwable $e) {}
         
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $wsUrl);
@@ -1346,8 +1358,8 @@ class Pay extends Api
             'Accept: application/json'
         ]);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -1364,7 +1376,7 @@ class Pay extends Api
             return;
         }
 
-        Log::info("成功发送抽奖指令到WebSocket - 设备: {$order['device_id']}, 订单: {$order['order_id']}, 配置ID: " . intval($order['config_id'] ?? 0));
+        Log::info("成功发送抽奖指令到WebSocket - 设备: {$order['device_id']}, 订单: {$order['order_id']}, 配置ID: " . intval($order['config_id'] ?? 0) . ", URL: {$wsUrl}");
     }
 
     /**

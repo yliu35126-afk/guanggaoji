@@ -356,20 +356,31 @@ class Orders extends Api
      */
     private function getLotteryResult($order)
     {
-        // 100%中奖模式：所有订单都应该有奖品
-        if (empty($order['prize_id']) || $order['prize_id'] == 0) {
-            // 如果没有奖品ID，记录错误日志但仍返回中奖结果
-            \think\Log::error("订单 {$order['order_id']} 缺少奖品信息，但系统为100%中奖模式");
+        // 根据 LOTTERY_ALWAYS_WIN 开关决定是否强制展示为中奖
+        $alwaysWinRaw = strtolower((string)(getenv('LOTTERY_ALWAYS_WIN') ?: 'false'));
+        $alwaysWin = in_array($alwaysWinRaw, ['1','true','yes','on']);
+
+        $prizeId = intval($order['prize_id'] ?? 0);
+        if ($prizeId > 0) {
             return [
                 'result' => 'winner',
                 'desc' => '恭喜中奖！' . ($order['prize_name'] ?: '神秘奖品')
             ];
-        } else {
+        }
+
+        if ($alwaysWin) {
+            // 兼容旧前端：在必中奖模式下仍展示为中奖
             return [
                 'result' => 'winner',
-                'desc' => '恭喜中奖！' . $order['prize_name']
+                'desc' => '恭喜中奖！' . ($order['prize_name'] ?: '神秘奖品')
             ];
         }
+
+        // 非必中奖模式：无奖品即未中奖
+        return [
+            'result' => 'lose',
+            'desc' => '未中奖'
+        ];
     }
 
     /**

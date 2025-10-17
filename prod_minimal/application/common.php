@@ -7,6 +7,11 @@ use think\Response;
 use think\Db;
 use think\Log;
 
+// 统一默认分润配置常量（可通过一处修改全局默认）
+if (!defined('DEFAULT_PROFIT_CONFIG_ID')) {
+    define('DEFAULT_PROFIT_CONFIG_ID', 26);
+}
+
 if (!function_exists('__')) {
 
     /**
@@ -179,14 +184,21 @@ if (!function_exists('copydirs')) {
             RecursiveIteratorIterator::SELF_FIRST
         );
         foreach ($iterator as $item) {
+            // 计算相对路径，避免依赖 IDE 可能误报的 getSubPathname()
+            $root = rtrim($source, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            $relative = substr($item->getPathname(), strlen($root));
             if ($item->isDir()) {
-                // 修正为标准方法名 getSubPathname（小写n），避免IDE与运行时兼容问题
-                $sontDir = $dest . DS . $iterator->getSubPathname();
+                $sontDir = $dest . DS . $relative;
                 if (!is_dir($sontDir)) {
                     mkdir($sontDir, 0755, true);
                 }
             } else {
-                copy($item, $dest . DS . $iterator->getSubPathname());
+                $target = $dest . DS . $relative;
+                $dir = dirname($target);
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0755, true);
+                }
+                copy($item->getPathname(), $target);
             }
         }
     }

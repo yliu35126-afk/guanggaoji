@@ -48,6 +48,10 @@ class ReferralService
      */
     public static function createReferralRelation($referrerId, $refereeId, $referralCode, $deviceId = '')
     {
+        // id=1 独立账号不参与绑定（既不可做推荐人也不可做被推荐人）
+        if ((int)$referrerId === 1 || (int)$refereeId === 1) {
+            throw new Exception('ID为1的系统账号不参与推荐绑定');
+        }
         // 检查是否已存在推荐关系
         $existingRelation = Db::name('referral_relation')
             ->where('referee_id', $refereeId)
@@ -587,6 +591,10 @@ class ReferralService
             return null;
         }
         $user = Db::name('admin')->where('referral_code', $referralCode)->find();
+        if ($user && (int)$user['id'] === 1) {
+            // id=1 独立账号不作为推荐人
+            return null;
+        }
         return $user ?: null;
     }
 
@@ -599,6 +607,10 @@ class ReferralService
     {
         if ($userId <= 0) {
             return ['code' => 0, 'msg' => '用户ID不能为空'];
+        }
+        // id=1 独立账号不参与推荐码生成
+        if ((int)$userId === 1) {
+            return ['code' => 0, 'msg' => 'ID为1的系统账号不参与推荐码'];
         }
         try {
             $user = Db::name('admin')->where('id', $userId)->find();

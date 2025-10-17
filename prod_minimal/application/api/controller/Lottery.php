@@ -143,10 +143,13 @@ class Lottery extends Api
 
             $orderId = intval($order['id']);
 
-            // 幂等判断：如果订单已有奖品，且与当前回调一致，则直接返回成功
+            // 幂等判断：
+            // - 若为中奖(prize_id>0)且与现有一致，直接返回成功；
+            // - 若为未中奖(prize_id<=0 或 result表示未中奖)，不做幂等短路，后续将清空兜底奖品并更新状态。
             $existingPrizeId = intval($order['prize_id'] ?? 0);
             $existingPrizeName = trim($order['prize_name'] ?? '');
-            if (($existingPrizeId > 0 || $existingPrizeName !== '') && ($prizeId == 0 || $prizeId == $existingPrizeId)) {
+            $isNoPrizeResult = ($prizeId <= 0) || in_array($result, ['no_prize', 'error', 'lose', 'notwin']);
+            if (!$isNoPrizeResult && ($existingPrizeId > 0 || $existingPrizeName !== '') && ($prizeId == $existingPrizeId)) {
                 return json(['code' => 1, 'msg' => '已处理（幂等返回）', 'data' => [
                     'order_internal_id' => (string)$orderId,
                     'order_id' => $orderNo,
@@ -224,10 +227,14 @@ class Lottery extends Api
                 \think\Log::error('写入抽奖记录失败: ' . $e->getMessage());
             }
 
-            // 统一更新订单状态（集中写库与审计）
+            // 统一更新订单状态（集中写库与审计），未中奖需显式清空奖品
             try {
                 $service = new \app\common\service\OrderStatusService();
-                $update = $service::handleLotteryComplete($orderId, $prizeId, $prizeName);
+                if ($isNoPrizeResult) {
+                    $update = $service::handleLotteryNoWin($orderId);
+                } else {
+                    $update = $service::handleLotteryComplete($orderId, $prizeId, $prizeName);
+                }
                 if (!$update['success']) {
                     return json(['code' => 0, 'msg' => '状态更新失败: ' . $update['message'], 'data' => null]);
                 }
@@ -256,8 +263,8 @@ class Lottery extends Api
                 'data' => [
                     'order_internal_id' => (string)$orderId,
                     'order_id' => $orderNo,
-                    'prize_id' => $prizeId,
-                    'prize_name' => $prizeName,
+                    'prize_id' => $isNoPrizeResult ? 0 : $prizeId,
+                    'prize_name' => $isNoPrizeResult ? '' : $prizeName,
                     'order_status' => $service::getActualOrderStatus(\think\Db::name('order')->where('id', $orderId)->find())
                 ]
             ]);
