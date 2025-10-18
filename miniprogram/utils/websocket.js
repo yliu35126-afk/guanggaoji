@@ -28,7 +28,7 @@ class WebSocketManager {
       }
     });
     
-    this.socket.onOpen(() => {
+    this.socket?.onOpen?.(() => {
       console.log('WebSocket已打开');
       this.isConnected = true;
       this.reconnectCount = 0;
@@ -37,7 +37,7 @@ class WebSocketManager {
       this.startHeartbeat();
     });
     
-    this.socket.onMessage((message) => {
+    this.socket?.onMessage?.((message) => {
       try {
         const data = JSON.parse(message.data);
         this.handleMessage(data);
@@ -46,7 +46,7 @@ class WebSocketManager {
       }
     });
     
-    this.socket.onClose(() => {
+    this.socket?.onClose?.(() => {
       console.log('WebSocket连接关闭');
       this.isConnected = false;
       this.stopHeartbeat();
@@ -55,7 +55,7 @@ class WebSocketManager {
       this.reconnect();
     });
     
-    this.socket.onError((error) => {
+    this.socket?.onError?.((error) => {
       console.error('WebSocket错误:', error);
       this.isConnected = false;
     });
@@ -63,6 +63,12 @@ class WebSocketManager {
   
   // 处理接收到的消息
   handleMessage(data) {
+    // 安全检查：确保data存在
+    if (!data) {
+      console.error('WebSocket消息数据为空:', data);
+      return;
+    }
+    
     const { type, payload } = data;
     
     switch (type) {
@@ -116,7 +122,7 @@ class WebSocketManager {
   // 发送消息
   send(data) {
     if (this.isConnected && this.socket) {
-      this.socket.send({
+      this.socket?.send?.({
         data: JSON.stringify(data)
       });
     }
@@ -163,7 +169,7 @@ class WebSocketManager {
     }
     
     if (this.socket) {
-      this.socket.close();
+      this.socket?.close?.();
       this.socket = null;
     }
   }

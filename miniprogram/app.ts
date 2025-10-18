@@ -26,10 +26,14 @@ App<IAppOption>({
   onLaunch(options) {
     console.log('App onLaunch - options:', options);
     
+    // 🧠 加固建议：防止任何时候回到默认设备，每次打开小程序都要求重新扫码绑定设备
+    wx.removeStorageSync('currentDeviceCode');
+    console.log('🔧 已清除缓存的设备码，确保重新扫码绑定');
+    
     // 处理扫码入口
     if (this.handleScanEntry) {
       this.handleScanEntry(options);
-      // 扫码进入后立刻确保已登录，修复“扫码未登录”问题
+      // 扫码进入后立刻确保已登录，修复"扫码未登录"问题
       this.ensureLogin && this.ensureLogin();
     }
     
@@ -48,13 +52,12 @@ App<IAppOption>({
       });
     }
 
-    // 移除启动环境提示与切换入口，配置改由代理/后端统一管理
+    // 启动时切至本地环境（FORCE_ONLINE 关闭时生效），方便联调
     try {
       const env = require('./config/environment.js');
-      // 开发期优先切到本地环境（发布版仍自动强制线上）
       env.setEnv && env.setEnv('localhost');
       const _cur = env.getCurrentConfig && env.getCurrentConfig();
-      console.log('当前环境配置（已切至本地优先）：', _cur);
+      console.log('当前环境配置（已切至本地）：', _cur);
     } catch (e) { /* 忽略环境日志异常 */ }
   },
 

@@ -66,7 +66,7 @@
       <view class="prizes-display">
         <view class="prizes-header">
           <text class="prizes-title">奖品预览</text>
-          <text class="prizes-subtitle" wx:if="{{selectedAmount}}">¥{{selectedAmount}}元专区</text>
+          <text class="prizes-subtitle">奖品专区</text>
         </view>
         <scroll-view class="prizes-scroll" scroll-y="{{true}}" wx:if="{{currentPrizes.length > 0}}">
           <view class="prize-item {{prize.is_depleted == 1 ? 'depleted' : ''}}" wx:for="{{currentPrizes}}" wx:for-item="prize" wx:key="id">
@@ -79,7 +79,6 @@
             <view class="prize-info">
               <text class="prize-name">{{prize.name}}</text>
               <view class="prize-price-wrapper">
-                <text class="prize-activity-price">¥{{prize.activity_price}}</text>
                 <text class="prize-original-price">¥{{prize.original_price}}</text>
               </view>
             </view>
@@ -109,7 +108,6 @@
               data-amount="{{selectedAmount}}"
               bindtap="selectAmount">
         <text class="btn-text-main">确认支付</text>
-        <text class="btn-text-amount">¥{{selectedAmount}}</text>
       </button>
       <view class="confirm-placeholder" wx:else>请选择金额</view>
     </view>

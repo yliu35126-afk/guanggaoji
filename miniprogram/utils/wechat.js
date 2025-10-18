@@ -37,7 +37,22 @@ class WechatAuth {
                 })
                 .then(response => {
                   console.log('后端登录接口调用成功:', response);
+                  
+                  // 安全检查：确保response和response.data存在
+                  if (!response || !response.data) {
+                    console.error('登录响应数据异常:', response);
+                    reject(new Error('登录响应数据异常'));
+                    return;
+                  }
+                  
                   const { token, userInfo: backendUserInfo, ...userData } = response.data;
+                  
+                  // 检查必要字段
+                  if (!token) {
+                    console.error('登录响应缺少token:', response.data);
+                    reject(new Error('登录失败：缺少token'));
+                    return;
+                  }
                   
                   // 保存登录信息
                   wx.setStorageSync('token', token);

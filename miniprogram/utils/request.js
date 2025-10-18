@@ -131,7 +131,27 @@ class Request {
               reject(new Error('UNAUTHORIZED'));
             }
           } else if (responseData.code === 1) {
-            resolve(responseData);
+            // 兼容 res.data.list 旧写法：将嵌套的 data.list 平铺到顶层
+            const payload = { ...responseData };
+            try {
+              const inner = payload && payload.data ? payload.data : null;
+              if (inner && typeof inner === 'object') {
+                // 仅在存在 list/total/page/limit 时同步顶层字段，避免污染其他响应
+                if (Array.isArray(inner.list)) {
+                  payload.list = inner.list;
+                }
+                if (typeof inner.total !== 'undefined') {
+                  payload.total = inner.total;
+                }
+                if (typeof inner.page !== 'undefined') {
+                  payload.page = inner.page;
+                }
+                if (typeof inner.limit !== 'undefined') {
+                  payload.limit = inner.limit;
+                }
+              }
+            } catch (_) {}
+            resolve(payload);
           } else {
             const errorMsg = responseData.msg || '请求失败';
             console.error('业务错误:', responseData);

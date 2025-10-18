@@ -1,6 +1,7 @@
 // pages/game-launcher/game-launcher.ts
 const config = require('../../config/api.js');
 import { resolveImageUrl } from '../../utils/image';
+import { DEFAULT_LOTTERY_AMOUNT } from '../../utils/defaults';
 const envConfig = require('../../config/environment.js');
 const request = require('../../utils/request.js');
 
@@ -9,7 +10,7 @@ Page({
     // 支付相关信息
     orderId: '',           // 订单ID
     orderNumber: '',       // 订单编号
-    paymentAmount: '0.01', // 支付金额
+    paymentAmount: String(DEFAULT_LOTTERY_AMOUNT), // 支付金额
     paymentTime: '',       // 支付时间
     
     // 用户信息
@@ -120,9 +121,23 @@ Page({
       console.log('分润配置ID已设置:', options.configId);
     }
     
-    // 获取设备码 - 从全局app或本地存储
+    // 获取设备码 - 从全局app或本地存储（防止默认设备覆盖）
     const app = getApp<IAppOption>();
-    const deviceCode = app.globalData.currentDeviceCode || wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode') || '';
+    let deviceCode = wx.getStorageSync('currentDeviceCode') || wx.getStorageSync('deviceCode');
+    if (!deviceCode && app.globalData.currentDeviceCode) {
+      deviceCode = app.globalData.currentDeviceCode;
+      wx.setStorageSync('currentDeviceCode', deviceCode);
+    }
+    if (!deviceCode) {
+      console.warn('⚠️ 未检测到扫码设备，拒绝回退至默认设备');
+      wx.showToast({
+        title: '未识别设备，请重新扫码',
+        icon: 'none'
+      });
+      return; // 不再默认使用 DEV_TEST_DEFAULT
+    }
+    console.log('✅ 最终设备码:', deviceCode);
+    this.deviceCode = deviceCode;
     
     console.log('调试设备码获取:');
     console.log('- app.globalData.currentDeviceCode:', app.globalData.currentDeviceCode);
@@ -130,14 +145,10 @@ Page({
     console.log('- wx.getStorageSync(deviceCode):', wx.getStorageSync('deviceCode'));
     console.log('- 最终deviceCode:', deviceCode);
     
-    if (deviceCode) {
-      this.setData({
-        deviceCode: deviceCode
-      });
-      console.log('设备码设置成功:', deviceCode);
-    } else {
-      console.log('未获取到设备码');
-    }
+    this.setData({
+      deviceCode: deviceCode
+    });
+    console.log('设备码设置成功:', deviceCode);
     
     // 初始化页面数据
     this.initPageData();
@@ -857,7 +868,7 @@ Page({
     });
 
     // 监听连接打开
-    socketTask.onOpen(() => {
+    socketTask?.onOpen?.(() => {
       console.log('WebSocket连接已建立');
       this.setData({
         connectionStatus: 'connected',
@@ -871,13 +882,13 @@ Page({
     });
 
     // 监听消息
-    socketTask.onMessage((res) => {
+    socketTask?.onMessage?.((res) => {
       console.log('收到服务器消息:', res.data);
       this.handleServerMessage(res.data as string);
     });
 
     // 监听连接关闭
-    socketTask.onClose((res) => {
+    socketTask?.onClose?.((res) => {
       console.log('WebSocket连接已关闭:', res);
       try {
         const code = (res as any)?.code;
@@ -921,7 +932,7 @@ Page({
     });
 
     // 监听连接错误
-    socketTask.onError((error) => {
+    (socketTask as any)?.onError?.((error: any) => {
       console.error('WebSocket连接错误:', error);
       try {
         console.log('错误详情: errMsg=', (error as any)?.errMsg || '');
@@ -1053,7 +1064,7 @@ Page({
       // 42表示Engine.IO的MESSAGE类型和Socket.IO的EVENT类型
       const socketIOMessage = `42${JSON.stringify(['game_control', message])}`;
       
-      this.data.socketTask.send({
+      this.data.socketTask?.send?.({
         data: socketIOMessage,
         success: () => {
           console.log('消息发送成功:', socketIOMessage);
@@ -1154,20 +1165,30 @@ Page({
       console.warn('尚未获取到Socket会话ID，暂不发送user_join');
       return;
     }
+    
+    // 生成一致的用户ID：优先使用Socket会话ID，确保整个会话中保持一致
+    const consistentUserId = sid;
+    
     const userInfo = {
-      user_id: sid,
+      user_id: consistentUserId,
       openid: this.data.openid,
       user_name: this.data.userId || this.getUserNickname()
     };
+    
+    // 将一致的用户ID保存到data中，供后续抽奖使用
+    this.setData({ 
+      consistentUserId: consistentUserId 
+    });
+    
     const payload = { device_id: this.data.deviceCode, user_info: userInfo };
     this.sendSocketIOEvent('user_join', payload);
-    this.addLog(`用户加入设备房间: ${this.data.deviceCode}`);
+    this.addLog(`用户加入设备房间: ${this.data.deviceCode}, 用户ID: ${consistentUserId}`);
   },
 
   // 发送Socket.IO连接消息
   sendSocketIOConnect() {
     if (this.data.socketTask) {
-      this.data.socketTask.send({
+      this.data.socketTask?.send?.({
         data: '40',
         success: () => {
           console.log('Socket.IO连接消息发送成功');
@@ -1183,7 +1204,7 @@ Page({
   // 发送pong响应
   sendPong() {
     if (this.data.socketTask) {
-      this.data.socketTask.send({
+      this.data.socketTask?.send?.({
         data: '3',
         success: () => {
           console.log('Pong发送成功');
@@ -1197,10 +1218,12 @@ Page({
 
   // 发送启动抽奖消息
   sendStartLottery() {
+    // 使用一致的用户ID：优先使用已保存的consistentUserId，确保与user_join时相同
+    const consistentUserId = this.data.consistentUserId || this.data.userSocketId || this.data.userId;
+    
     const lotteryMessage: any = {
       device_id: this.data.deviceCode,
-      // 优先使用Socket会话ID，以确保服务端能点对点回推
-      user_id: this.data.userSocketId || this.data.userId,
+      user_id: consistentUserId,
       openid: this.data.openid, // 使用data中的OpenID
       game_type: this.data.gameType,
       lottery_type: 1, // 抽奖类型，默认为1
@@ -1371,7 +1394,7 @@ Page({
       console.log(`📤 发送 ${event} 事件:`, data);
       console.log(`📤 Socket.IO消息:`, socketIOMessage);
       
-      this.data.socketTask.send({
+      this.data.socketTask?.send?.({
         data: socketIOMessage,
         success: () => {
           console.log(`✅ ${event} 事件发送成功:`, data);
@@ -1411,6 +1434,10 @@ Page({
       case 'user_join_response':
         this.handleUserJoinResponse(eventData);
         break;
+      case 'user_joined': // 兼容服务端事件名
+      case 'joined_device': // 兼容服务端事件名
+        this.handleUserJoinResponse(eventData);
+        break;
       case 'lottery_start':
         this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
         this.handleLotteryStart(eventData);
@@ -1422,6 +1449,12 @@ Page({
       case 'lottery_sent':
         this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
         this.handleLotterySent(eventData);
+        break;
+      case 'config_preview':
+        this.handleConfigPreview(eventData);
+        break;
+      case 'progress_update':
+        this.handleProgressUpdate(eventData);
         break;
       case 'lottery_broadcast':  // 添加 lottery_broadcast 事件处理
         this.handleLotteryResult(eventData);
@@ -1457,7 +1490,44 @@ Page({
       console.warn('处理 user_connected 事件异常', e);
     }
   },
+  
+  // 处理配置预览（抽奖前）
+  handleConfigPreview(preview?: any) {
+    try {
+      console.log('🧩 收到配置预览:', preview);
+      const supplier = (preview && preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data : [];
+      const merchant = (preview && preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data : [];
+      const list = [...supplier, ...merchant].map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        image: resolveImageUrl(p.image, p.id || p.name),
+        price: (p.activity_price || p.price || 0)
+      }));
+      this.setData({ configPreview: preview, previewPrizes: list });
+      this.addLog(`🧩 配置预览就绪: 奖品数=${list.length}`);
+    } catch (e) {
+      console.warn('处理配置预览异常', e);
+    }
+  },
 
+  // 处理进度更新（抽奖状态流转）
+  handleProgressUpdate(data?: any) {
+    try {
+      const status = data && data.status ? String(data.status) : '';
+      const map: Record<string, string> = {
+        paid: '已支付，等待设备响应',
+        device_started: '设备已开始，抽奖进行中',
+        lottery_running: '抽奖进行中...'
+      };
+      const text = map[status] || (`状态更新: ${status}`);
+      console.log('⏱ 进度更新:', data);
+      this.addLog(`⏱ 进度更新: ${status}`);
+      this.setData({ gameStatusText: text, showLotteryLoading: true });
+    } catch (e) {
+      console.warn('处理进度更新异常', e);
+    }
+  },
+  
   // 处理抽奖结果
   handleLotteryResult(data: any) {
     // 仅在用户已发起或已收到设备启动事件后处理结果，避免“未启动就显示结果”
@@ -1488,7 +1558,7 @@ Page({
     }
 
     // 必须包含奖品信息才显示中奖弹窗
-    const hasPrizeInfo = !!(data && (data.prize_info || data.prize_name));
+    const hasPrizeInfo = !!(data && (data.prize || data.prize_info || data.prize_name));
     if (!hasPrizeInfo) {
       console.log('⚠️ 抽奖结果缺少奖品信息，忽略显示');
       this.addLog('⚠️ 结果缺少奖品信息，等待设备数据');
@@ -1660,28 +1730,29 @@ Page({
     
     // 处理prize_info数据结构 - 中奖弹窗使用WebSocket返回的数据
     let winResult = data;
-    if (data.prize_info) {
-      // 格式化时间戳
-      let formattedTime = '';
-      if (data.timestamp) {
-        const date = new Date(data.timestamp);
-        formattedTime = this.formatDateTime(date);
-      }
-      
-      // 统一解析图片URL（域名标准化与占位图兜底）
-      const imageUrl = resolveImageUrl(data.prize_info && data.prize_info.image, data.prize_info && (data.prize_info.id || data.prize_info.name));
-      
-      // 如果有prize_info，重新组织数据结构
+
+    // 格式化时间戳
+    let formattedTime = '';
+    if (data.timestamp) {
+      const date = new Date(data.timestamp);
+      formattedTime = this.formatDateTime(date);
+    }
+
+    // 优先使用统一嵌套 prize，其次回退 prize_info
+    const prize = data.prize || data.prize_info;
+    if (prize) {
+      const imageUrl = resolveImageUrl(prize.image, prize.id || prize.name);
+      const valueStr = (prize.activity_price || prize.price) ? `¥${Number(prize.activity_price || prize.price).toFixed(2)}` : '';
       winResult = {
         ...data,
-        prize_name: data.prize_info.name,
-        description: `恭喜您抽中了奖品：${data.prize_info.name}`,
+        prize_name: prize.name,
+        description: `恭喜您抽中了奖品：${prize.name}`,
         image: imageUrl,
-        value: '', // 如果后端没有价值信息，可以为空
-        id: data.prize_info.id,
+        value: valueStr,
+        id: prize.id,
         result: data.result,
         timestamp: data.timestamp,
-        formattedTime: formattedTime
+        formattedTime
       };
     }
     

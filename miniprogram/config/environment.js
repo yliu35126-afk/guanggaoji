@@ -1,6 +1,6 @@
 // 🎯 三端统一环境配置（线上 / localhost / 局域网）
-// 切回本地模式：开发期默认使用 localhost，发布版仍强制线上
-const FORCE_ONLINE = false;
+// 本地模式：允许走 localhost/局域网，不强制线上
+const FORCE_ONLINE = true;
 
 // 缓存键名
 const KEY_ENV_MODE = 'API_ENV_MODE';
@@ -10,7 +10,7 @@ const KEY_ENV_LAN_IP = 'API_LAN_IP';
 const envs = {
   online: {
     name: '线上环境',
-    websocketUrl: 'wss://yiqilishi.com.cn/im/socket.io/',
+    websocketUrl: 'wss://yiqilishi.com.cn:3001/socket.io/',
     // 固定统一入口：使用 index.php/api，避免 api.php 404
     apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api/'
   },

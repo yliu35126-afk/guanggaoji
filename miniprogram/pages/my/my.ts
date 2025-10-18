@@ -365,7 +365,21 @@ Page({
       wx.hideLoading();
       console.log('无感登录成功:', response);
       
+      // 安全检查：确保response和response.data存在
+      if (!response || !response.data) {
+        console.error('登录响应数据异常:', response);
+        wx.showToast({ title: '登录失败，请重试', icon: 'none' });
+        return;
+      }
+      
       const { token, user_id, nickname, avatar, is_new } = response.data;
+      
+      // 检查必要字段
+      if (!token) {
+        console.error('登录响应缺少token:', response.data);
+        wx.showToast({ title: '登录失败，请重试', icon: 'none' });
+        return;
+      }
       
       // 保存登录信息
       wx.setStorageSync('token', token);

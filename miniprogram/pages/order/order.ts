@@ -3,6 +3,7 @@
 
 const apiConfig = require('../../config/api.js');
 import { resolveImageUrl } from '../../utils/image';
+import { DEFAULT_LOTTERY_AMOUNT } from '../../utils/defaults';
 
 interface OrderItem {
   orderId: string;
@@ -297,7 +298,7 @@ Page({
               return {
                 orderId: item.order_id,
                 internal_id: item.internal_id,
-                amount: parseFloat(item.amount) || 0.01,
+                amount: parseFloat(item.amount) || DEFAULT_LOTTERY_AMOUNT,
                 balance: parseFloat(item.balance) || 0,
                 pay_status: item.pay_status,
                 order_status: item.order_status,

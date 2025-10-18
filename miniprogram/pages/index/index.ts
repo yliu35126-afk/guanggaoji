@@ -1,6 +1,7 @@
 // pages/index/index.ts - 抽奖页面
 const config = require('../../config/api.js');
 import { resolveImageUrl, mapPrizeImage } from '../../utils/image';
+import { FALLBACK_DEVICE_ID, DEFAULT_LOTTERY_AMOUNT } from '../../utils/defaults';
 
 interface PayOrderData {
   orderId: string;
@@ -142,32 +143,26 @@ Page({
     }
   },
 
-  // 统一兜底设备：当未检测到设备码时，使用 DEV_TEST_DEFAULT + config_id=26
+  // 移除统一兜底设备逻辑：不再自动使用 DEV_TEST_DEFAULT
   ensureUniversalFallbackDevice() {
     try {
-      const currentId = String(this.data.deviceId || '').trim();
+      const currentId = String(this.data.deviceId || this.data.uiDeviceId || '').trim();
       if (currentId) { return; }
-      const fallbackId = 'DEV_TEST_DEFAULT';
-      this.setData({
-        deviceId: fallbackId,
-        originalDeviceId: '',
-        uiDeviceId: fallbackId,
-        configId: 26,
-        configName: '演示模板（系统）'
-      });
+
+      let deviceId = wx.getStorageSync('device_id');
+      if (!deviceId) {
+        console.warn(`⚙️ 未检测到扫码设备，自动使用系统设备 ${FALLBACK_DEVICE_ID}`);
+        deviceId = FALLBACK_DEVICE_ID;
+        wx.setStorageSync('device_id', deviceId);
+      }
+
       const app = getApp();
-      app.globalData.currentDeviceCode = fallbackId;
-      app.globalData.configId = 26;
-      wx.setStorageSync('currentDeviceCode', fallbackId);
-      wx.setStorageSync('deviceCode', fallbackId);
-      // 原始扫码为空时，为确保下单时包含设备码，将兜底写入 scannedDeviceCode
-      app.globalData.scannedDeviceCode = fallbackId;
-      wx.setStorageSync('scannedDeviceCode', fallbackId);
-      console.log('启用兜底设备: DEV_TEST_DEFAULT (config_id=26)');
-      // 拉取分享内容以完善页面
-      this.getShareContent(fallbackId);
+      this.setData({ deviceId: deviceId, uiDeviceId: deviceId });
+      app.globalData.currentDeviceCode = deviceId;
+      wx.setStorageSync('currentDeviceCode', deviceId);
+      wx.setStorageSync('deviceCode', deviceId);
     } catch (e) {
-      console.warn('兜底设备处理异常:', e);
+      console.warn('设备检查异常:', e);
     }
   },
 
@@ -490,7 +485,7 @@ Page({
         amounts = Array.from(new Set(amounts as number[])).sort((a: number, b: number) => a - b);
         if (!amounts || amounts.length === 0) {
           // 清空配置时仅显示系统默认金额 0.01
-          const defaultAmount = 0.01;
+          const defaultAmount = DEFAULT_LOTTERY_AMOUNT;
           this.setData({ 
             availableAmounts: [defaultAmount],
             selectedAmount: defaultAmount,

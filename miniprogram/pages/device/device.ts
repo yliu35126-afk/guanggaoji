@@ -199,7 +199,7 @@ Page({
         timestamp: Date.now()
       };
       
-      app.globalData.socketTask.send({
+      app.globalData.socketTask?.send?.({
         data: JSON.stringify(message),
         success: () => {
           wx.showToast({
