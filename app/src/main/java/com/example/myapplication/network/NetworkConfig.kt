@@ -68,6 +68,40 @@ object NetworkConfig {
         return url
     }
 
+    /**
+     * 备用 BASE_URL（入口路径回退）
+     * 将 /index.php/api/ 与 /api/ 互相切换，用于 404 回退重试
+     */
+    fun alternateBaseUrl(): String {
+        val primary = baseUrl()
+        return if (primary.contains("/index.php/api/")) {
+            primary.replace("/index.php/api/", "/api/")
+        } else if (primary.contains("/api/")) {
+            primary.replace("/api/", "/index.php/api/")
+        } else {
+            // 不含明确前缀时，默认追加 /index.php/api/
+            val tail = if (primary.endsWith("/")) "" else "/"
+            primary + tail + "index.php/api/"
+        }
+    }
+
+    /**
+     * 第二层备用 BASE_URL（入口路径回退到 /api.php/）
+     * 在反向代理仅暴露 api.php 的情况下避免 404
+     */
+    fun fallbackApiPhpBaseUrl(): String {
+        val primary = baseUrl()
+        return when {
+            primary.contains("/index.php/api/") -> primary.replace("/index.php/api/", "/api.php/")
+            primary.contains("/api/") -> primary.replace("/api/", "/api.php/")
+            primary.contains("/index.php/") -> primary.replace("/index.php/", "/api.php/")
+            else -> {
+                val tail = if (primary.endsWith("/")) "" else "/"
+                primary + tail + "api.php/"
+            }
+        }
+    }
+
     fun socketPath(): String {
         val path = BuildConfig.SOCKET_PATH
         return if (path.isNullOrBlank()) "/socket.io/" else path

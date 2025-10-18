@@ -28,7 +28,7 @@ android {
     productFlavors {
         create("legacy19") {
             dimension = "api"
-            minSdk = 19
+            minSdk = 21  // 修复：Material库要求最低API 21
         }
         create("standard21") {
             dimension = "api"
@@ -53,10 +53,9 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
-            // 本地联调：明确指向 API 根（含 index.php/api/ 且尾部斜杠）
-            // 模拟器访问宿主机必须使用 10.0.2.2
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
+            // 本地联调：统一使用 LAN_IP 注入，默认 10.0.2.2（模拟器）或设置为真机IP
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://${LAN_IP}:8000/index.php/api/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"http://${LAN_IP}:3001\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
         }
@@ -95,12 +94,13 @@ android {
             // 保持与正式包一致的包名，避免部分设备/Launcher 对带后缀包名解析异常
             //（如桌面无法解析 LAUNCHER 或多个透明图标）
             // 如果需要区分，可改为 versionNameSuffix 或内部开关而非包名后缀
-            // applicationIdSuffix = ".dev"
             versionNameSuffix = "-local"
             matchingFallbacks += listOf("release")
-            // 本地联调安装包（模拟器）：使用 10.0.2.2 映射主机
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8000/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"http://10.0.2.2:3001\"")
+            // 本地联调安装包（可用于模拟器或真机）：通过 Gradle 属性 LAN_IP 注入
+            // - 模拟器默认 10.0.2.2
+            // - 真机/盒子请执行: ./gradlew assembleInstallable -PLAN_IP=192.168.x.x
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://${LAN_IP}:8000/index.php/api/\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"http://${LAN_IP}:3001\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
         }
@@ -125,11 +125,13 @@ android {
         buildConfig = true
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
     }
     kotlinOptions {
-        jvmTarget = "11"
+        jvmTarget = "1.8"
+        // 忽略已弃用API的警告，避免编译失败
+        freeCompilerArgs += listOf("-Xsuppress-version-warnings")
     }
 
     // 明确指定主清单文件路径，避免因 AGP/SourceSets 配置导致未合并正确的 Manifest

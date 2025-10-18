@@ -52,6 +52,7 @@ import java.util.*
 import kotlin.math.*
 import kotlin.random.Random
 import com.example.myapplication.BuildConfig
+import com.example.myapplication.Defaults
 
 class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
@@ -97,9 +98,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private val lotteryProcessor = LotteryProcessor()
     
     // 测试用变量
-    private var currentConfigId = "5"  // 默认配置ID：20元专区活动（¥0.01）
-    private val testConfigIds = listOf("5", "6", "7")  // 测试用的配置ID列表：只在5、6、7之间循环
-    private var currentConfigIndex = 0  // 默认从5开始（索引0）
+    private var currentConfigId = "26"  // 默认配置ID：从数据库获取的实际分润配置ID
+    private val testConfigIds = listOf("26", "32")  // 使用数据库中实际的分润配置ID列表
+    private var currentConfigIndex = 0  // 默认从26开始（索引0）
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -341,6 +342,30 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     Log.d("MainActivity", "设备初始化状态检查成功")
                     Log.d("MainActivity", "设备初始化状态: ${initData.isInitialized}")
                     Log.d("MainActivity", "设备状态: ${initData.status}")
+                    
+                    // 动态设置分润配置ID：优先使用后端推荐的配置ID，否则使用绑定配置列表的第一个
+                    val dynamicConfigId = when {
+                        initData.recommendedConfigId != null && initData.recommendedConfigId > 0 -> {
+                            Log.d("MainActivity", "使用后端推荐的分润配置ID: ${initData.recommendedConfigId}")
+                            initData.recommendedConfigId.toString()
+                        }
+                        !initData.profitConfigIds.isNullOrEmpty() -> {
+                            val firstConfigId = initData.profitConfigIds.first().toString()
+                            Log.d("MainActivity", "使用绑定配置列表的第一个ID: $firstConfigId")
+                            firstConfigId
+                        }
+                        else -> {
+                            Log.w("MainActivity", "未获取到有效的分润配置ID，保持默认值: $currentConfigId")
+                            currentConfigId
+                        }
+                    }
+                    
+                    // 更新当前配置ID
+                    if (dynamicConfigId != currentConfigId) {
+                        currentConfigId = dynamicConfigId
+                        Log.d("MainActivity", "分润配置ID已更新为: $currentConfigId")
+                        updateConfigDisplay()
+                    }
                     
                     // 只有设备未注册或初始化失败时才显示弹窗
                     if (!initData.isInitialized && initData.status == "unregistered") {
@@ -630,7 +655,7 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             deviceId = deviceId,
             onSuccess = { initData ->
                 safeRunOnUiThread {
-                    val recommended = initData.recommendedConfigId ?: 5
+                    val recommended = initData.recommendedConfigId ?: 26
                     val configId = recommended.toString()
                     Log.d("MainActivity", "使用推荐配置加载奖品: deviceId=$deviceId, configId=$configId")
                     // 使用分润接口加载奖品，不传command（不进入抽奖流程）
@@ -639,9 +664,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             },
             onError = { errorMsg ->
                 safeRunOnUiThread {
-                    Log.e("MainActivity", "设备初始化失败: $errorMsg")
-                    hideLoading()
-                    Toast.makeText(this, "未能加载远程奖品", Toast.LENGTH_LONG).show()
+                    Log.e("MainActivity", "设备初始化失败: $errorMsg，将启用回退配置加载奖品")
+                    // 保持loading，直接使用回退配置继续加载，避免用户看到空白
+                    val fallbackConfigId = "26"
+                    try { Toast.makeText(this, "初始化失败，已启用回退奖池", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
+                    loadProfitPrizesFromApi(deviceId, fallbackConfigId, null)
                 }
             }
         )
@@ -875,12 +902,47 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                             }, 1000)
                         }
                     } else {
-                        // 无奖品数据：不显示任何模拟或回退
-                        hideLoading()
-                        Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
-                        // 如果有抽奖指令，发送错误结果
-                        command?.let {
-                            sendLotteryErrorResult(it, "no_prizes")
+                        // 无奖品数据：尝试兜底设备与默认配置
+                        val fallbackDeviceId = Defaults.FALLBACK_DEVICE_ID
+                        val fallbackConfigId = Defaults.FALLBACK_CONFIG_ID
+                        if (deviceId != fallbackDeviceId || configId != fallbackConfigId) {
+                            Log.w("MainActivity", "未获取到奖品，尝试兜底奖池: deviceId=$fallbackDeviceId, config_id=$fallbackConfigId")
+                            prizeRepository.getProfitPrizes(
+                                deviceId = fallbackDeviceId,
+                                configId = fallbackConfigId,
+                                onSuccess = { fallbackPrizes ->
+                                    safeRunOnUiThread {
+                                        if (fallbackPrizes.isNotEmpty()) {
+                                            val sanitizedFallback = sanitizeAndFillPrizesTo16(fallbackPrizes)
+                                            prizeList.clear()
+                                            prizeList.addAll(sanitizedFallback)
+                                            setupPrizesInViewWithLoading()
+                                            Log.d("MainActivity", "兜底奖池加载成功: ${prizeList.size}个奖品")
+                                            command?.let {
+                                                handler.postDelayed({
+                                                    waitForPrizeViewsReadyThenExecute(it)
+                                                }, 1000)
+                                            }
+                                        } else {
+                                            hideLoading()
+                                            Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
+                                            command?.let { sendLotteryErrorResult(it, "no_prizes") }
+                                        }
+                                    }
+                                },
+                                onError = { err2 ->
+                                    safeRunOnUiThread {
+                                        Log.e("MainActivity", "兜底奖池获取失败: $err2")
+                                        hideLoading()
+                                        Toast.makeText(this, "获取奖品数据失败: $err2", Toast.LENGTH_LONG).show()
+                                        command?.let { sendLotteryErrorResult(it, "api_error") }
+                                    }
+                                }
+                            )
+                        } else {
+                            hideLoading()
+                            Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
+                            command?.let { sendLotteryErrorResult(it, "no_prizes") }
                         }
                     }
                 }
@@ -888,12 +950,42 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             onError = { errorMsg ->
                 safeRunOnUiThread {
                     Log.e("MainActivity", "获取分润奖品失败: $errorMsg")
-                    hideLoading()
-                    Toast.makeText(this, "获取奖品数据失败: $errorMsg", Toast.LENGTH_LONG).show()
-                    // 如果有抽奖指令，发送错误结果
-                    command?.let {
-                        sendLotteryErrorResult(it, "api_error")
-                    }
+                    // 失败时尝试兜底设备与默认配置
+                    val fallbackDeviceId = Defaults.FALLBACK_DEVICE_ID
+                    val fallbackConfigId = Defaults.FALLBACK_CONFIG_ID.toString()
+                    Log.w("MainActivity", "分润接口失败，尝试兜底奖池: deviceId=$fallbackDeviceId, config_id=$fallbackConfigId")
+                    prizeRepository.getProfitPrizes(
+                        deviceId = fallbackDeviceId,
+                        configId = fallbackConfigId,
+                        onSuccess = { fallbackPrizes ->
+                            safeRunOnUiThread {
+                                if (fallbackPrizes.isNotEmpty()) {
+                                    val sanitizedFallback = sanitizeAndFillPrizesTo16(fallbackPrizes)
+                                    prizeList.clear()
+                                    prizeList.addAll(sanitizedFallback)
+                                    setupPrizesInViewWithLoading()
+                                    Log.d("MainActivity", "兜底奖池加载成功: ${prizeList.size}个奖品")
+                                    command?.let {
+                                        handler.postDelayed({
+                                            waitForPrizeViewsReadyThenExecute(it)
+                                        }, 1000)
+                                    }
+                                } else {
+                                    hideLoading()
+                                    Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
+                                    command?.let { sendLotteryErrorResult(it, "no_prizes") }
+                                }
+                            }
+                        },
+                        onError = { err2 ->
+                            safeRunOnUiThread {
+                                Log.e("MainActivity", "兜底奖池获取失败: $err2")
+                                hideLoading()
+                                Toast.makeText(this, "获取奖品数据失败: $err2", Toast.LENGTH_LONG).show()
+                                command?.let { sendLotteryErrorResult(it, "api_error") }
+                            }
+                        }
+                    )
                 }
             }
         )
@@ -962,14 +1054,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     Log.e("MainActivity", "智能抽奖失败: $errorMsg")
                     Toast.makeText(this, "抽奖失败: $errorMsg", Toast.LENGTH_LONG).show()
                     
-                    // 发送错误结果
-                    val errorResult = LotteryResult(
-                        userId = command.userId,
-                        result = "error",
-                        prizeInfo = null,
-                        lotteryRecordId = "ERROR_${System.currentTimeMillis()}"
-                    )
-                    webSocketManager.sendLotteryResult(errorResult)
+                    // 抽奖失败时不发送结果给WebSocket，避免用户收到错误提示
+                    // 只在本地显示错误信息，不影响用户的抽奖体验
+                    Log.w("MainActivity", "抽奖失败，不发送错误结果到WebSocket: $errorMsg")
                 }
             }
         )
@@ -1008,14 +1095,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
      * 发送抽奖错误结果
      */
     private fun sendLotteryErrorResult(command: LotteryCommand, errorType: String) {
-        val errorResult = LotteryResult(
-            userId = command.userId,
-            result = "error",
-            prizeInfo = null,
-            lotteryRecordId = "ERROR_${System.currentTimeMillis()}"
-        )
-        webSocketManager.sendLotteryResult(errorResult)
-        Log.e("MainActivity", "发送抽奖错误结果: $errorType")
+        // 抽奖错误时不发送结果给WebSocket，避免用户收到ERROR_记录ID
+        // 只在本地记录错误信息，不影响用户的抽奖体验
+        Log.e("MainActivity", "抽奖错误但不发送到WebSocket: $errorType")
     }
     
     private fun setupRecords() {

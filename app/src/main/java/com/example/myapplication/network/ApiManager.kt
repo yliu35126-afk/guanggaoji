@@ -31,7 +31,7 @@ object ApiManager {
         })
         .build()
     
-    // Retrofit实例
+    // Retrofit实例 - 直接使用已含 index.php/api/ 的 BASE_URL
     private val retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(okHttpClient)
@@ -40,4 +40,26 @@ object ApiManager {
     
     // API服务
     val apiService: PrizeApiService = retrofit.create(PrizeApiService::class.java)
+
+    // 备用 BASE_URL 与 Retrofit，用于 404 时进行路径前缀回退
+    val fallbackBaseUrl: String = NetworkConfig.alternateBaseUrl()
+
+    private val fallbackRetrofit = Retrofit.Builder()
+        .baseUrl(fallbackBaseUrl)
+        .client(okHttpClient)
+        .addConverterFactory(GsonConverterFactory.create(gson))
+        .build()
+
+    val fallbackApiService: PrizeApiService = fallbackRetrofit.create(PrizeApiService::class.java)
+
+    // 第二层备用 BASE_URL 与 Retrofit：回退到 /api.php/
+    val fallbackApiPhpBaseUrl: String = NetworkConfig.fallbackApiPhpBaseUrl()
+
+    private val fallbackApiPhpRetrofit = Retrofit.Builder()
+        .baseUrl(fallbackApiPhpBaseUrl)
+        .client(okHttpClient)
+        .addConverterFactory(GsonConverterFactory.create(gson))
+        .build()
+
+    val fallbackApiPhpService: PrizeApiService = fallbackApiPhpRetrofit.create(PrizeApiService::class.java)
 }

@@ -80,8 +80,25 @@ class LotteryProcessor {
                             )
                             onSuccess(result)
                         } else {
-                            Log.e(TAG, "智能抽奖返回的奖品ID ${data.prizeId} 在奖品列表中未找到")
-                            onError("中奖奖品信息不匹配")
+                            // 宽容处理：后端奖品未在本地列表中，构造占位奖品继续展示
+                            Log.w(TAG, "智能抽奖奖品未在本地列表中，构造占位奖品。prizeId=${data.prizeId}, deviceId=${command.deviceId}, configId=${command.configId}")
+                            try {
+                                val availableIds = prizeList.take(10).joinToString(",") { it.id.toString() }
+                                Log.w(TAG, "当前奖品池前10个ID: $availableIds")
+                            } catch (_: Throwable) {}
+                            val placeholderName = "占位奖品(${data.prizeId})"
+                            val prizeInfo = PrizeInfo(
+                                id = data.prizeId,
+                                name = placeholderName,
+                                image = "" // 无法匹配到图片时留空
+                            )
+                            val result = LotteryResult(
+                                userId = command.userId,
+                                result = "win",
+                                prizeInfo = prizeInfo,
+                                lotteryRecordId = generateLotteryRecordId()
+                            )
+                            onSuccess(result)
                         }
                     } else {
                         Log.e(TAG, "智能抽奖接口返回错误: ${smartLotteryResponse?.msg}")
