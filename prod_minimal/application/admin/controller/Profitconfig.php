@@ -170,8 +170,9 @@ class Profitconfig extends Backend
         // 系统兜底保护：名称或被兜底设备引用的模板不可编辑
         try {
             $fallbackIds = [];
+            $fallbackDeviceId = \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT';
             $fallback = \think\Db::name('device')
-                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->where('device_id', $fallbackDeviceId)
                 ->field('profit_config_ids')
                 ->find();
             if ($fallback && !empty($fallback['profit_config_ids'])) {
@@ -323,7 +324,7 @@ class Profitconfig extends Backend
         $fallbackIds = [];
         try {
             $fallback = Db::name('device')
-                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->where('device_id', \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT')
                 ->field('profit_config_ids')
                 ->find();
             if ($fallback && !empty($fallback['profit_config_ids'])) {
@@ -397,7 +398,7 @@ class Profitconfig extends Backend
         $fallbackIds = [];
         try {
             $fallback = Db::name('device')
-                ->where('device_id', 'DEV_TEST_DEFAULT')
+                ->where('device_id', \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT')
                 ->field('profit_config_ids')
                 ->find();
             if ($fallback && !empty($fallback['profit_config_ids'])) {
@@ -462,7 +463,7 @@ class Profitconfig extends Backend
             // 隐藏被系统兜底设备 DEV_TEST_DEFAULT 引用的模板
             try {
                 $fallback = \think\Db::name('device')
-                    ->where('device_id', 'DEV_TEST_DEFAULT')
+                    ->where('device_id', \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT')
                     ->field('profit_config_ids')
                     ->find();
                 if ($fallback && !empty($fallback['profit_config_ids'])) {

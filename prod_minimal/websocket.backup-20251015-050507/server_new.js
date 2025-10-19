@@ -5,6 +5,7 @@ const cors = require('cors');
 
 const config = require('./config');
 const { handleSocketEvents, deviceCache } = require('./socketHandlers');
+const { getAllQueueStatus, clearDeviceQueue } = require('./queueManager');
 const db = require('./database');
 const { devices, deviceRooms, setDeviceBusy, releaseDevice, isDeviceBusy, getDeviceStatus, startHeartbeatCheck } = require('./deviceManager');
 const { updateDeviceOnlineStatus, getDeviceConfigId, getProfitConfigPreview } = require('./database');
@@ -18,15 +19,63 @@ app.use(cors({
     credentials: true
 }));
 
+// ✅ 统一服务端 Socket.IO 初始化，打开 EIO3 兼容并指定路径/传输
 const io = socketIo(server, {
     cors: {
         origin: config.corsOrigins,
         methods: ['GET', 'POST'],
         credentials: true
+    },
+    // 兼容旧版 Android Java 客户端（engine.io v3）
+    allowEIO3: true,
+    // 明确设置传输与心跳参数（来自 config.socketOptions 或默认值）
+    transports: (config.socketOptions && config.socketOptions.transports) ? config.socketOptions.transports : ['websocket', 'polling'],
+    pingInterval: (config.socketOptions && config.socketOptions.pingInterval) ? config.socketOptions.pingInterval : 25000,
+    pingTimeout: (config.socketOptions && config.socketOptions.pingTimeout) ? config.socketOptions.pingTimeout : 120000,
+    connectionStateRecovery: (config.socketOptions && config.socketOptions.connectionStateRecovery) ? config.socketOptions.connectionStateRecovery : { maxDisconnectionDuration: 120000, skipMiddlewares: true },
+    perMessageDeflate: (config.socketOptions && typeof config.socketOptions.perMessageDeflate !== 'undefined') ? config.socketOptions.perMessageDeflate : false,
+    // 服务端统一路径（与客户端 BuildConfig.SOCKET_PATH 保持一致）
+    path: '/socket.io/'
+});
+
+// 获取设备队列状态的API
+app.get('/api/queue-status', (req, res) => {
+    try {
+        const queueStatus = getAllQueueStatus();
+        return res.json({ 
+            success: true, 
+            data: queueStatus,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('❌ 获取队列状态失败:', error);
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
+    }
+});
+
+// 清空设备队列的API（紧急情况使用）
+app.post('/api/clear-device-queue', (req, res) => {
+    try {
+        const { device_id } = req.body || {};
+        if (!device_id) {
+            return res.status(400).json({ success: false, message: '缺少 device_id' });
+        }
+        
+        clearDeviceQueue(device_id);
+        console.log(`🧹 管理员清空设备${device_id}队列`);
+        
+        return res.json({ 
+            success: true, 
+            message: `设备${device_id}队列已清空`
+        });
+    } catch (error) {
+        console.error('❌ 清空设备队列失败:', error);
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
     }
 });
 
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // 基础路由
 app.get('/', (req, res) => {
@@ -161,87 +210,82 @@ async function handleStartLottery(req, res) {
                 io.to(roomName).emit('config_preview', preview);
                 const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
                 const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
-                console.log(`🔄 推送配置预览至设备房间 ${roomName}: config_id=${cfgId}, supplier=${supplierCount}, merchant=${merchantCount}`);
+                const totalCount = supplierCount + merchantCount;
+                console.log(`📦 已推送分润配置预览（配置ID=${cfgId}，奖品${totalCount}项）到房间 ${roomName}`);
             }
         } catch (e) {
-            console.warn('⚠️ 推送配置预览失败（不中断抽奖）:', e && e.message ? e.message : e);
+            console.warn('⚠️ 获取分润配置预览失败：', e.message);
         }
 
-        // 设置设备占用状态
-        const orderAmount = typeof amount === 'number' ? amount : parseFloat(amount || 0) || 0;
-        const userInfo = {
+        // 将抽奖请求广播到指定设备房间
+        io.to(roomName).emit('lottery_start', {
             device_id,
-            user_id: user_id || openid || 'user_php',
-            openid: openid || 'wx_php',
-            game_type: 'lottery',
             config_id: cfgId,
-            order_id: order_id || 'ORDER_FROM_PHP',
-            order_amount: orderAmount,
-            socket_id: null,
-            joined_at: new Date()
-        };
-        console.log(`🎮 接收到抽奖请求: device=${device_id}, user=${userInfo.user_id}, config=${cfgId}`);
-        setDeviceBusy(device_id, userInfo);
-
-        // 组装并广播抽奖启动事件
-        const payload = {
-            device_id,
-            order_id: userInfo.order_id,
-            user_id: userInfo.user_id,
-            openid: userInfo.openid,
-            amount: orderAmount,
-            order_amount: orderAmount,
+            order_id,
+            amount,
+            user_id,
+            openid,
             lottery_type,
-            config_id: cfgId,
-            game_type: 'lottery',
             user_name,
-            timestamp: Date.now()
-        };
+            timestamp: new Date().toISOString()
+        });
 
-        console.log(`🎮 接收到抽奖请求: device=${device_id}, config=${cfgId}, order=${userInfo.order_id}, amount=${orderAmount}`);
-        io.to(roomName).emit('lottery_start', payload);
-        console.log(`📤 已推送 lottery_start 到房间 ${roomName}`);
-
-        return res.json({ success: true, message: 'lottery_start emitted', room: roomName, config_id: cfgId });
+        return res.json({ success: true, message: 'lottery start pushed', device_id, config_id: cfgId });
     } catch (error) {
-        console.error('❌ 处理抽奖启动请求失败:', error);
+        console.error('❌ 抽奖启动失败:', error);
         return res.status(500).json({ success: false, message: error.message || 'server error' });
     }
 }
 
+// 兼容旧接口路径
 app.post('/api/start-lottery', handleStartLottery);
 app.post('/lottery-start', handleStartLottery);
 
-// Socket连接处理
+// Socket.IO 连接事件
 io.on('connection', (socket) => {
-    console.log(`🔗 新连接: ${socket.id} (来自 ${socket.handshake.address})`);
-    
-    // 处理所有Socket事件
+    console.log(`⚡ 客户端连接: ${socket.id}`);
+
+    // 绑定事件处理
     handleSocketEvents(io, socket);
+
+    socket.on('disconnect', (reason) => {
+        console.log(`👋 客户端断开: ${socket.id}，原因: ${reason}`);
+    });
 });
 
-// 启动服务器
 const PORT = config.port;
-server.listen(PORT, () => {
-    console.log(`🚀 WebSocket服务器启动成功！`);
-    console.log(`📡 端口: ${PORT}`);
-    console.log(`🌐 CORS允许来源: ${Array.isArray(config.corsOrigins) ? config.corsOrigins.join(', ') : config.corsOrigins}`);
-    console.log(`📊 服务器状态: http://127.0.0.1:${PORT}/health`);
-    console.log(`⏰ 启动时间: ${new Date().toISOString()}`);
-    
-    // 在 Socket.IO 工作前预热设备配置缓存
-    preloadDeviceConfigs().catch((e) => console.error('❌ 预热任务异常:', e));
-    
-    // 启动心跳检查服务（仅监控超时，不主动发送）
-    startHeartbeatCheck(io, updateDeviceOnlineStatus);
-    console.log(`💓 心跳监控服务已启动 (客户端主动发送模式)`);
+server.listen(PORT, '0.0.0.0', () => {
+    console.log(`🚀 WebSocket 服务器启动在端口 ${PORT}`);
+    console.log('🔧 CORS Origins:', config.corsOrigins);
+    console.log('🔧 Socket Options:', {
+        transports: (config.socketOptions && config.socketOptions.transports) ? config.socketOptions.transports : ['websocket', 'polling'],
+        pingInterval: (config.socketOptions && config.socketOptions.pingInterval) ? config.socketOptions.pingInterval : 25000,
+        pingTimeout: (config.socketOptions && config.socketOptions.pingTimeout) ? config.socketOptions.pingTimeout : 120000,
+        path: '/socket.io/'
+    });
+
+    // 启动心跳检查
+    try {
+        startHeartbeatCheck(io);
+        console.log('❤️ 心跳检查已启动');
+    } catch (e) {
+        console.warn('⚠️ 启动心跳检查失败：', e.message);
+    }
+
+    // 启动时预热配置缓存
+    preloadDeviceConfigs().catch(err => console.warn('⚠️ 预热失败：', err.message));
 });
 
-// 移除旧的定期清理代码，已在 deviceManager 中实现
+process.on('uncaughtException', (err) => {
+    console.error('❌ 未捕获异常:', err);
+});
 
-// 优雅关闭
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('❌ 未处理的 Promise 拒绝:', reason);
+});
+
 process.on('SIGTERM', () => {
-    console.log('🛑 收到SIGTERM信号，准备关闭服务器...');
+    console.log('🛑 收到 SIGTERM，准备关闭服务器...');
     server.close(() => {
         console.log('✅ 服务器已关闭');
         process.exit(0);
@@ -249,7 +293,7 @@ process.on('SIGTERM', () => {
 });
 
 process.on('SIGINT', () => {
-    console.log('🛑 收到SIGINT信号，准备关闭服务器...');
+    console.log('🛑 收到 SIGINT（Ctrl+C），准备关闭服务器...');
     server.close(() => {
         console.log('✅ 服务器已关闭');
         process.exit(0);
@@ -257,3 +301,28 @@ process.on('SIGINT', () => {
 });
 
 module.exports = { app, server, io };
+
+// 额外管理接口：清除设备忙碌/状态（用于紧急恢复）
+app.post('/api/clear-device-status', (req, res) => {
+    try {
+        const { device_id } = req.body || {};
+        if (!device_id) {
+            return res.status(400).json({ success: false, message: '缺少 device_id' });
+        }
+        releaseDevice(device_id);
+        return res.json({ success: true, message: `设备 ${device_id} 状态已清除` });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
+    }
+});
+
+// 广播测试接口
+app.post('/api/broadcast', (req, res) => {
+    try {
+        const { event = 'test_event', payload = {} } = req.body || {};
+        io.emit(event, payload);
+        return res.json({ success: true, message: 'broadcasted', event });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
+    }
+});

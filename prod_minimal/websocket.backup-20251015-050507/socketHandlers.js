@@ -2,11 +2,32 @@ const { devices, users, deviceRooms, userMap, deviceMap, setDeviceBusy, releaseD
 const { findAvailableOrder, updateOrderStatus } = require('./orderService');
 const { getProfitConfigById } = require('./profitService');
 const { updateDeviceOnlineStatus, verifyDevice, getDeviceConfigId, getProfitConfigPreview } = require('./database');
+const { enqueueLottery, getQueueStatus, removeUserFromQueues } = require('./queueManager');
 const axios = require('axios');
 const config = require('./config');
 
 // 启动级设备配置缓存（供 server_new.js 预热写入）
 const deviceCache = {};
+
+// 新增：后台管理端连接跟踪
+const adminClients = new Set();
+
+// 新增：构建在线设备列表（复用 /devices 接口的结构）
+function buildOnlineDeviceList() {
+    const onlineDevices = [];
+    for (const [socketId, deviceInfo] of devices.entries()) {
+        if (!deviceInfo) continue;
+        onlineDevices.push({
+            device_id: deviceInfo.device_id,
+            connected_at: deviceInfo.registered_at ? deviceInfo.registered_at.toISOString() : '',
+            last_heartbeat: deviceInfo.last_heartbeat ? deviceInfo.last_heartbeat.toISOString() : '',
+            device_type: deviceInfo.device_type || 'unknown',
+            socket_id: socketId,
+            device_name: deviceInfo.device_name || ''
+        });
+    }
+    return onlineDevices;
+}
 
 // Socket事件处理模块
 
@@ -18,7 +39,19 @@ function handleSocketEvents(io, socket) {
         }
         return null;
     };
-    
+
+    // 新增：后台管理端注册
+    socket.on('admin_register', (payload) => {
+        try {
+            adminClients.add(socket.id);
+            socket.emit('admin_register_response', { success: true, message: 'registered', timestamp: new Date().toISOString() });
+            // 初次注册立即推送一次完整设备列表
+            socket.emit('device_list_update', buildOnlineDeviceList());
+        } catch (e) {
+            try { socket.emit('admin_register_response', { success: false, message: e && e.message ? e.message : 'internal_error' }); } catch (_) {}
+        }
+    });
+
     // 设备注册
     socket.on('device_register', async (data) => {
         const { device_id, device_name, device_type } = data;
@@ -80,72 +113,125 @@ function handleSocketEvents(io, socket) {
         }
         
         // 确认注册成功
-        socket.emit('device_registered', {
+        socket.emit('device_register_response', {
             success: true,
             device_id,
             message: '设备注册成功',
             room: roomName
         });
         
+        // 新增：通知管理端有设备上线并推送最新列表
+        try {
+            io.emit('device_registered', { device_id, device_name, device_type, timestamp: new Date().toISOString() });
+            io.emit('device_list_update', buildOnlineDeviceList());
+        } catch (e) { console.warn('广播设备注册事件失败（忽略）:', e && e.message ? e.message : e); }
+        
         console.log(`✅ 设备 ${device_id} 注册成功，房间: ${roomName}`);
     });
-    
+
     // 用户加入设备
     socket.on('user_join', async (data) => {
-        const { device_id, user_id, user_name, openid, game_type = 'lottery' } = data;
+        const { device_id, user_id, user_name, openid, game_type = 'lottery', lottery_type, user_phone, order_id, config_id } = data || {};
         
+        console.log('🧩 user_join payload:', data);
         console.log(`用户加入: ${user_id} -> 设备 ${device_id}`);
         
         // 加入设备房间
         const roomName = `device_${device_id}`;
         socket.join(roomName);
+        console.log(`🧩 房间加入: ${roomName}, socket=${socket.id}`);
         
-        // 规整用户ID：优先 user_id，其次 openid，最后 socket.id
-        const normalizedUserId = user_id || openid || socket.id;
+        // 创建用户信息
+        const userInfo = {
+            device_id: device_id,
+            user_id: user_id || 'user_' + Date.now(),
+            openid: openid,
+            game_type: game_type,
+            // config_id 会在后续流程中赋值
+            order_id: order_id,
+            socket_id: socket.id,
+            joined_at: new Date(),
+            reservation_only: true  // 标记为预约状态，允许同一用户开始抽奖
+        };
+        
+        // 设置设备为忙碌状态（接续预约或直接占用）
+        setDeviceBusy(device_id, userInfo, io);
         
         // 保存用户信息
-        users.set(socket.id, {
-            device_id,
-            user_id: normalizedUserId,
-            user_name,
-            openid,
-            game_type,
-            socket_id: socket.id,
-            joined_at: new Date()
-        });
-        
-        // 快速映射：用户ID -> socket.id
-        userMap.set(normalizedUserId, socket.id);
+        users.set(socket.id, userInfo);
+        if (userInfo && userInfo.user_id) {
+            userMap.set(userInfo.user_id, socket.id);
+        }
         
         // 确认加入成功
         socket.emit('joined_device', {
             success: true,
             device_id,
-            user_id: normalizedUserId,
+            user_id: userInfo.user_id,
             message: `已加入设备 ${device_id}`,
             room: roomName
         });
-        
+
+        // 新增：广播设备占用状态变更
+        try { io.emit('device_status_change', { device_id, status: 'busy', timestamp: new Date().toISOString() }); } catch (_) {}
+
         // 通知设备有新用户加入
         socket.to(roomName).emit('user_joined', {
-            user_id: normalizedUserId,
-            user_name,
+            user_id: userInfo.user_id,
+            user_name: user_name || 'Anonymous',
             device_id,
             timestamp: new Date().toISOString()
         });
         
-        console.log(`✅ 用户 ${normalizedUserId} 加入设备 ${device_id} 成功`);
+        console.log(`✅ 用户 ${userInfo.user_id} 加入设备 ${device_id} 成功`);
     });
-    
-    // 用户发起抽奖
+
+    // 兼容小程序端事件名：join_device -> user_join
+    socket.on('join_device', async (data) => {
+        const { device_id, user_id, user_name, openid, game_type = 'lottery', lottery_type, user_phone, order_id, config_id } = data || {};
+        console.log('🧩 join_device payload:', data);
+        const roomName = `device_${device_id}`;
+        socket.join(roomName);
+        console.log(`🧩 房间加入: ${roomName}, socket=${socket.id}`);
+        const userInfo = {
+            device_id: device_id,
+            user_id: user_id || 'user_' + Date.now(),
+            openid: openid,
+            game_type: game_type,
+            order_id: order_id,
+            socket_id: socket.id,
+            joined_at: new Date(),
+            reservation_only: true
+        };
+        setDeviceBusy(device_id, userInfo, io);
+        users.set(socket.id, userInfo);
+        if (userInfo && userInfo.user_id) {
+            userMap.set(userInfo.user_id, socket.id);
+        }
+        socket.emit('joined_device', {
+            success: true,
+            device_id,
+            user_id: userInfo.user_id,
+            message: `已加入设备 ${device_id}`,
+            room: roomName
+        });
+        try { io.emit('device_status_change', { device_id, status: 'busy', timestamp: new Date().toISOString() }); } catch (_) {}
+        socket.to(roomName).emit('user_joined', {
+            user_id: userInfo.user_id,
+            user_name: user_name || 'Anonymous',
+            device_id,
+            timestamp: new Date().toISOString()
+        });
+        console.log(`✅ 用户 ${userInfo.user_id} 通过 join_device 加入设备 ${device_id} 成功`);
+    });
+
+    // 用户发起抽奖 - 使用队列机制替代设备锁
     socket.on('start_lottery', async (data) => {
         console.log('收到抽奖请求:', data);
         
         const { device_id, user_id, openid, game_type = 'lottery' } = data;
-        // config_id 在生产流程中可能需要置空回退，因此使用可变变量
-        let config_id = data && data.config_id;
         
-        // 如果没有指定设备ID，返回错误
+        // 基础参数验证
         if (!device_id) {
             socket.emit('error', { message: '缺少设备ID' });
             return;
@@ -155,23 +241,18 @@ function handleSocketEvents(io, socket) {
             socket.emit('error', { message: '缺少openid' });
             return;
         }
-        
-        // 检查设备是否正忙；若为该用户的预约占位则允许继续
-        if (isDeviceBusy(device_id)) {
-            const currentStatus = getDeviceStatus(device_id);
-            const busyDuration = Math.round((Date.now() - currentStatus.startTime) / 1000);
-            const isReservedBySelf = !!(currentStatus && currentStatus.currentUser && currentStatus.currentUser.user_id === user_id && currentStatus.currentUser.reservation_only);
-            if (!isReservedBySelf) {
-                socket.emit('error', {
-                    message: '设备正在游戏中，请稍后再试',
-                    code: 'DEVICE_BUSY',
-                    current_user: currentStatus.currentUser.user_id,
-                    busy_duration: busyDuration
-                });
-                console.log(`⚠️ 设备${device_id}正忙，拒绝用户${user_id}的抽奖请求，当前用户：${currentStatus.currentUser.user_id}，已持续${busyDuration}秒`);
-                return;
-            }
-        }
+
+        // 将抽奖请求加入队列，而不是直接检查设备锁
+        enqueueLottery(device_id, socket, data, handleLotteryRequest);
+    });
+
+    /**
+     * 实际的抽奖处理逻辑（从队列中调用）
+     */
+    async function handleLotteryRequest(socket, data) {
+        const { device_id, user_id, openid, game_type = 'lottery' } = data;
+        // config_id 在生产流程中可能需要置空回退，因此使用可变变量
+        let config_id = data && data.config_id;
         
         // 验证config_id（如果提供）；无效则仅警告并继续，不阻断抽奖流程
         if (config_id) {
@@ -226,7 +307,7 @@ function handleSocketEvents(io, socket) {
             };
             
             // 设置设备为忙碌状态（接续预约或直接占用）
-            setDeviceBusy(device_id, userInfo);
+            setDeviceBusy(device_id, userInfo, io);
             
             // 保存用户信息
             users.set(socket.id, userInfo);
@@ -262,6 +343,8 @@ function handleSocketEvents(io, socket) {
                     const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
                     const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
                     console.log(`🔄 抽奖前推送配置预览: device=${device_id}, config_id=${configToSend}, supplier=${supplierCount}, merchant=${merchantCount}`);
+                    // 记录设备当前配置的预览到内存缓存，便于结果阶段补齐图片
+                    deviceCache[configToSend] = preview;
                 } else {
                     console.warn(`⚠️ 抽奖前未能生成配置预览: config_id=${configToSend}`);
                 }
@@ -318,7 +401,7 @@ function handleSocketEvents(io, socket) {
             console.error('❌ 处理抽奖请求失败:', error);
             socket.emit('error', { message: '订单处理失败，请稍后再试' });
         }
-    });
+    }
     
     // 设备返回抽奖结果（透传真实结果到后端与前端）
     socket.on('lottery_result', async (data) => {
@@ -407,6 +490,31 @@ function handleSocketEvents(io, socket) {
             releaseDevice(device.device_id);
             console.log(`🔓 设备${device.device_id}已释放，可接受新的抽奖请求`);
 
+            // 根据预览补齐 prize 嵌套对象，保持与HTTP智能抽奖一致
+            let nestedPrize = {
+                id: (prize_info && prize_info.id) ? prize_info.id : 0,
+                name: (prize_info && prize_info.name) ? prize_info.name : '',
+                image: (prize_info && (prize_info.image || prize_info.prize_image)) ? (prize_info.image || prize_info.prize_image) : '',
+                price: (prize_info && (prize_info.activity_price || prize_info.price)) ? (prize_info.activity_price || prize_info.price) : 0
+            };
+            try {
+                const preview = deviceCache[configId];
+                if (preview && preview.prizes) {
+                    const supplier = (preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data : [];
+                    const merchant = (preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data : [];
+                    const list = supplier.concat(merchant);
+                    const found = list.find(p => String(p.id) === String(nestedPrize.id));
+                    if (found) {
+                        nestedPrize.name = found.name || nestedPrize.name;
+                        nestedPrize.image = found.image || nestedPrize.image;
+                        nestedPrize.price = (found.activity_price || found.price || nestedPrize.price);
+                    }
+                }
+                console.log(`[lottery_result_nest] id=${nestedPrize.id} name=${nestedPrize.name} price=${nestedPrize.price} image=${nestedPrize.image}`);
+            } catch (e) {
+                console.warn('⚠️ 构建嵌套奖品对象失败:', e && e.message ? e.message : e);
+            }
+
             // 发送结果给指定用户
             if (userSocketId) {
                 // 直接向用户的socket发送消息，透传真实结果
@@ -414,6 +522,7 @@ function handleSocketEvents(io, socket) {
                     success: true,
                     result,
                     prize_info,
+                    prize: nestedPrize,
                     lottery_record_id,
                     device_id: device.device_id,
                     order_id: payload.order_id || targetOrderId || 0,
@@ -428,6 +537,7 @@ function handleSocketEvents(io, socket) {
                         success: true,
                         result,
                         prize_info,
+                        prize: nestedPrize,
                         lottery_record_id,
                         device_id: device.device_id,
                         order_id: payload.order_id || targetOrderId || 0,
@@ -443,6 +553,7 @@ function handleSocketEvents(io, socket) {
                             success: true,
                             result,
                             prize_info,
+                            prize: nestedPrize,
                             lottery_record_id,
                             device_id: device.device_id,
                             order_id: payload.order_id || targetOrderId || 0,
@@ -465,6 +576,7 @@ function handleSocketEvents(io, socket) {
             socket.to(roomName).emit('lottery_broadcast', {
                 result,
                 prize_info,
+                prize: nestedPrize,
                 device_id: device.device_id,
                 timestamp: new Date().toISOString()
             });
@@ -528,6 +640,9 @@ function handleSocketEvents(io, socket) {
         const device = devices.get(socket.id);
         const user = users.get(socket.id);
         
+        // 清理管理端注册
+        try { adminClients.delete(socket.id); } catch (_) {}
+        
         if (device) {
             console.log(`设备断开连接: ${device.device_id}`);
             
@@ -541,10 +656,20 @@ function handleSocketEvents(io, socket) {
             
             // 如果设备断开，释放其状态
             releaseDevice(device.device_id);
+
+            // 新增：广播给管理端（设备下线 + 列表更新）
+            try {
+                io.emit('device_disconnected', { device_id: device.device_id, timestamp: new Date().toISOString() });
+                io.emit('device_list_update', buildOnlineDeviceList());
+            } catch (_) {}
         }
         
         if (user) {
             console.log(`用户断开连接: ${user.user_id}`);
+            
+            // 从队列中移除用户的排队任务
+            removeUserFromQueues(socket.id);
+            
             users.delete(socket.id);
             // 同步清理用户映射
             try { if (user.user_id) userMap.delete(user.user_id); } catch (e) {}
@@ -555,6 +680,7 @@ function handleSocketEvents(io, socket) {
                 if (deviceStatus && deviceStatus.currentUser.socket_id === socket.id) {
                     releaseDevice(user.device_id);
                     console.log(`🔓 用户断开连接，释放设备${user.device_id}`);
+                    try { io.emit('device_status_change', { device_id: user.device_id, status: 'idle', timestamp: new Date().toISOString() }); } catch (_) {}
                 }
             }
         }

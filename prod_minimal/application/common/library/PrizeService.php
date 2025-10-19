@@ -1463,8 +1463,9 @@ private function isFallbackConfigId($configId)
 {
     if (!$configId) return false;
     try {
+        $fallbackDeviceId = \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT';
         $device = Db::name('device')
-            ->where('device_id', 'DEV_TEST_DEFAULT')
+            ->where('device_id', $fallbackDeviceId)
             ->field('profit_config_id, profit_config_ids')
             ->find();
         if (!$device) return false;

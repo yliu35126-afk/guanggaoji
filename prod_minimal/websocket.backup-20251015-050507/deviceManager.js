@@ -2,19 +2,58 @@
 
 // 存储设备游戏状态
 const deviceGameStatus = new Map();
+// 存储设备超时定时器
+const deviceTimeouts = new Map();
 
 // 设置设备为忙碌状态
-function setDeviceBusy(deviceId, userInfo) {
+function setDeviceBusy(deviceId, userInfo, io = null) {
+    // 清除之前的超时定时器（如果存在）
+    if (deviceTimeouts.has(deviceId)) {
+        clearTimeout(deviceTimeouts.get(deviceId));
+        deviceTimeouts.delete(deviceId);
+    }
+    
     deviceGameStatus.set(deviceId, {
         isBusy: true,
         currentUser: userInfo,
         startTime: Date.now()
     });
     console.log(`🔒 设备${deviceId}被用户${userInfo.user_id}占用`);
+    
+    // 设置60秒自动解锁定时器
+    const timeoutId = setTimeout(() => {
+        if (deviceGameStatus.has(deviceId) && deviceGameStatus.get(deviceId).isBusy) {
+            console.log(`⏰ [AutoUnlock] 设备${deviceId}超时自动释放 (60秒)`);
+            releaseDevice(deviceId);
+            
+            // 广播设备状态变更
+            if (io) {
+                try {
+                    io.emit('device_status_change', {
+                        device_id: deviceId,
+                        status: 'idle',
+                        from: 'auto_unlock',
+                        timestamp: new Date().toISOString()
+                    });
+                } catch (e) {
+                    console.warn('广播设备状态变更失败:', e.message);
+                }
+            }
+        }
+        deviceTimeouts.delete(deviceId);
+    }, 60000); // 60秒超时
+    
+    deviceTimeouts.set(deviceId, timeoutId);
 }
 
 // 释放设备状态
 function releaseDevice(deviceId) {
+    // 清除超时定时器
+    if (deviceTimeouts.has(deviceId)) {
+        clearTimeout(deviceTimeouts.get(deviceId));
+        deviceTimeouts.delete(deviceId);
+    }
+    
     if (deviceGameStatus.has(deviceId)) {
         const status = deviceGameStatus.get(deviceId);
         const duration = Math.round((Date.now() - status.startTime) / 1000);

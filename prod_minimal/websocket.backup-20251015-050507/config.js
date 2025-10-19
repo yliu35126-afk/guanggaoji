@@ -36,6 +36,7 @@ const config = {
       list = [
         `http://localhost:${API_PORT}`,
         `http://127.0.0.1:${API_PORT}`,
+        `http://192.168.1.3:${API_PORT}`,
         // 微信小程序调试端的默认 Origin
         'https://servicewechat.com'
       ];
@@ -55,10 +56,10 @@ const config = {
   })(),
   database: {
     host: process.env.DB_HOST || '127.0.0.1',
-    user: process.env.DB_USER || '202510042239',
-    password: process.env.DB_PASSWORD || '202510042239',
-    // 数据库名：优先使用环境变量，本地开发时回退到默认值（线上默认202510042239）
-    database: process.env.DB_NAME || '202510042239'
+    user: process.env.DB_USER || 'beifenxianshang',
+    password: process.env.DB_PASSWORD || 'beifenxianshang',
+    // 修正数据库名称
+    database: process.env.DB_NAME || 'beifenxianshang'
   },
   // Socket.IO 稳定性参数（可用环境变量覆盖）
   socketOptions: {

@@ -1,0 +1,8 @@
+- 路径: tools/check_prize_binding.js
+- 用法: node tools/check_prize_binding.js <device_id> [config_id]
+- 功能:
+- 输出设备绑定的 profit_config_ids 和当前 config_id 。
+- 检查 fa_profit_config 状态、解析 config_data 并统计配置内奖品数。
+- 统计数据库中同价位的启用奖品数量。
+- 调用本地 prizeapi/list_fenrun 返回并统计最终列表数。
+- 如果 config_id 为空，会自动修复为可用配置

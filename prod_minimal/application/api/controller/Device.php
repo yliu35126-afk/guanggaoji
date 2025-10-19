@@ -535,6 +535,39 @@ class Device extends Api
             ? (is_numeric($device->last_heartbeat_time) ? intval($device->last_heartbeat_time) : (strtotime($device->last_heartbeat_time) ?: null))
             : null;
 
+        // 获取或生成设备小程序码URL（优先数据库，缺失时自动生成）
+        $qrcodeUrl = null;
+        try {
+            $qrcodeUrl = isset($device->qrcode_url) ? (string)$device->qrcode_url : null;
+            if (!($qrcodeUrl && stripos($qrcodeUrl, 'http') === 0 && strpos($qrcodeUrl, '/uploads/minicode/') !== false)) {
+                $endpoint = rtrim(request()->domain(), '/') . '/index.php/api/minicode/generate';
+                $payload = http_build_query([
+                    'device_code' => $device->device_id,
+                    'page' => 'pages/index/index'
+                ]);
+                $ctx = stream_context_create([
+                    'http' => [
+                        'method' => 'POST',
+                        'header' => 'Content-Type: application/x-www-form-urlencoded',
+                        'content' => $payload,
+                        'timeout' => 3
+                    ]
+                ]);
+                $resp = @file_get_contents($endpoint, false, $ctx);
+                $json = $resp ? json_decode($resp, true) : null;
+                if (is_array($json) && isset($json['code']) && intval($json['code']) === 1) {
+                    $newUrl = $json['data']['qrcode_url'] ?? null;
+                    if ($newUrl && stripos($newUrl, 'http') === 0) {
+                        $qrcodeUrl = $newUrl;
+                        // 持久化，避免下次重复生成
+                        \think\Db::name('device')->where('device_id', $device->device_id)->update(['qrcode_url' => $qrcodeUrl, 'updatetime' => time()]);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // 生成失败不影响设备信息返回
+        }
+
         return UnifiedResponse::success('获取设备信息成功', [
             'device_id' => $device->device_id,
             'install_location' => $device->install_location,
@@ -543,7 +576,8 @@ class Device extends Api
             'is_online' => isset($device->is_online) ? intval($device->is_online) : null,
             'last_heartbeat_time' => $heartbeatTs ? date('Y-m-d H:i:s', $heartbeatTs) : null,
             'createtime' => $createTs ? date('Y-m-d H:i:s', $createTs) : null,
-            'updatetime' => $updateTs ? date('Y-m-d H:i:s', $updateTs) : null
+            'updatetime' => $updateTs ? date('Y-m-d H:i:s', $updateTs) : null,
+            'qrcode_url' => $qrcodeUrl
         ]);
     }
     
@@ -1185,7 +1219,7 @@ class Device extends Api
                             // 查询奖品库存信息，并过滤停用/占位/默认产品
                             $stockInfo = \think\Db::name('prize')
                                 ->where('id', $prizeId)
-                                ->field('prize_name, prize_image, activity_price, stock_quantity, status')
+                                ->field('prize_name, prize_image, original_price, activity_price, stock_quantity, status')
                                 ->find();
                             
                             $stockQuantity = $stockInfo ? intval($stockInfo['stock_quantity']) : 0;
@@ -1195,8 +1229,9 @@ class Device extends Api
                             $supplierPrizes[] = [
                                 'id' => $prizeId,
                                 'name' => (!empty($prize['name']) ? $prize['name'] : ($stockInfo['prize_name'] ?? '')),
-                                'price' => floatval($stockInfo['activity_price'] ?? 0),
-                                'original_price' => $stockInfo['activity_price'] ?? '0.00',
+                                'price' => floatval($stockInfo['original_price'] ?? 0),
+                                'original_price' => $stockInfo['original_price'] ?? '0.00',
+                                'activity_price' => $stockInfo['activity_price'] ?? '0.00',
                                 'image' => (!empty($prize['image']) ? $prize['image'] : ($stockInfo['prize_image'] ?? '')),
                                 'description' => $prize['description'] ?? '',
                                 'stock_quantity' => $stockQuantity,
@@ -1213,7 +1248,7 @@ class Device extends Api
                             // 查询奖品库存信息，并过滤停用/占位/默认产品
                             $stockInfo = \think\Db::name('prize')
                                 ->where('id', $prizeId)
-                                ->field('prize_name, prize_image, activity_price, stock_quantity, status')
+                                ->field('prize_name, prize_image, original_price, activity_price, stock_quantity, status')
                                 ->find();
                             
                             $stockQuantity = $stockInfo ? intval($stockInfo['stock_quantity']) : 0;
@@ -1223,8 +1258,9 @@ class Device extends Api
                             $merchantPrizes[] = [
                                 'id' => $prizeId,
                                 'name' => (!empty($prize['name']) ? $prize['name'] : ($stockInfo['prize_name'] ?? '')),
-                                'price' => floatval($stockInfo['activity_price'] ?? 0),
-                                'original_price' => $stockInfo['activity_price'] ?? '0.00',
+                                'price' => floatval($stockInfo['original_price'] ?? 0),
+                                'original_price' => $stockInfo['original_price'] ?? '0.00',
+                                'activity_price' => $stockInfo['activity_price'] ?? '0.00',
                                 'image' => (!empty($prize['image']) ? $prize['image'] : ($stockInfo['prize_image'] ?? '')),
                                 'description' => $prize['description'] ?? '',
                                 'stock_quantity' => $stockQuantity,
@@ -1829,88 +1865,117 @@ class Device extends Api
                 $configId = defined('DEFAULT_PROFIT_CONFIG_ID') ? (int)DEFAULT_PROFIT_CONFIG_ID : 26;
             }
 
-            $profitConfigIds = json_decode($device['profit_config_ids'], true);
-            // 还原校验：必须为设备绑定的分润配置（统一整数比较避免类型不一致）
-            $profitConfigIdsInt = is_array($profitConfigIds) ? array_map('intval', $profitConfigIds) : [];
+            // 兼容多种绑定字段：profit_config_ids(JSON数组) / config_id(单值) / profit_config_id(单值)
+            $profitConfigIdsInt = [];
+            try {
+                $cols = \think\Db::query("SHOW COLUMNS FROM fa_device LIKE 'profit_config_ids'");
+                $colsSingle = \think\Db::query("SHOW COLUMNS FROM fa_device LIKE 'config_id'");
+                $colsAlt = \think\Db::query("SHOW COLUMNS FROM fa_device LIKE 'profit_config_id'");
+                if ($cols && count($cols) > 0) {
+                    $profitConfigIds = json_decode(isset($device['profit_config_ids']) ? $device['profit_config_ids'] : '[]', true);
+                    $profitConfigIdsInt = is_array($profitConfigIds) ? array_map('intval', $profitConfigIds) : [];
+                } elseif ($colsSingle && count($colsSingle) > 0) {
+                    $singleId = intval(isset($device['config_id']) ? $device['config_id'] : 0);
+                    if ($singleId > 0) { $profitConfigIdsInt = [$singleId]; }
+                } elseif ($colsAlt && count($colsAlt) > 0) {
+                    $singleId = intval(isset($device['profit_config_id']) ? $device['profit_config_id'] : 0);
+                    if ($singleId > 0) { $profitConfigIdsInt = [$singleId]; }
+                }
+            } catch (\Throwable $e) {
+                // 日志记录但不中断流程，使用请求的config_id或默认值
+                \think\Log::warning('[smartLottery] 列检测失败，使用请求config_id: ' . $e->getMessage());
+            }
             if (!in_array(intval($configId), $profitConfigIdsInt)) {
-                // 非绑定配置：根据“金额来源优先级”进行智能回退
-                // 金额来源顺序：配置ID金额 -> 请求金额 -> 当前订单金额（仅当前order_id）
-                $reqConfigId = intval($this->request->param('config_id'));
-                $reqAmount = floatval($this->request->param('amount', $this->request->param('order_amount', 0)));
-                $orderId = $this->request->param('order_id', '');
+                // 放宽校验：若请求的 config_id 对应分润配置存在且启用，则不再回退，直接使用请求的 config_id（与 list_fenrun 行为一致）
+                $reqConfigRow = \think\Db::name('profit_config')
+                    ->where('id', intval($configId))
+                    ->where('status', 1)
+                    ->field('id, lottery_amount')
+                    ->find();
 
-                $currentOrder = null;
-                if (!empty($orderId)) {
-                    try {
-                        $currentOrder = \think\Db::name('order')
-                            ->where(function($q) use ($orderId) { $q->whereOr(['order_id' => $orderId, 'id' => $orderId]); })
-                            ->where('device_id', $deviceId)
-                            ->field('id, order_id, order_amount, device_id, pay_status')
-                            ->find();
-                    } catch (\Throwable $e) {
-                        $currentOrder = null;
-                    }
-                }
+                if ($reqConfigRow) {
+                    \think\Log::warning('分润配置不属于设备，但启用，按请求config_id返回：config_id=' . intval($configId) . ', 设备=' . $deviceId);
+                    // 保持 $configId 不变，后续按该配置构建奖池
+                } else {
+                    // 原有智能回退逻辑（绑定优先，其次系统默认26）
+                    // 金额来源顺序：配置ID金额 -> 请求金额 -> 当前订单金额（仅当前order_id）
+                    $reqConfigId = intval($this->request->param('config_id'));
+                    $reqAmount = floatval($this->request->param('amount', $this->request->param('order_amount', 0)));
+                    $orderId = $this->request->param('order_id', '');
 
-                $targetAmount = null; $amountSource = 'null';
-                // ① 优先用传入配置ID对应的金额
-                if ($reqConfigId > 0) {
-                    try {
-                        $cfgAmount = \think\Db::name('profit_config')->where('id', $reqConfigId)->value('lottery_amount');
-                        if ($cfgAmount !== null) { $targetAmount = floatval($cfgAmount); $amountSource = 'config'; }
-                    } catch (\Throwable $e) {}
-                }
-                // ② 没查到时，用请求传的金额
-                if ($targetAmount === null && $reqAmount > 0) { $targetAmount = $reqAmount; $amountSource = 'request'; }
-                // ③ 仍然没有，再看“当前订单”（仅当前order_id，不使用历史订单）
-                if ($targetAmount === null && $currentOrder) { $targetAmount = floatval($currentOrder['order_amount']); $amountSource = 'order'; }
-
-                // 日志：金额来源与绑定配置
-                \think\Log::info('[smartLottery] amount_source=' . $amountSource . ', target_amount=' . ($targetAmount !== null ? $targetAmount : 'null') . ', req_config_id=' . $reqConfigId . ', device_bindings=' . json_encode($profitConfigIdsInt, JSON_UNESCAPED_UNICODE));
-                if (!empty($orderId) && !$currentOrder) {
-                    \think\Log::warning('指定订单未匹配到: ' . $orderId . '。已按 config_id/请求金额 决定抽奖金额，不使用历史订单金额。');
-                }
-
-                $fallbackConfigId = null;
-                if ($targetAmount !== null && !empty($profitConfigIdsInt)) {
-                    $fallbackConfigId = \think\Db::name('profit_config')
-                        ->where('id', 'in', $profitConfigIdsInt)
-                        ->where('status', 1)
-                        ->where('lottery_amount', $targetAmount)
-                        ->order('id asc')
-                        ->value('id');
-                }
-
-                // 若按金额仍未命中：统一回退（绑定优先，其次系统默认26）
-                if (!$fallbackConfigId) {
-                    if (!empty($profitConfigIdsInt)) {
-                        // 绑定优先：使用设备绑定的第一个配置ID
-                        $firstBound = intval(reset($profitConfigIdsInt));
-                        $fallbackConfigId = $firstBound > 0 ? $firstBound : null;
-                    }
-                    if (!$fallbackConfigId) {
-                        // 无绑定 → 回退到系统默认模板(26)并写入日志
-                        $fallbackConfigId = (int)\think\Db::name('profit_config')
-                            ->where('id', 26)
-                            ->where('status', 1)
-                            ->value('id');
-                        if ($fallbackConfigId) {
-                            \think\Log::record("⚠️ 设备 {$deviceId} 未绑定价池，系统自动回退到默认模板(26)。", 'notice');
+                    $currentOrder = null;
+                    if (!empty($orderId)) {
+                        try {
+                            $currentOrder = \think\Db::name('order')
+                                ->where(function($q) use ($orderId) { $q->whereOr(['order_id' => $orderId, 'id' => $orderId]); })
+                                ->where('device_id', $deviceId)
+                                ->field('id, order_id, order_amount, device_id, pay_status')
+                                ->find();
+                        } catch (\Throwable $e) {
+                            $currentOrder = null;
                         }
                     }
-                }
 
-                if ($fallbackConfigId) {
-                    \think\Log::warning('分润配置不属于设备，自动回退: 请求config_id=' . intval($configId) . ', 使用fallback=' . $fallbackConfigId . ', 设备=' . $deviceId);
-                    $configId = intval($fallbackConfigId);
-                } else if (!$isDebugDevice) {
-                    // 无可用回退且非调试设备：保持原有错误提示
-                    return json([
-                        'code' => 0,
-                        'msg' => '该分润配置不属于此设备，请先绑定；系统可回落到默认配置ID=26',
-                        'time' => time(),
-                        'data' => null
-                    ]);
+                    $targetAmount = null; $amountSource = 'null';
+                    // ① 优先用传入配置ID对应的金额
+                    if ($reqConfigId > 0) {
+                        try {
+                            $cfgAmount = \think\Db::name('profit_config')->where('id', $reqConfigId)->value('lottery_amount');
+                            if ($cfgAmount !== null) { $targetAmount = floatval($cfgAmount); $amountSource = 'config'; }
+                        } catch (\Throwable $e) {}
+                    }
+                    // ② 没查到时，用请求传的金额
+                    if ($targetAmount === null && $reqAmount > 0) { $targetAmount = $reqAmount; $amountSource = 'request'; }
+                    // ③ 仍然没有，再看“当前订单”（仅当前order_id，不使用历史订单）
+                    if ($targetAmount === null && $currentOrder) { $targetAmount = floatval($currentOrder['order_amount']); $amountSource = 'order'; }
+
+                    // 日志：金额来源与绑定配置
+                    \think\Log::info('[smartLottery] amount_source=' . $amountSource . ', target_amount=' . ($targetAmount !== null ? $targetAmount : 'null') . ', req_config_id=' . $reqConfigId . ', device_bindings=' . json_encode($profitConfigIdsInt, JSON_UNESCAPED_UNICODE));
+                    if (!empty($orderId) && !$currentOrder) {
+                        \think\Log::warning('指定订单未匹配到: ' . $orderId . '。已按 config_id/请求金额 决定抽奖金额，不使用历史订单金额。');
+                    }
+
+                    $fallbackConfigId = null;
+                    if ($targetAmount !== null && !empty($profitConfigIdsInt)) {
+                        $fallbackConfigId = \think\Db::name('profit_config')
+                            ->where('id', 'in', $profitConfigIdsInt)
+                            ->where('status', 1)
+                            ->where('lottery_amount', $targetAmount)
+                            ->order('id asc')
+                            ->value('id');
+                    }
+
+                    // 若按金额仍未命中：统一回退（绑定优先，其次系统默认26）
+                    if (!$fallbackConfigId) {
+                        if (!empty($profitConfigIdsInt)) {
+                            // 绑定优先：使用设备绑定的第一个配置ID
+                            $firstBound = intval(reset($profitConfigIdsInt));
+                            $fallbackConfigId = $firstBound > 0 ? $firstBound : null;
+                        }
+                        if (!$fallbackConfigId) {
+                            // 无绑定 → 回退到系统默认模板(26)并写入日志
+                            $fallbackConfigId = (int)\think\Db::name('profit_config')
+                                ->where('id', 26)
+                                ->where('status', 1)
+                                ->value('id');
+                            if ($fallbackConfigId) {
+                                \think\Log::record("⚠️ 设备 {$deviceId} 未绑定价池，系统自动回退到默认模板(26)。", 'notice');
+                            }
+                        }
+                    }
+
+                    if ($fallbackConfigId) {
+                        \think\Log::warning('分润配置不属于设备，自动回退: 请求config_id=' . intval($configId) . ', 使用fallback=' . $fallbackConfigId . ', 设备=' . $deviceId);
+                        $configId = intval($fallbackConfigId);
+                    } else if (!$isDebugDevice) {
+                        // 无可用回退且非调试设备：保持原有错误提示
+                        return json([
+                            'code' => 0,
+                            'msg' => '该分润配置不属于此设备，请先绑定；系统可回落到默认配置ID=26',
+                            'time' => time(),
+                            'data' => null
+                        ]);
+                    }
                 }
             }
             
@@ -2316,6 +2381,7 @@ class Device extends Api
                 $snapDb = isset($selectedPrize['prize']['_db_snapshot']) ? $selectedPrize['prize']['_db_snapshot'] : [];
                 \think\Log::info('[smartLottery] prize_source_compare id=' . $selectedPrize['prize']['id'] . ' cfg=' . json_encode($snapCfg, JSON_UNESCAPED_UNICODE) . ' db=' . json_encode($snapDb, JSON_UNESCAPED_UNICODE));
             } catch (\Throwable $e) {}
+            \think\Log::info('[smartLottery] result_select id=' . $selectedPrize['prize']['id'] . ' name=' . $selectedPrize['prize']['name'] . ' price=' . (isset($selectedPrize['prize']['price']) ? $selectedPrize['prize']['price'] : '0') . ' img=' . (isset($selectedPrize['prize']['image']) ? $selectedPrize['prize']['image'] : ''));
             $responseData = [
                 'device_id' => $deviceId,
                 'config_id' => intval($configId),
@@ -2329,6 +2395,13 @@ class Device extends Api
                 // 返回统一为“活动价/配置价”，确保与前端显示一致
                 'prize_price' => $selectedPrize['prize']['price'],
                 'prize_image' => isset($selectedPrize['prize']['image']) ? $selectedPrize['prize']['image'] : '',
+                // 统一 prize 嵌套对象，前端按 prize.id 使用
+                'prize' => [
+                    'id' => $selectedPrize['prize']['id'],
+                    'name' => $selectedPrize['prize']['name'],
+                    'image' => cdnurl(isset($selectedPrize['prize']['image']) ? $selectedPrize['prize']['image'] : '', true),
+                    'price' => $selectedPrize['prize']['price']
+                ],
                 'stock_deducted' => $stockDeducted, // 标识库存是否已扣减
                 'win_mode' => $stockDeducted ? 'real_stock' : 'virtual_win' // 标识中奖模式
             ];

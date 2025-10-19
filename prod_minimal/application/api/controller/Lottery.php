@@ -257,6 +257,18 @@ class Lottery extends Api
                 // 忽略后续处理异常
             }
 
+            // =============================================
+            // ✅ 记录回调处理成功（移除重复推送逻辑）
+            // =============================================
+            // 注意：WebSocket服务器已经在处理设备结果时推送了lottery_result事件
+            // 这里不再重复推送，避免用户收到重复的抽奖结果
+            \think\Log::info("🎯 抽奖回调处理完成", [
+                'device_id' => $deviceId, 
+                'order_id' => $orderNo,
+                'prize_id' => $isNoPrizeResult ? 0 : $prizeId,
+                'result' => $result
+            ]);
+
             return json([
                 'code' => 1,
                 'msg' => '回调处理成功',

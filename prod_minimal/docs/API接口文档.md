@@ -1,4 +1,6 @@
-# 设备中心化抽奖系统 API 接口文档
+# 设备中心化抽奖系统 API 接口文档（固定版-统一标准）
+
+> 本文档为固定标准版本。API路径统一使用 `/api/` 或 `/index.php/api/`，管理后台入口 `gWRGDVqZTd.php` 不得用于 API 调用。任何改动需另行发版并在变更记录中注明。
 
 ## ⚠️ 重要提醒 - API URL 规范
 
@@ -16,12 +18,22 @@
 
 ## TL;DR - 快速规则（一眼看懂）
 
+## 三端统一配置规范（2025-10-18）
+- 本地 API 基址：`http://127.0.0.1:8000/index.php/api/`（已通过 device/register 验证）
+- 本地 WebSocket：`ws://127.0.0.1:3001/socket.io/`（已通过 Socket.IO 握手与 /health 验证）
+
+## 已验证接口（本地）
+- `POST /index.php/api/device/register` → 200 OK（`device_id=DEV_TEST_DEFAULT`）
+- `GET /index.php/api/device/profitconfig?device_id=DEV_TEST_DEFAULT` → 200 OK
+- `GET http://127.0.0.1:3001/health` → 200 OK
+- `GET http://127.0.0.1:3001/socket.io/?EIO=4&transport=polling` → 200 OK（握手返回 `sid`、`pingInterval` 等）
+
 - API接口：只用 `/api/...` 或 `/index.php/api/...`。
 - 管理后台入口：`/gWRGDVqZTd.php` 仅用于后台页面，不用于 API、上传、静态资源、图片。
 - 上传接口：用 `/ajax/upload`（不要写成 `/gWRGDVqZTd.php/ajax/upload`）。
 - 图片与静态资源：用 `/uploads/...` 或 CDN 域名，绝不加 `gWRGDVqZTd.php` 前缀。
 - 微信回调：走前端入口 `.../index.php/index/wechat/oauthCallbackForAdmin`。
-- WebSocket：与 HTTP API 分离，示例 `ws://localhost:3001` 或生产 `wss://yiqilishi.com.cn/im/`。
+- WebSocket：与 HTTP API 分离，示例 `ws://localhost:3001/socket.io/` 或生产 `wss://yiqilishi.com.cn/im/socket.io/`。
 
 示例对照：
 - ✅ `https://yiqilishi.com.cn/api/prizeapi/list`（正确，API模块）
@@ -38,7 +50,7 @@
 
 所有表、接口、导入导出必须使用 UTF-8 / utf8mb4_general_ci，禁止乱码
 
-WebSocket 用 ws://localhost:3001，和 HTTP API 分开
+WebSocket 用 `ws://localhost:3001/socket.io/`，与 HTTP API 分开
 
 
 
@@ -685,7 +697,7 @@ Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...
 
 ### 8.1 连接信息
 
-**WebSocket地址**: `ws://localhost:3001`
+**WebSocket地址**: `ws://localhost:3001/socket.io/`（已通过 Socket.IO 握手验证）
 
 **连接协议**: Socket.IO
 

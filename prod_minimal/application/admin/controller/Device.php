@@ -16,6 +16,7 @@ use Exception;
 class Device extends Backend
 {
     protected $noNeedRight = ['index', 'detail'];
+    protected $noNeedLogin = ['get_prizes', 'getprofitconfigs'];
 
     /**
      * 获取分润配置列表（AJAX接口）
@@ -625,6 +626,11 @@ class Device extends Backend
             $params['profit_config_ids'] = json_encode([], JSON_UNESCAPED_UNICODE);
         }
         
+        // 修复多选供应商没落库的问题
+        if (isset($params['jiangpin_gongyingshang_ids']) && is_array($params['jiangpin_gongyingshang_ids'])) {
+            $params['jiangpin_gongyingshang_ids'] = json_encode(array_filter($params['jiangpin_gongyingshang_ids']));
+        }
+        
         if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
             $params[$this->dataLimitField] = $this->auth->id;
         }
@@ -923,7 +929,8 @@ class Device extends Backend
             $model = $this->addRoleFilter($this->model);
             
             // 隐藏系统兜底/受保护设备：管理员也不可见
-            $model = $model->where('device_id', '<>', 'DEV_TEST_DEFAULT')
+            $fallbackDeviceId = \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT';
+            $model = $model->where('device_id', '<>', $fallbackDeviceId)
                            ->where('is_system_protected', '<>', 1);
 
             // 全局排序优化：将在线设备置顶（在SQL层按在线device_id优先）
@@ -1089,7 +1096,8 @@ class Device extends Backend
         
         // 系统保护：禁止编辑兜底设备或受保护设备（管理员也不可编辑）
         $isProtectedDevice = isset($row['is_system_protected']) ? intval($row['is_system_protected']) === 1 : false;
-        if ((isset($row['device_id']) && $row['device_id'] === 'DEV_TEST_DEFAULT') || $isProtectedDevice) {
+        $fallbackDeviceId = \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT';
+        if ((isset($row['device_id']) && $row['device_id'] === $fallbackDeviceId) || $isProtectedDevice) {
             $this->error('系统设备不可编辑', url('device/index'));
         }
         
@@ -1498,11 +1506,12 @@ class Device extends Backend
         $pk = $this->model->getPk();
         $list = $this->model->where($pk, 'in', $ids)->select();
 
-        // 系统保护：禁止删除兜底设备（DEV_TEST_DEFAULT）或被标记为系统保护的设备
+        // 系统保护：禁止删除兜底设备或被标记为系统保护的设备
+        $fallbackDeviceId = \think\Config::get('default_fallback.fallback_device_id') ?: 'DEV_TEST_DEFAULT';
         foreach ($list as $item) {
             $deviceId = isset($item['device_id']) ? (string)$item['device_id'] : '';
             $isProtected = isset($item['is_system_protected']) ? intval($item['is_system_protected']) === 1 : false;
-            if ($deviceId === 'DEV_TEST_DEFAULT' || $isProtected) {
+            if ($deviceId === $fallbackDeviceId || $isProtected) {
                 $this->error('系统设备不可删除');
             }
         }
@@ -1663,7 +1672,7 @@ class Device extends Backend
                         $query->where('profit_config_id', intval($profitConfigId));
                     }
                     $prizes = $query
-                        ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                        ->field('id, prize_name as name, prize_image as image, supplier, sort, activity_price as price, original_price, activity_price')
                         ->order('sort asc, id asc')
                         ->limit(100)
                         ->select();
@@ -1693,7 +1702,7 @@ class Device extends Backend
             }
 
             $prizes = $query
-                ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                ->field('id, prize_name as name, prize_image as image, supplier, sort, activity_price as price, original_price, activity_price')
                 ->order('sort asc, id asc')
                 ->select();
             // （已删除）调试日志：查询数量统计
@@ -1740,7 +1749,7 @@ class Device extends Backend
                         $query->where('profit_config_id', intval($profitConfigId));
                     }
                     $prizes = $query
-                        ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                        ->field('id, prize_name as name, prize_image as image, supplier, sort, activity_price as price, original_price, activity_price')
                         ->order('sort asc, id asc')
                         ->limit(100)
                         ->select();
@@ -1770,7 +1779,7 @@ class Device extends Backend
             }
 
             $prizes = $query
-                ->field('id, prize_name as name, prize_image as image, supplier, sort, winning_probability as price, original_price')
+                ->field('id, prize_name as name, prize_image as image, supplier, sort, activity_price as price, original_price, activity_price')
                 ->order('sort asc, id asc')
                 ->select();
             
@@ -1783,6 +1792,302 @@ class Device extends Backend
             return json(['code' => 1, 'msg' => '获取成功', 'data' => $prizes]);
         } catch (Exception $e) {
             return json(['code' => 0, 'msg' => '获取奖品数据失败: ' . $e->getMessage(), 'data' => []]);
+        }
+    }
+    
+    /**
+     * 获取奖品（新版逻辑：按设备→商家→供应商→价池筛选）
+     * 兼容旧路由：admin/device/get_prizes
+     * 新参数：device_id（优先）/ profit_config_id（或 config_id）
+     * 兼容参数：merchant_id、supplier_ids（仅在无 device_id 时生效）
+     * 返回：{code:1, data:{merchant_prizes:[], supplier_groups:[]}}
+     */
+    public function get_prizes()
+    {
+        $params = $this->request->param();
+        $deviceId = isset($params['device_id']) ? $params['device_id'] : null;
+        $profitConfigIdParam = isset($params['profit_config_id']) ? intval($params['profit_config_id']) : (isset($params['config_id']) ? intval($params['config_id']) : 0);
+        $merchantIdParam = isset($params['merchant_id']) ? intval($params['merchant_id']) : 0;
+        $supplierIdsParam = isset($params['supplier_ids']) ? $params['supplier_ids'] : '';
+        $lotteryAmountParam = isset($params['lottery_amount']) ? floatval($params['lottery_amount']) : null;
+
+        try {
+            try { \think\Log::info('get_prizes params: ' . json_encode($params, JSON_UNESCAPED_UNICODE)); } catch (\Throwable $ignore) {}
+
+            // 动态检测 prize 表字段，避免未知列错误
+            try { $prizeFields = Db::name('prize')->getTableFields(); } catch (\Throwable $e) { $prizeFields = []; }
+            $statusHas = in_array('status', $prizeFields);
+            $profitFieldHas = in_array('profit_config_id', $prizeFields);
+            $activityPriceHas = in_array('activity_price', $prizeFields);
+            $priceHas = in_array('price', $prizeFields);
+            $merchantField = in_array('merchant_user_id', $prizeFields) ? 'merchant_user_id' : (in_array('merchant_id', $prizeFields) ? 'merchant_id' : (in_array('owner_id', $prizeFields) && in_array('owner_type', $prizeFields) ? 'owner_id' : null));
+            $supplierField = in_array('supplier_user_id', $prizeFields) ? 'supplier_user_id' : (in_array('supplier_id', $prizeFields) ? 'supplier_id' : (in_array('owner_id', $prizeFields) && in_array('owner_type', $prizeFields) ? 'owner_id' : null));
+
+            // 标准化字段映射器：统一返回字段结构
+            $mapPrize = function($row, $type) {
+                $id = isset($row['id']) ? (int)$row['id'] : 0;
+                $name = isset($row['prize_name']) ? $row['prize_name'] : (isset($row['name']) ? $row['name'] : (isset($row['title']) ? $row['title'] : ''));
+                $image = isset($row['prize_image']) ? $row['prize_image'] : (isset($row['image']) ? $row['image'] : (isset($row['pic_url']) ? $row['pic_url'] : (isset($row['prizeImage']) ? $row['prizeImage'] : '')));
+                $original = isset($row['original_price']) ? $row['original_price'] : (isset($row['origin_price']) ? $row['origin_price'] : '0.00');
+                $activity = isset($row['activity_price']) ? $row['activity_price'] : (isset($row['price']) ? $row['price'] : '0.00');
+                $stock = isset($row['stock_quantity']) ? $row['stock_quantity'] : (isset($row['stock']) ? $row['stock'] : (isset($row['stock_count']) ? $row['stock_count'] : 0));
+                return [
+                    'id' => $id,
+                    'name' => $name,
+                    'prize_name' => $name,
+                    'image' => $image,
+                    'prize_image' => $image,
+                    'original_price' => $original,
+                    'activity_price' => $activity,
+                    'stock_quantity' => (int)$stock,
+                    'type' => $type,
+                ];
+            };
+
+            // 优先：按设备ID执行新逻辑
+            if (!empty($deviceId)) {
+                $device = Db::name('device')->where('device_id', $deviceId)->field('device_id, shiti_shangjia_id, profit_config_ids, profit_config_id, jiangpin_gongyingshang_ids, jiangpin_gongyingshang_id')->find();
+                if (!$device) {
+                    return json(['code' => 0, 'msg' => '设备不存在', 'data' => ['merchant_prizes' => [], 'supplier_groups' => []]]);
+                }
+
+                $merchantId = intval($device['shiti_shangjia_id'] ?? 0);
+
+                // 扫码价池：入参优先，其次设备单值，再次设备多值取第一个，最后兜底默认
+                $profitConfigId = $profitConfigIdParam > 0 ? $profitConfigIdParam : 0;
+                if ($profitConfigId === 0) {
+                    $singleCfg = intval($device['profit_config_id'] ?? 0);
+                    if ($singleCfg > 0) {
+                        $profitConfigId = $singleCfg;
+                    } else {
+                        $arrCfg = [];
+                        if (!empty($device['profit_config_ids'])) {
+                            try { $arrCfg = json_decode($device['profit_config_ids'], true); } catch (\Throwable $e) { $arrCfg = []; }
+                        }
+                        if (is_array($arrCfg) && count($arrCfg) > 0) {
+                            $profitConfigId = intval($arrCfg[0]);
+                        } else {
+                            $profitConfigId = defined('DEFAULT_PROFIT_CONFIG_ID') ? (int)DEFAULT_PROFIT_CONFIG_ID : 26;
+                        }
+                    }
+                }
+
+                // 供应商ID：优先设备绑定（支持多选+旧单值），为空时汇总该商家的设备绑定
+                $supplierIds = [];
+                if (!empty($device['jiangpin_gongyingshang_ids'])) {
+                    try { $decoded = json_decode($device['jiangpin_gongyingshang_ids'], true); } catch (\Throwable $e) { $decoded = []; }
+                    if (is_array($decoded)) {
+                        foreach ($decoded as $sid) { $sidInt = intval($sid); if ($sidInt > 0) $supplierIds[] = $sidInt; }
+                    }
+                }
+                $singleSid = intval($device['jiangpin_gongyingshang_id'] ?? 0);
+                if ($singleSid > 0) { $supplierIds[] = $singleSid; }
+
+                if (empty($supplierIds) && $merchantId > 0) {
+                    $rows = Db::name('device')->where('shiti_shangjia_id', $merchantId)->field('jiangpin_gongyingshang_ids, jiangpin_gongyingshang_id')->limit(500)->select();
+                    foreach ($rows as $row) {
+                        if (!empty($row['jiangpin_gongyingshang_ids'])) {
+                            try { $arr = json_decode($row['jiangpin_gongyingshang_ids'], true); } catch (\Throwable $e) { $arr = []; }
+                            if (is_array($arr)) {
+                                foreach ($arr as $sid) { $sidInt = intval($sid); if ($sidInt > 0) $supplierIds[] = $sidInt; }
+                            }
+                        }
+                        $sidSingle = intval($row['jiangpin_gongyingshang_id'] ?? 0);
+                        if ($sidSingle > 0) $supplierIds[] = $sidSingle;
+                    }
+                }
+                $supplierIds = array_values(array_unique(array_filter(array_map('intval', $supplierIds), function($v){ return $v > 0; })));
+
+                // 构建供应商ID->名称映射，供前端标签显示
+                $supplierNameMap = [];
+                if (!empty($supplierIds)) {
+                    try {
+                        $nameRows = Db::name('admin')->where('id', 'in', $supplierIds)->field('id, nickname, username')->select();
+                        foreach ($nameRows as $nr) {
+                            $sidMap = intval($nr['id']);
+                            $n = '';
+                            if (isset($nr['nickname']) && trim((string)$nr['nickname']) !== '') {
+                                $n = $nr['nickname'];
+                            } elseif (isset($nr['username']) && trim((string)$nr['username']) !== '') {
+                                $n = $nr['username'];
+                            } else {
+                                $n = '供应商#' . $sidMap;
+                            }
+                            $supplierNameMap[$sidMap] = $n;
+                        }
+                    } catch (\Throwable $e) { $supplierNameMap = []; }
+                }
+
+                // 商家奖品：profit_config_id = 当前价池，归属=商家
+                $merchantQuery = Db::name('prize');
+                if ($profitFieldHas && $profitConfigId > 0) $merchantQuery = $merchantQuery->where('profit_config_id', $profitConfigId);
+                if ($statusHas) $merchantQuery = $merchantQuery->where('status', 'in', ['normal', 1]);
+                if ($merchantField === 'owner_id' && in_array('owner_type', $prizeFields)) {
+                    $merchantQuery = $merchantQuery->where('owner_type', 'merchant');
+                    if ($merchantId > 0) { $merchantQuery = $merchantQuery->where('owner_id', $merchantId); }
+                } elseif ($merchantField) {
+                    if ($merchantId > 0) { $merchantQuery = $merchantQuery->where($merchantField, $merchantId); }
+                }
+                if ($lotteryAmountParam !== null && $lotteryAmountParam > 0) {
+                    $amt = round($lotteryAmountParam, 2);
+                    if ($activityPriceHas) {
+                        $merchantQuery = $merchantQuery->where('activity_price', $amt);
+                    } elseif ($priceHas) {
+                        $merchantQuery = $merchantQuery->where('price', $amt);
+                    }
+                }
+                try { $merchantRaw = $merchantQuery->order('id desc')->select(); } catch (\Throwable $e) { try { \think\Log::error('get_prizes merchant error: ' . $e->getMessage()); } catch (\Throwable $ignore) {} $merchantRaw = []; }
+                $merchant_prizes = array_map(function($r) use ($mapPrize) { return $mapPrize($r, 'merchant'); }, $merchantRaw ?: []);
+
+                // 供应商分组：profit_config_id = 当前价池，归属=供应商，按 supplier_id 分组
+                $supplier_groups = [];
+                foreach ($supplierIds as $sid) {
+                    $sgQuery = Db::name('prize');
+                    if ($profitFieldHas && $profitConfigId > 0) $sgQuery = $sgQuery->where('profit_config_id', $profitConfigId);
+                    if ($statusHas) $sgQuery = $sgQuery->where('status', 'in', ['normal', 1]);
+                    if ($supplierField === 'owner_id' && in_array('owner_type', $prizeFields)) {
+                        $sgQuery = $sgQuery->where('owner_type', 'supplier')->where('owner_id', $sid);
+                    } elseif ($supplierField) {
+                        $sgQuery = $sgQuery->where($supplierField, $sid);
+                    }
+                    if ($lotteryAmountParam !== null && $lotteryAmountParam > 0) {
+                        $amt = round($lotteryAmountParam, 2);
+                        if ($activityPriceHas) {
+                            $sgQuery = $sgQuery->where('activity_price', $amt);
+                        } elseif ($priceHas) {
+                            $sgQuery = $sgQuery->where('price', $amt);
+                        }
+                    }
+                    try { $rows = $sgQuery->order('id desc')->select(); } catch (\Throwable $e) { try { \think\Log::error('get_prizes supplier(' . $sid . ') error: ' . $e->getMessage()); } catch (\Throwable $ignore) {} $rows = []; }
+                    $supplier_groups[] = [
+                        'supplier_id' => $sid,
+                        'supplier_name' => isset($supplierNameMap[$sid]) ? $supplierNameMap[$sid] : '',
+                        'prizes' => array_map(function($r) use ($mapPrize) { return $mapPrize($r, 'supplier'); }, $rows ?: [])
+                    ];
+                }
+
+                return json([
+                    'code' => 1,
+                    'msg' => 'success',
+                    'data' => [
+                        'merchant_prizes' => $merchant_prizes,
+                        'supplier_groups' => $supplier_groups,
+                        'meta' => [
+                            'device_id' => $deviceId,
+                            'merchant_id' => $merchantId,
+                            'profit_config_id' => $profitConfigId,
+                            'lottery_amount' => $lotteryAmountParam !== null ? round($lotteryAmountParam, 2) : null
+                        ]
+                    ]
+                ]);
+            }
+
+            // 兼容旧参数：无 device_id 时回退旧逻辑
+            $config_id = isset($params['config_id']) ? intval($params['config_id']) : 0;
+            if ($config_id <= 0) { $config_id = defined('DEFAULT_PROFIT_CONFIG_ID') ? (int)DEFAULT_PROFIT_CONFIG_ID : 26; try { \think\Log::warning('get_prizes profit_config_id= 回退 ' . $config_id); } catch (\Throwable $ignore) {} }
+            $merchant_id = isset($params['merchant_id']) ? $params['merchant_id'] : null;
+            $supplier_ids = isset($params['supplier_ids']) ? $params['supplier_ids'] : '';
+
+            $query = Db::name('prize');
+            if ($merchantField) {
+                if ($merchantField === 'owner_id' && in_array('owner_type', $prizeFields)) {
+                    $query = $query->where('owner_type', 'merchant');
+                    if (!empty($merchant_id)) { $query = $query->where('owner_id', $merchant_id); }
+                } else {
+                    if (!empty($merchant_id)) { $query = $query->where($merchantField, $merchant_id); }
+                }
+            }
+            if (!empty($config_id) && $profitFieldHas) {
+                $query = $query->where('profit_config_id', $config_id);
+            }
+            if ($statusHas) {
+                $query = $query->where('status', 'in', ['normal', 1]);
+            }
+            if ($lotteryAmountParam !== null && $lotteryAmountParam > 0) {
+                $amt = round($lotteryAmountParam, 2);
+                if ($activityPriceHas) {
+                    $query = $query->where('activity_price', $amt);
+                } elseif ($priceHas) {
+                    $query = $query->where('price', $amt);
+                }
+            }
+            try { $merchantRaw = $query->order('id desc')->select(); } catch (\Throwable $e) { try { \think\Log::error('get_prizes merchant error: ' . $e->getMessage()); } catch (\Throwable $ignore) {} $merchantRaw = []; }
+            $merchant_prizes = array_map(function($r) use ($mapPrize) { return $mapPrize($r, 'merchant'); }, $merchantRaw ?: []);
+
+            $supplier_groups = [];
+            if ($supplier_ids) {
+                $ids = preg_split('/[,\|]/', (string)$supplier_ids);
+                $ids = array_values(array_filter(array_map('trim', $ids), function($v){ return $v !== ''; }));
+                $idsInt = array_values(array_filter(array_map('intval', $ids), function($v){ return $v > 0; }));
+
+                // 构建供应商名称映射（旧参数分支）
+                $supplierNameMap = [];
+                if (!empty($idsInt)) {
+                    try {
+                        $nameRows = Db::name('admin')->where('id', 'in', $idsInt)->field('id, nickname, username')->select();
+                        foreach ($nameRows as $nr) {
+                            $sidMap = intval($nr['id']);
+                            $n = '';
+                            if (isset($nr['nickname']) && trim((string)$nr['nickname']) !== '') {
+                                $n = $nr['nickname'];
+                            } elseif (isset($nr['username']) && trim((string)$nr['username']) !== '') {
+                                $n = $nr['username'];
+                            } else {
+                                $n = '供应商#' . $sidMap;
+                            }
+                            $supplierNameMap[$sidMap] = $n;
+                        }
+                    } catch (\Throwable $e) { $supplierNameMap = []; }
+                }
+                foreach ($ids as $sid) {
+                    $sgQuery = Db::name('prize');
+                    if ($profitFieldHas && !empty($config_id)) {
+                        $sgQuery = $sgQuery->where('profit_config_id', $config_id);
+                    }
+                    if ($statusHas) {
+                        $sgQuery = $sgQuery->where('status', 'in', ['normal', 1]);
+                    }
+                    if ($lotteryAmountParam !== null && $lotteryAmountParam > 0) {
+                        $amt = round($lotteryAmountParam, 2);
+                        if ($activityPriceHas) {
+                            $sgQuery = $sgQuery->where('activity_price', $amt);
+                        } elseif ($priceHas) {
+                            $sgQuery = $sgQuery->where('price', $amt);
+                        }
+                    }
+                    if ($supplierField) {
+                        if ($supplierField === 'owner_id' && in_array('owner_type', $prizeFields)) {
+                            $sgQuery = $sgQuery->where('owner_type', 'supplier')->where('owner_id', $sid);
+                        } else {
+                            $sgQuery = $sgQuery->where($supplierField, $sid);
+                        }
+                    }
+                    try { $rows = $sgQuery->order('id desc')->select(); } catch (\Throwable $e) { try { \think\Log::error('get_prizes supplier(' . $sid . ') error: ' . $e->getMessage()); } catch (\Throwable $ignore) {} $rows = []; }
+                    $supplier_groups[] = [
+                        'supplier_id' => $sid,
+                        'supplier_name' => isset($supplierNameMap[intval($sid)]) ? $supplierNameMap[intval($sid)] : '',
+                        'prizes' => array_map(function($r) use ($mapPrize) { return $mapPrize($r, 'supplier'); }, $rows ?: [])
+                    ];
+                }
+            }
+
+            return json([
+                'code' => 1,
+                'msg'  => 'success',
+                'data' => [
+                    'merchant_prizes' => $merchant_prizes,
+                    'supplier_groups' => $supplier_groups,
+                    'meta' => [
+                        'device_id' => $deviceId,
+                        'merchant_id' => $merchantIdParam,
+                        'profit_config_id' => $config_id,
+                        'lottery_amount' => $lotteryAmountParam !== null ? round($lotteryAmountParam, 2) : null
+                    ]
+                ]
+            ]);
+        } catch (\Exception $e) {
+            try { \think\Log::error('get_prizes error: ' . $e->getMessage()); } catch (\Throwable $ignore) {}
+            return json(['code' => 0, 'msg' => 'error', 'error' => $e->getMessage()]);
         }
     }
 

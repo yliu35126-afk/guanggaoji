@@ -984,15 +984,21 @@ function showPrizeModal(configId) {
         var deviceIdInput = document.getElementById('c-device_id');
         var deviceIdVal = deviceIdInput ? deviceIdInput.value : '';
         DevicePrizeSelector.showPrizeSelector(supplierIds, function(selected) {
-            if (!selected || selected.length === 0) return;
-
-            // 写入当前配置的奖品缓存
+            // 无论是否为空都执行回显逻辑（为空时清空预览）
             window.configPrizes = window.configPrizes || {};
-            window.configPrizes[configId] = selected;
+            window.configPrizes[configId] = selected || [];
 
-            // 更新右侧格子预览
+            // 更新右侧格子预览（为空则清空）
             if (typeof fillConfigPrizes === 'function') {
-                fillConfigPrizes(selected, getPositionToSortMapping());
+                fillConfigPrizes(selected || [], getPositionToSortMapping());
+            }
+
+            // 触发右侧预览强制刷新，确保立即回显
+            if (typeof updatePrizePreviewForConfig === 'function') {
+                var original = window.currentProfitConfigId;
+                window.currentProfitConfigId = String(configId);
+                try { updatePrizePreviewForConfig(); } catch (e) {}
+                window.currentProfitConfigId = original;
             }
 
             // 同步数量展示
@@ -1003,7 +1009,7 @@ function showPrizeModal(configId) {
             deviceId: deviceIdVal,
             // 显式传入从卡片解析到的扫码价（价池金额）
             lotteryAmount: (typeof window !== 'undefined' ? window.currentLotteryAmount : null),
-            autoCloseOnConfirm: false
+            autoCloseOnConfirm: true
         });
     } else {
         // 懒加载回退：在未定义时动态加载模块并重试
