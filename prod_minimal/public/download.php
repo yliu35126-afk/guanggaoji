@@ -31,7 +31,9 @@ $fileParam = isset($_GET['file']) ? trim((string)$_GET['file']) : '';
 $channel   = isset($_GET['channel']) ? strtolower(trim((string)$_GET['channel'])) : '';
 $download  = isset($_GET['download']) && $_GET['download'] !== '0';
 
-$files = glob($apkDir . DIRECTORY_SEPARATOR . '*.apk');
+$filesRoot = glob($apkDir . DIRECTORY_SEPARATOR . '*.apk');
+$filesReleases = glob($apkDir . DIRECTORY_SEPARATOR . 'releases' . DIRECTORY_SEPARATOR . '*.apk');
+$files = array_merge($filesRoot ?: [], $filesReleases ?: []);
 if (!$files || count($files) === 0) {
     respondNotFound('未找到任何安装包，请联系管理员上传最新APK到：' . $apkDir, true);
 }
@@ -114,8 +116,27 @@ $scheme = $isHttps ? 'https://' : 'http://';
 $host = $_SERVER['HTTP_HOST'] ?? '127.0.0.1:8001';
 $basePath = rtrim(dirname($_SERVER['PHP_SELF'] ?? '/download.php'), '/\\');
 $baseUrl = $scheme . $host . ($basePath ? $basePath . '/' : '/');
-$directUrl = $baseUrl . 'download.php?file=' . rawurlencode($recommendedName) . '&download=1';
-
+// 读取manifest.json，优先使用latest/update.apk作为推荐下载
+$manifestFile = $apkDir . DIRECTORY_SEPARATOR . 'manifest.json';
+$latestLocal = $apkDir . DIRECTORY_SEPARATOR . 'latest' . DIRECTORY_SEPARATOR . 'update.apk';
+$recommendedFromManifest = null;
+if (is_file($manifestFile)) {
+    $m = json_decode(@file_get_contents($manifestFile), true);
+    if (is_array($m) && isset($m['latest'])) {
+        $recommendedFromManifest = $m['latest'];
+    }
+}
+if ($recommendedFromManifest) {
+    $recommendedChannel = '正式版';
+    $recommendedVersion = $recommendedFromManifest['version_name'] ?? $recommendedVersion;
+    if (is_file($latestLocal)) {
+        $recommendedName = 'latest/update.apk';
+        $recommendedPath = $latestLocal;
+        $recommendedSize = fmtSize(filesize($latestLocal));
+        $recommendedTime = $recommendedFromManifest['release_time'] ?? date('Y-m-d H:i', filemtime($latestLocal));
+    }
+}
+$directUrl = $scheme . $host . '/apk/latest/update.apk';
 $title = '异起趣玩 · 下载中心';
 ?>
 <!doctype html>
@@ -156,7 +177,7 @@ $title = '异起趣玩 · 下载中心';
   <div class="wrap">
     <div class="hero">
       <h1>异起趣玩 · 下载中心</h1>
-      <p>面向用户的简洁下载页，一键安装，极速体验。</p>
+      <p>一键安装，极速体验。</p>
     </div>
 
     <div class="grid">
@@ -200,14 +221,9 @@ $title = '异起趣玩 · 下载中心';
           <tr><th>文件名</th><th>渠道</th><th>大小</th><th>更新时间</th><th>操作</th></tr>
         </thead>
         <tbody>
-        <?php foreach ($files as $path): $name = basename($path); $ch = cleanChannel($name); ?>
-          <tr>
-            <td class="name"><?= htmlspecialchars($name) ?><?= isDebug($name) ? ' <span class="muted">(调试版)</span>' : '' ?></td>
-            <td><?= htmlspecialchars($ch) ?></td>
-            <td><?= fmtSize(filesize($path)) ?></td>
-            <td><?= date('Y-m-d H:i', filemtime($path)) ?></td>
+        <?php foreach ($files as $path): $name = basename($path); $ch = cleanChannel($name); $rel = (strpos($path, $apkDir . DIRECTORY_SEPARATOR . 'releases') === 0) ? ('apk/releases/' . basename($path)) : ('apk/' . basename($path)); ?>
             <td>
-              <a href="download.php?file=<?= urlencode($name) ?>&download=1">下载</a>
+              <a href="<?= htmlspecialchars($rel) ?>">下载</a>
             </td>
           </tr>
         <?php endforeach; ?>

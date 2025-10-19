@@ -392,10 +392,27 @@ class Prizeapi extends Api
             return json(['code' => 0, 'msg' => '设备不存在', 'data' => null]);
         }
 
-        // config_id 缺省时：读取设备绑定；仍为空/0 则回退 26
+        // config_id 缺省时：读取设备绑定；仍为空/0 则根据设备绑定的分润配置决定，不再强制回退 26
         if (empty($config_id)) {
             $config_id = isset($device['config_id']) ? intval($device['config_id']) : 0;
-            if ($config_id <= 0) { $config_id = 26; }
+            if ($config_id <= 0) {
+                // 尝试从设备的 profit_config_ids 中选择一个有效的配置
+                $profitConfigIds = [];
+                if (!empty($device['profit_config_ids'])) {
+                    try {
+                        $profitConfigIds = json_decode($device['profit_config_ids'], true);
+                    } catch (\Throwable $e) {
+                        $profitConfigIds = [];
+                    }
+                }
+                if (is_array($profitConfigIds) && !empty($profitConfigIds)) {
+                    // 选择列表中的第一个有效 config_id
+                    $config_id = intval(reset($profitConfigIds));
+                } else {
+                    // 若设备未绑定任何配置，则返回错误，避免误用 0.01 默认配置
+                    return json(['code' => 0, 'msg' => '设备未绑定分润配置：请绑定后再获取奖品', 'data' => null]);
+                }
+            }
         }
 
         // 读取分润配置（必须启用且数据非空）

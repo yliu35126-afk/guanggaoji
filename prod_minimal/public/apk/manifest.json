@@ -1,0 +1,34 @@
+{
+    "latest": {
+        "version_code": 1019,
+        "version_name": "yiqilishi-web10-19.apk",
+        "url": "\/apk\/yiqilishi-web10-19.apk",
+        "force_update": true,
+        "sha256": "3568a78421ddb3021dd028f32a723c02c584c280302059e414ee2c85e8ac3b4a",
+        "size": 11697540,
+        "update_log": "设为最新版本并强制更新",
+        "release_time": "2025-10-19 13:15:34"
+    },
+    "history": [
+        {
+            "version_code": 1019,
+            "version_name": "yiqilishi-web10-19.apk",
+            "url": "\/apk\/yiqilishi-web10-19.apk",
+            "force_update": true,
+            "sha256": "3568a78421ddb3021dd028f32a723c02c584c280302059e414ee2c85e8ac3b4a",
+            "size": 11697540,
+            "update_log": "设为最新版本并强制更新",
+            "release_time": "2025-10-19 13:15:34"
+        },
+        {
+            "version_code": 21,
+            "version_name": "app-standard21-portable.apk",
+            "url": "\/apk\/app-standard21-portable.apk",
+            "force_update": false,
+            "sha256": "a71451de471e58628a604566eb7697e51339f9c06ac207c8f58a2ca952745a7c",
+            "size": 13585678,
+            "update_log": "初始导入当前 APK",
+            "release_time": "2025-10-19 13:03:15"
+        }
+    ]
+}
