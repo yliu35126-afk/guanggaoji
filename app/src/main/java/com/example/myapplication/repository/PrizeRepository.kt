@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.myapplication.model.Prize
 import com.example.myapplication.model.PrizeDetailResponse
 import com.example.myapplication.model.PrizeListResponse
+import com.example.myapplication.model.CurrentConfigResponse
 import com.example.myapplication.network.ApiManager
 import retrofit2.Call
 import retrofit2.Callback
@@ -36,125 +37,69 @@ class PrizeRepository {
         onDeviceNotBound: ((String) -> Unit)? = null
     ) {
         Log.d(TAG, "正在获取奖品列表: page=$page, limit=$limit, deviceId=$deviceId, configId=$configId")
+        Log.d(TAG, "BaseUrl=${ApiManager.baseUrl}")
+        Log.d(TAG, "FallbackBaseUrl=${ApiManager.fallbackBaseUrl}")
+        Log.d(TAG, "FallbackApiPhpBaseUrl=${ApiManager.fallbackApiPhpBaseUrl}")
         
-        // 优先走支持分润的接口
-        ApiManager.apiService.getProfitPrizes(deviceId, configId, limit)
-            .enqueue(object : Callback<PrizeListResponse> {
-                override fun onResponse(
-                    call: Call<PrizeListResponse>,
-                    response: Response<PrizeListResponse>
-                ) {
-                    if (response.isSuccessful) {
-                        val result = response.body()
-                        if (result != null && result.code == 1) {
-                            Log.d(TAG, "获取奖品列表成功(分润): ${result.data.list.size}个奖品")
-                            val normalized = normalizePrizes(result.data.list)
-                            onSuccess(normalized)
-                        } else {
-                            val msg = result?.msg ?: "获取奖品列表失败"
-                            Log.w(TAG, "分润接口返回错误: $msg, 尝试通用列表回退")
-                            // 分润配置不存在/设备未绑定 -> 回退到通用列表
-                            if (shouldFallback(msg)) {
-                                fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
+        fun fetchByConfig(effectiveConfigId: String) {
+            // 优先走支持分润的接口
+            ApiManager.apiService.getProfitPrizes(deviceId, effectiveConfigId, limit)
+                .enqueue(object : Callback<PrizeListResponse> {
+                    override fun onResponse(
+                        call: Call<PrizeListResponse>,
+                        response: Response<PrizeListResponse>
+                    ) {
+                        if (response.isSuccessful) {
+                            val result = response.body()
+                            if (result != null && result.code == 1) {
+                                Log.d(TAG, "获取奖品列表成功(分润): ${result.data.list.size}个奖品")
+                                val normalized = normalizePrizes(result.data.list)
+                                onSuccess(normalized)
                             } else {
-                                onError(msg)
+                                val msg = result?.msg ?: "获取奖品列表失败"
+                                Log.w(TAG, "分润接口返回错误: $msg -> 启用通用列表兜底")
+                                onDeviceNotBound?.invoke(deviceId)
+                                requestGenericPrizeList(deviceId, effectiveConfigId, limit, onSuccess, onError)
                             }
-                        }
-                    } else {
-                        val code = response.code()
-                        val errorMsg = "网络请求失败: $code"
-                        Log.e(TAG, errorMsg)
-                        if (code == 404) {
-                            Log.w(TAG, "分润接口路径 404，尝试入口路径回退重试")
-                            // 使用备用入口路径重试一次分润接口
-                            ApiManager.fallbackApiService.getProfitPrizes(deviceId, configId, limit)
-                                .enqueue(object : Callback<PrizeListResponse> {
-                                    override fun onResponse(
-                                        call2: Call<PrizeListResponse>,
-                                        resp2: Response<PrizeListResponse>
-                                    ) {
-                                        if (resp2.isSuccessful) {
-                                            val result2 = resp2.body()
-                                            if (result2 != null && result2.code == 1) {
-                                                val normalized = normalizePrizes(result2.data.list)
-                                                Log.d(TAG, "备用入口成功(分润): ${normalized.size}个奖品")
-                                                onSuccess(normalized)
-                                            } else {
-                                                val msg2 = result2?.msg ?: "获取分润奖品数据失败"
-                                                if (shouldFallback(msg2)) {
-                                                    fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
-                                                } else {
-                                                    onError(msg2)
-                                                }
-                                            }
-                                        } else {
-                                            val code2 = resp2.code()
-                                            Log.e(TAG, "备用入口响应失败(分润): $code2")
-                                            if (code2 == 404) {
-                                                Log.w(TAG, "备用入口也 404，尝试 /api.php/ 回退(分润)")
-                                                ApiManager.fallbackApiPhpService.getProfitPrizes(deviceId, configId, limit)
-                                                    .enqueue(object : Callback<PrizeListResponse> {
-                                                        override fun onResponse(
-                                                            call3: Call<PrizeListResponse>,
-                                                            resp3: Response<PrizeListResponse>
-                                                        ) {
-                                                            if (resp3.isSuccessful) {
-                                                                val result3 = resp3.body()
-                                                                if (result3 != null && result3.code == 1) {
-                                                                    val normalized = normalizePrizes(result3.data.list)
-                                                                    Log.d(TAG, "api.php 入口成功(分润): ${normalized.size}个奖品")
-                                                                    onSuccess(normalized)
-                                                                } else {
-                                                                    val msg3 = result3?.msg ?: "获取分润奖品数据失败"
-                                                                    if (shouldFallback(msg3)) {
-                                                                        Log.w(TAG, "api.php 分润失败，触发通用列表回退")
-                                                                        fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
-                                                                    } else {
-                                                                        onError(msg3)
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                onError("网络请求失败(api.php 分润): ${resp3.code()}")
-                                                            }
-                                                        }
-                                                        override fun onFailure(call3: Call<PrizeListResponse>, t3: Throwable) {
-                                                            onError("网络请求异常(api.php 分润): ${t3.message}")
-                                                        }
-                                                    })
-                                            } else {
-                                                fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
-                                            }
-                                        }
-                                    }
-
-                                    override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
-                                        Log.e(TAG, "备用入口请求异常(分润): ${t2.message}")
-                                        fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
-                                    }
-                                })
                         } else {
-                            // 网络层错误也尝试一次通用列表回退
-                            fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
+                            val code = response.code()
+                            Log.e(TAG, "网络请求失败: $code -> 启用通用列表兜底")
+                            requestGenericPrizeList(deviceId, effectiveConfigId, limit, onSuccess, onError)
                         }
                     }
+                    
+                    override fun onFailure(call: Call<PrizeListResponse>, t: Throwable) {
+                        val errorMsg = "网络连接失败: ${t.message} -> 启用通用列表兜底"
+                        Log.e(TAG, errorMsg, t)
+                        requestGenericPrizeList(deviceId, effectiveConfigId, limit, onSuccess, onError)
+                    }
+                })
+        }
+        
+        // 新增：先询问后端 currentConfig，确保与后台高亮一致
+        ApiManager.apiService.currentConfig(deviceId)
+            .enqueue(object : Callback<CurrentConfigResponse> {
+                override fun onResponse(call: Call<CurrentConfigResponse>, response: Response<CurrentConfigResponse>) {
+                    val effectiveConfigId = if (response.isSuccessful) {
+                        val body = response.body()
+                        if (body != null && body.code == 1) {
+                            val cid = body.data?.configId
+                            if (cid != null && cid > 0) cid.toString() else null
+                        } else null
+                    } else null
+                    if (effectiveConfigId != null) {
+                        Log.d(TAG, "currentConfig 命中: 使用 config_id=$effectiveConfigId")
+                        fetchByConfig(effectiveConfigId)
+                    } else {
+                        Log.w(TAG, "currentConfig 未命中或失败，回退到入参 configId=$configId")
+                        fetchByConfig(configId)
+                    }
                 }
-                
-                override fun onFailure(call: Call<PrizeListResponse>, t: Throwable) {
-                    val errorMsg = "网络连接失败: ${t.message}"
-                    Log.e(TAG, errorMsg, t)
-                    // 连接失败时回退到通用列表
-                    fetchPrizeListFallback(page, limit, deviceId, configId, onSuccess, onError, onDeviceNotBound)
+                override fun onFailure(call: Call<CurrentConfigResponse>, t: Throwable) {
+                    Log.w(TAG, "currentConfig 请求失败: ${t.message}，回退到入参 configId=$configId")
+                    fetchByConfig(configId)
                 }
             })
-    }
-
-    private fun shouldFallback(msg: String): Boolean {
-        val m = msg.ifBlank { "" }
-        return m.contains("分润配置不存在") ||
-                m.contains("设备未绑定") ||
-                m.contains("无法获取奖品") ||
-                m.contains("设备不存在") ||
-                m.contains("设备未注册")
     }
 
     private fun normalizePrizes(list: List<Prize>): List<Prize> {
@@ -166,117 +111,249 @@ class PrizeRepository {
         }
     }
 
-    private fun fetchPrizeListFallback(
-        page: Int,
-        limit: Int,
+    // 通用列表兜底：当分润接口失败或为空时调用（新增路径级回退：prize/list）
+    private fun requestGenericPrizeList(
         deviceId: String,
         configId: String,
+        limit: Int,
         onSuccess: (List<Prize>) -> Unit,
-        onError: (String) -> Unit,
-        onDeviceNotBound: ((String) -> Unit)?
+        onError: (String) -> Unit
     ) {
-        Log.d(TAG, "进入通用列表回退: deviceId=$deviceId, configId=$configId")
-        ApiManager.apiService.getPrizeList(page, limit, 1, deviceId, configId)
+        Log.w(TAG, "启用通用列表兜底: deviceId=$deviceId, configId=$configId, limit=$limit")
+        // 主入口：prizeapi/list
+        ApiManager.apiService.getPrizeList(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
             .enqueue(object : Callback<PrizeListResponse> {
-                override fun onResponse(
-                    call: Call<PrizeListResponse>,
-                    response: Response<PrizeListResponse>
-                ) {
+                override fun onResponse(call: Call<PrizeListResponse>, response: Response<PrizeListResponse>) {
                     if (response.isSuccessful) {
                         val result = response.body()
                         if (result != null && result.code == 1) {
-                            Log.d(TAG, "获取奖品列表成功(通用): ${result.data.list.size}个奖品")
                             val normalized = normalizePrizes(result.data.list)
+                            Log.d(TAG, "通用列表成功: ${normalized.size}个奖品")
                             onSuccess(normalized)
                         } else {
-                            val errorMsg = result?.msg ?: "获取奖品列表失败"
-                            Log.e(TAG, "回退接口返回错误: $errorMsg")
-                            // 仍是设备相关错误则透传设备未绑定回调
-                            if (shouldFallback(errorMsg)) {
-                                onDeviceNotBound?.invoke(deviceId) ?: onError(errorMsg)
-                            } else {
-                                onError(errorMsg)
-                            }
+                            val msg = result?.msg ?: "通用列表获取失败"
+                            Log.w(TAG, "主入口返回错误: $msg -> 尝试主入口路径回退 prize/list")
+                            // 路径级回退（同域同前缀）：prize/list
+                            ApiManager.apiService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                .enqueue(object : Callback<PrizeListResponse> {
+                                    override fun onResponse(callAlt: Call<PrizeListResponse>, respAlt: Response<PrizeListResponse>) {
+                                        if (respAlt.isSuccessful) {
+                                            val rAlt = respAlt.body()
+                                            if (rAlt != null && rAlt.code == 1) {
+                                                val nAlt = normalizePrizes(rAlt.data.list)
+                                                Log.d(TAG, "通用列表主入口路径回退成功: ${nAlt.size}个奖品")
+                                                onSuccess(nAlt)
+                                            } else {
+                                                Log.w(TAG, "主入口路径回退失败 -> 尝试备用入口 prizeapi/list")
+                                                // 备用入口：alternateBaseUrl + prizeapi/list
+                                                ApiManager.fallbackApiService.getPrizeList(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                    .enqueue(object : Callback<PrizeListResponse> {
+                                                        override fun onResponse(call2: Call<PrizeListResponse>, resp2: Response<PrizeListResponse>) {
+                                                            if (resp2.isSuccessful) {
+                                                                val result2 = resp2.body()
+                                                                if (result2 != null && result2.code == 1) {
+                                                                    val normalized2 = normalizePrizes(result2.data.list)
+                                                                    Log.d(TAG, "通用列表备用入口成功: ${normalized2.size}个奖品")
+                                                                    onSuccess(normalized2)
+                                                                } else {
+                                                                    Log.w(TAG, "备用入口返回失败 -> 尝试备用入口路径回退 prize/list")
+                                                                    // 备用入口路径回退：prize/list
+                                                                    ApiManager.fallbackApiService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                        .enqueue(object : Callback<PrizeListResponse> {
+                                                                            override fun onResponse(call2Alt: Call<PrizeListResponse>, resp2Alt: Response<PrizeListResponse>) {
+                                                                                if (resp2Alt.isSuccessful) {
+                                                                                    val r2Alt = resp2Alt.body()
+                                                                                    if (r2Alt != null && r2Alt.code == 1) {
+                                                                                        val n2Alt = normalizePrizes(r2Alt.data.list)
+                                                                                        Log.d(TAG, "通用列表备用入口路径回退成功: ${n2Alt.size}个奖品")
+                                                                                        onSuccess(n2Alt)
+                                                                                    } else {
+                                                                                        Log.w(TAG, "备用入口路径回退失败 -> 尝试 api.php 入口 prizeapi/list")
+                                                                                        // api.php 入口：prizeapi/list
+                                                                                        ApiManager.fallbackApiPhpService.getPrizeList(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                                            .enqueue(object : Callback<PrizeListResponse> {
+                                                                                                override fun onResponse(call3: Call<PrizeListResponse>, resp3: Response<PrizeListResponse>) {
+                                                                                                    if (resp3.isSuccessful) {
+                                                                                                        val result3 = resp3.body()
+                                                                                                        if (result3 != null && result3.code == 1) {
+                                                                                                            val normalized3 = normalizePrizes(result3.data.list)
+                                                                                                            Log.d(TAG, "通用列表 api.php 成功: ${normalized3.size}个奖品")
+                                                                                                            onSuccess(normalized3)
+                                                                                                        } else {
+                                                                                                            Log.w(TAG, "api.php 主路径失败 -> 尝试 api.php 路径回退 prize/list")
+                                                                                                            // api.php 路径回退：prize/list
+                                                                                                            ApiManager.fallbackApiPhpService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                                                                .enqueue(object : Callback<PrizeListResponse> {
+                                                                                                                    override fun onResponse(call3Alt: Call<PrizeListResponse>, resp3Alt: Response<PrizeListResponse>) {
+                                                                                                                        if (resp3Alt.isSuccessful) {
+                                                                                                                            val r3Alt = resp3Alt.body()
+                                                                                                                            if (r3Alt != null && r3Alt.code == 1) {
+                                                                                                                                val n3Alt = normalizePrizes(r3Alt.data.list)
+                                                                                                                                Log.d(TAG, "通用列表 api.php 路径回退成功: ${n3Alt.size}个奖品")
+                                                                                                                                onSuccess(n3Alt)
+                                                                                                                            } else {
+                                                                                                                                val msgFinal = r3Alt?.msg ?: "通用列表 api.php 路径回退失败"
+                                                                                                                                onError(msgFinal)
+                                                                                                                            }
+                                                                                                                        } else {
+                                                                                                                            onError("通用列表 api.php 路径回退响应失败: HTTP ${resp3Alt.code()}")
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                    override fun onFailure(call3Alt: Call<PrizeListResponse>, t3Alt: Throwable) {
+                                                                                                                        onError("通用列表 api.php 路径回退请求异常: ${t3Alt.message}")
+                                                                                                                    }
+                                                                                                                })
+                                                                                                        }
+                                                                                                    } else {
+                                                                                                        onError("通用列表 api.php 响应失败: HTTP ${resp3.code()}")
+                                                                                                    }
+                                                                                                }
+                                                                                                override fun onFailure(call3: Call<PrizeListResponse>, t3: Throwable) {
+                                                                                                    onError("通用列表 api.php 请求异常: ${t3.message}")
+                                                                                                }
+                                                                                            })
+                                                                                    }
+                                                                                } else {
+                                                                                    onError("通用列表备用入口路径回退响应失败: HTTP ${resp2Alt.code()}")
+                                                                                }
+                                                                            }
+                                                                            override fun onFailure(call2Alt: Call<PrizeListResponse>, t2Alt: Throwable) {
+                                                                                onError("通用列表备用入口路径回退请求异常: ${t2Alt.message}")
+                                                                            }
+                                                                        })
+                                                                }
+                                                            } else {
+                                                                onError("通用列表备用入口响应失败: HTTP ${resp2.code()}")
+                                                            }
+                                                        }
+                                                        override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
+                                                            onError("通用列表备用入口请求异常: ${t2.message}")
+                                                        }
+                                                    })
+                                            }
+                                        } else {
+                                            onError("通用列表主入口路径回退响应失败: HTTP ${respAlt.code()}")
+                                        }
+                                    }
+                                    override fun onFailure(callAlt: Call<PrizeListResponse>, tAlt: Throwable) {
+                                        onError("通用列表主入口路径回退请求异常: ${tAlt.message}")
+                                    }
+                                })
                         }
                     } else {
                         val code = response.code()
-                        val errorMsg = "网络请求失败(回退): $code"
-                        Log.e(TAG, errorMsg)
-                        if (code == 404) {
-                            Log.w(TAG, "通用列表路径 404，尝试入口路径回退重试")
-                            ApiManager.fallbackApiService.getPrizeList(page, limit, 1, deviceId, configId)
-                                .enqueue(object : Callback<PrizeListResponse> {
-                                    override fun onResponse(
-                                        call2: Call<PrizeListResponse>,
-                                        resp2: Response<PrizeListResponse>
-                                    ) {
-                                        if (resp2.isSuccessful) {
-                                            val result2 = resp2.body()
-                                            if (result2 != null && result2.code == 1) {
-                                                val normalized = normalizePrizes(result2.data.list)
-                                                Log.d(TAG, "备用入口成功(通用): ${normalized.size}个奖品")
-                                                onSuccess(normalized)
-                                            } else {
-                                                val msg2 = result2?.msg ?: "获取奖品列表失败"
-                                                if (shouldFallback(msg2)) {
-                                                    onDeviceNotBound?.invoke(deviceId) ?: onError(msg2)
-                                                } else {
-                                                    onError(msg2)
-                                                }
-                                            }
+                        Log.e(TAG, "通用列表响应失败: HTTP $code，先尝试主入口路径回退 prize/list")
+                        ApiManager.apiService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                            .enqueue(object : Callback<PrizeListResponse> {
+                                override fun onResponse(callAlt: Call<PrizeListResponse>, respAlt: Response<PrizeListResponse>) {
+                                    if (respAlt.isSuccessful) {
+                                        val rAlt = respAlt.body()
+                                        if (rAlt != null && rAlt.code == 1) {
+                                            val nAlt = normalizePrizes(rAlt.data.list)
+                                            Log.d(TAG, "通用列表主入口路径回退成功: ${nAlt.size}个奖品")
+                                            onSuccess(nAlt)
                                         } else {
-                                            val code2 = resp2.code()
-                                            Log.e(TAG, "备用入口响应失败(通用): $code2")
-                                            if (code2 == 404) {
-                                                Log.w(TAG, "备用入口也 404，尝试 /api.php/ 回退(通用)")
-                                                ApiManager.fallbackApiPhpService.getPrizeList(page, limit, 1, deviceId, configId)
-                                                    .enqueue(object : Callback<PrizeListResponse> {
-                                                        override fun onResponse(
-                                                            call3: Call<PrizeListResponse>,
-                                                            resp3: Response<PrizeListResponse>
-                                                        ) {
-                                                            if (resp3.isSuccessful) {
-                                                                val result3 = resp3.body()
-                                                                if (result3 != null && result3.code == 1) {
-                                                                    val normalized = normalizePrizes(result3.data.list)
-                                                                    Log.d(TAG, "api.php 入口成功(通用): ${normalized.size}个奖品")
-                                                                    onSuccess(normalized)
-                                                                } else {
-                                                                    val msg3 = result3?.msg ?: "获取奖品列表失败"
-                                                                    onError(msg3)
-                                                                }
+                                            Log.w(TAG, "主入口路径回退失败 -> 尝试备用入口 prizeapi/list")
+                                            ApiManager.fallbackApiService.getPrizeList(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                .enqueue(object : Callback<PrizeListResponse> {
+                                                    override fun onResponse(call2: Call<PrizeListResponse>, resp2: Response<PrizeListResponse>) {
+                                                        if (resp2.isSuccessful) {
+                                                            val result2 = resp2.body()
+                                                            if (result2 != null && result2.code == 1) {
+                                                                val normalized2 = normalizePrizes(result2.data.list)
+                                                                Log.d(TAG, "通用列表备用入口成功: ${normalized2.size}个奖品")
+                                                                onSuccess(normalized2)
                                                             } else {
-                                                                onError("网络请求失败(api.php 通用): ${resp3.code()}")
+                                                                Log.w(TAG, "备用入口返回失败 -> 尝试备用入口路径回退 prize/list")
+                                                                ApiManager.fallbackApiService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                    .enqueue(object : Callback<PrizeListResponse> {
+                                                                        override fun onResponse(call2Alt: Call<PrizeListResponse>, resp2Alt: Response<PrizeListResponse>) {
+                                                                            if (resp2Alt.isSuccessful) {
+                                                                                val r2Alt = resp2Alt.body()
+                                                                                if (r2Alt != null && r2Alt.code == 1) {
+                                                                                    val n2Alt = normalizePrizes(r2Alt.data.list)
+                                                                                    Log.d(TAG, "通用列表备用入口路径回退成功: ${n2Alt.size}个奖品")
+                                                                                    onSuccess(n2Alt)
+                                                                                } else {
+                                                                                    Log.w(TAG, "备用入口路径回退失败 -> 尝试 api.php 入口 prizeapi/list")
+                                                                                    ApiManager.fallbackApiPhpService.getPrizeList(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                                        .enqueue(object : Callback<PrizeListResponse> {
+                                                                                            override fun onResponse(call3: Call<PrizeListResponse>, resp3: Response<PrizeListResponse>) {
+                                                                                                if (resp3.isSuccessful) {
+                                                                                                    val result3 = resp3.body()
+                                                                                                    if (result3 != null && result3.code == 1) {
+                                                                                                        val normalized3 = normalizePrizes(result3.data.list)
+                                                                                                        Log.d(TAG, "通用列表 api.php 成功: ${normalized3.size}个奖品")
+                                                                                                        onSuccess(normalized3)
+                                                                                                    } else {
+                                                                                                        Log.w(TAG, "api.php 主路径失败 -> 尝试 api.php 路径回退 prize/list")
+                                                                                                        ApiManager.fallbackApiPhpService.getPrizeListAlt(page = 1, limit = limit, status = 1, deviceId = deviceId, configId = configId)
+                                                                                                            .enqueue(object : Callback<PrizeListResponse> {
+                                                                                                                override fun onResponse(call3Alt: Call<PrizeListResponse>, resp3Alt: Response<PrizeListResponse>) {
+                                                                                                                    if (resp3Alt.isSuccessful) {
+                                                                                                                        val r3Alt = resp3Alt.body()
+                                                                                                                        if (r3Alt != null && r3Alt.code == 1) {
+                                                                                                                            val n3Alt = normalizePrizes(r3Alt.data.list)
+                                                                                                                            Log.d(TAG, "通用列表 api.php 路径回退成功: ${n3Alt.size}个奖品")
+                                                                                                                            onSuccess(n3Alt)
+                                                                                                                        } else {
+                                                                                                                            val msgFinal = r3Alt?.msg ?: "通用列表 api.php 路径回退失败"
+                                                                                                                            onError(msgFinal)
+                                                                                                                        }
+                                                                                                                    } else {
+                                                                                                                        onError("通用列表 api.php 路径回退响应失败: HTTP ${resp3Alt.code()}")
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                override fun onFailure(call3Alt: Call<PrizeListResponse>, t3Alt: Throwable) {
+                                                                                                                    onError("通用列表 api.php 路径回退请求异常: ${t3Alt.message}")
+                                                                                                                }
+                                                                                                            })
+                                                                                                    }
+                                                                                                } else {
+                                                                                                    onError("通用列表 api.php 响应失败: HTTP ${resp3.code()}")
+                                                                                                }
+                                                                                            }
+                                                                                            override fun onFailure(call3: Call<PrizeListResponse>, t3: Throwable) {
+                                                                                                onError("通用列表 api.php 请求异常: ${t3.message}")
+                                                                                            }
+                                                                                        })
+                                                                                }
+                                                                            } else {
+                                                                                onError("通用列表备用入口路径回退响应失败: HTTP ${resp2Alt.code()}")
+                                                                            }
+                                                                        }
+                                                                        override fun onFailure(call2Alt: Call<PrizeListResponse>, t2Alt: Throwable) {
+                                                                            onError("通用列表备用入口路径回退请求异常: ${t2Alt.message}")
+                                                                        }
+                                                                    })
                                                             }
+                                                        } else {
+                                                            onError("通用列表备用入口响应失败: HTTP ${resp2.code()}")
                                                         }
-                                                        override fun onFailure(call3: Call<PrizeListResponse>, t3: Throwable) {
-                                                            onError("网络请求异常(api.php 通用): ${t3.message}")
-                                                        }
-                                                    })
-                                            } else {
-                                                onError("网络请求失败(备用通用): $code2")
-                                            }
+                                                    }
+                                                    override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
+                                                        onError("通用列表备用入口请求异常: ${t2.message}")
+                                                    }
+                                                })
                                         }
+                                    } else {
+                                        onError("通用列表主入口路径回退响应失败: HTTP ${respAlt.code()}")
                                     }
-
-                                    override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
-                                        onError("网络请求异常(备用通用): ${t2.message}")
-                                    }
-                                })
-                        } else {
-                            onError(errorMsg)
-                        }
+                                }
+                                override fun onFailure(callAlt: Call<PrizeListResponse>, tAlt: Throwable) {
+                                    onError("通用列表主入口路径回退请求异常: ${tAlt.message}")
+                                }
+                            })
                     }
                 }
-
                 override fun onFailure(call: Call<PrizeListResponse>, t: Throwable) {
-                    val errorMsg = "网络连接失败(回退): ${t.message}"
-                    Log.e(TAG, errorMsg, t)
-                    onError(errorMsg)
+                    Log.e(TAG, "通用列表网络异常: ${t.message}")
+                    onError("通用列表网络异常: ${t.message}")
                 }
             })
     }
-    
+
+
     /**
      * 获取奖品详情
      * @param id 奖品ID
@@ -336,6 +413,7 @@ class PrizeRepository {
         Log.d(TAG, "FallbackBaseUrl=${ApiManager.fallbackBaseUrl}")
         Log.d(TAG, "FallbackApiPhpBaseUrl=${ApiManager.fallbackApiPhpBaseUrl}")
         
+        // 首次请求：主入口（通常为 /index.php/api/ 或 /api/）
         ApiManager.apiService.getProfitPrizes(deviceId, configId, 16)
             .enqueue(object : Callback<PrizeListResponse> {
                 override fun onResponse(
@@ -344,101 +422,45 @@ class PrizeRepository {
                 ) {
                     if (response.isSuccessful) {
                         val result = response.body()
-                        val size = result?.data?.list?.size ?: -1
-                        Log.d(TAG, "分润接口返回: code=${result?.code}, msg=${result?.msg}, size=$size")
                         if (result != null && result.code == 1) {
                             val normalized = normalizePrizes(result.data.list)
-                            Log.d(TAG, "normalize 后数量: ${normalized.size}")
+                            Log.d(TAG, "分润奖品列表成功: ${normalized.size}个奖品")
                             onSuccess(normalized)
                         } else {
-                            val msg = result?.msg ?: "获取分润奖品数据失败"
-                            if (shouldFallback(msg)) {
-                                Log.w(TAG, "分润接口返回失败，触发通用列表回退")
-                                fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
-                            } else {
-                                onError(msg)
-                            }
+                            Log.w(TAG, "分润返回失败，直接启用通用列表兜底")
+                            requestGenericPrizeList(deviceId, configId, 16, onSuccess, onError)
                         }
                     } else {
-                        val code = response.code()
-                        Log.e(TAG, "分润接口响应失败: HTTP $code")
-                        if (code == 404) {
-                            Log.w(TAG, "分润接口路径 404，尝试入口路径回退重试")
-                            ApiManager.fallbackApiService.getProfitPrizes(deviceId, configId, 16)
-                                .enqueue(object : Callback<PrizeListResponse> {
-                                    override fun onResponse(
-                                        call2: Call<PrizeListResponse>,
-                                        resp2: Response<PrizeListResponse>
-                                    ) {
-                                        if (resp2.isSuccessful) {
-                                            val result2 = resp2.body()
-                                            val size2 = result2?.data?.list?.size ?: -1
-                                            Log.d(TAG, "备用入口分润返回: code=${result2?.code}, msg=${result2?.msg}, size=$size2")
-                                            if (result2 != null && result2.code == 1) {
-                                                val normalized = normalizePrizes(result2.data.list)
-                                                Log.d(TAG, "备用入口 normalize 后数量: ${normalized.size}")
-                                                onSuccess(normalized)
-                                            } else {
-                                                val msg2 = result2?.msg ?: "获取分润奖品数据失败"
-                                                if (shouldFallback(msg2)) {
-                                                    Log.w(TAG, "备用入口分润失败，触发通用列表回退")
-                                                    fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
-                                                } else {
-                                                    onError(msg2)
-                                                }
-                                            }
+                        Log.e(TAG, "分润HTTP失败: ${response.code()} -> 启用通用列表兜底或路径级回退")
+                        // 优先尝试主入口的路径回退（prize/list_fenrun）
+                        ApiManager.apiService.getProfitPrizesAlt(deviceId, configId, 16)
+                            .enqueue(object : Callback<PrizeListResponse> {
+                                override fun onResponse(call2: Call<PrizeListResponse>, resp2: Response<PrizeListResponse>) {
+                                    if (resp2.isSuccessful) {
+                                        val r2 = resp2.body()
+                                        if (r2 != null && r2.code == 1) {
+                                            val n2 = normalizePrizes(r2.data.list)
+                                            Log.d(TAG, "分润路径回退 prize/list_fenrun 成功: ${n2.size}个奖品")
+                                            onSuccess(n2)
                                         } else {
-                                            val code2 = resp2.code()
-                                            Log.e(TAG, "备用入口响应失败(分润): HTTP $code2")
-                                            if (code2 == 404) {
-                                                Log.w(TAG, "备用入口也 404，尝试 /api.php/ 回退(分润-直接)")
-                                                ApiManager.fallbackApiPhpService.getProfitPrizes(deviceId, configId, 16)
-                                                    .enqueue(object : Callback<PrizeListResponse> {
-                                                        override fun onResponse(
-                                                            call3: Call<PrizeListResponse>,
-                                                            resp3: Response<PrizeListResponse>
-                                                        ) {
-                                                            if (resp3.isSuccessful) {
-                                                                val result3 = resp3.body()
-                                                                val size3 = result3?.data?.list?.size ?: -1
-                                                                Log.d(TAG, "api.php 分润返回: code=${result3?.code}, msg=${result3?.msg}, size=$size3")
-                                                                if (result3 != null && result3.code == 1) {
-                                                                    val normalized = normalizePrizes(result3.data.list)
-                                                                    Log.d(TAG, "api.php normalize 后数量: ${normalized.size}")
-                                                                    onSuccess(normalized)
-                                                                } else {
-                                                                    val msg3 = result3?.msg ?: "获取分润奖品数据失败"
-                                                                    onError(msg3)
-                                                                }
-                                                            } else {
-                                                                onError("网络请求失败(api.php 分润): ${resp3.code()}")
-                                                            }
-                                                        }
-                                                        override fun onFailure(call3: Call<PrizeListResponse>, t3: Throwable) {
-                                                            onError("网络请求异常(api.php 分润): ${t3.message}")
-                                                        }
-                                                    })
-                                            } else {
-                                                Log.w(TAG, "备用入口分润HTTP错误: $code2，触发通用列表回退")
-                                                fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
-                                            }
+                                            Log.w(TAG, "分润路径回退返回失败，启用通用列表兜底")
+                                            requestGenericPrizeList(deviceId, configId, 16, onSuccess, onError)
                                         }
+                                    } else {
+                                        Log.w(TAG, "分润路径回退响应失败: HTTP ${resp2.code()}，启用通用列表兜底")
+                                        requestGenericPrizeList(deviceId, configId, 16, onSuccess, onError)
                                     }
-                                    override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
-                                        Log.e(TAG, "备用入口请求异常(分润): ${t2.message}")
-                                        onError("网络请求异常(备用入口 分润): ${t2.message}")
-                                    }
-                                })
-                        } else {
-                            Log.w(TAG, "分润HTTP错误: $code，触发通用列表回退")
-                            fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
-                        }
+                                }
+                                override fun onFailure(call2: Call<PrizeListResponse>, t2: Throwable) {
+                                    Log.w(TAG, "分润路径回退请求异常: ${t2.message}，启用通用列表兜底")
+                                    requestGenericPrizeList(deviceId, configId, 16, onSuccess, onError)
+                                }
+                            })
                     }
                 }
                 override fun onFailure(call: Call<PrizeListResponse>, t: Throwable) {
-                    Log.e(TAG, "网络连接失败(分润): ${t.message}", t)
-                    Log.w(TAG, "分润接口异常，触发通用列表回退")
-                    fetchPrizeListFallback(1, 16, deviceId, configId, onSuccess, onError, null)
+                    Log.e(TAG, "分润网络异常: ${t.message} -> 启用通用列表兜底")
+                    requestGenericPrizeList(deviceId, configId, 16, onSuccess, onError)
                 }
             })
     }

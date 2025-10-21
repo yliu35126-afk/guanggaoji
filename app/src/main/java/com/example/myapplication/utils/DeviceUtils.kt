@@ -8,6 +8,7 @@ import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import java.security.MessageDigest
 import java.util.*
+import com.example.myapplication.BuildConfig
 
 /**
  * 设备信息工具类
@@ -16,11 +17,17 @@ object DeviceUtils {
     
     /**
      * 获取设备唯一标识码
-     * 使用Android ID生成固定的设备ID
+     * 使用Android ID生成固定的设备ID；若存在 BuildConfig.DEVICE_ID_OVERRIDE 则优先返回覆盖值。
      */
     @SuppressLint("HardwareIds")
     fun getDeviceId(context: Context): String {
         return try {
+            // 覆盖优先：便于调试指定设备
+            val overrideId = BuildConfig.DEVICE_ID_OVERRIDE
+            if (!overrideId.isNullOrBlank()) {
+                android.util.Log.w("DeviceUtils", "使用覆盖设备ID: $overrideId")
+                return overrideId
+            }
             android.util.Log.d("DeviceUtils", "开始获取设备Android ID")
             
             // 获取Android ID（在同一台设备上固定不变）

@@ -80,25 +80,52 @@ class LotteryProcessor {
                             )
                             onSuccess(result)
                         } else {
-                            // 宽容处理：后端奖品未在本地列表中，构造占位奖品继续展示
-                            Log.w(TAG, "智能抽奖奖品未在本地列表中，构造占位奖品。prizeId=${data.prizeId}, deviceId=${command.deviceId}, configId=${command.configId}")
+                            // 未在本地奖品列表中：调用奖品详情获取真实信息；失败则直接报错
+                            Log.w(TAG, "智能抽奖奖品未在本地列表中，尝试拉取详情。prizeId=${data.prizeId}, deviceId=${command.deviceId}, configId=${command.configId}")
                             try {
                                 val availableIds = prizeList.take(10).joinToString(",") { it.id.toString() }
                                 Log.w(TAG, "当前奖品池前10个ID: $availableIds")
                             } catch (_: Throwable) {}
-                            val placeholderName = "占位奖品(${data.prizeId})"
-                            val prizeInfo = PrizeInfo(
-                                id = data.prizeId,
-                                name = placeholderName,
-                                image = "" // 无法匹配到图片时留空
-                            )
-                            val result = LotteryResult(
-                                userId = command.userId,
-                                result = "win",
-                                prizeInfo = prizeInfo,
-                                lotteryRecordId = generateLotteryRecordId()
-                            )
-                            onSuccess(result)
+
+                            ApiManager.apiService.getPrizeDetail(data.prizeId)
+                                .enqueue(object : Callback<PrizeDetailResponse> {
+                                    override fun onResponse(
+                                        call2: Call<PrizeDetailResponse>,
+                                        resp2: Response<PrizeDetailResponse>
+                                    ) {
+                                        if (resp2.isSuccessful) {
+                                            val detail = resp2.body()
+                                            if (detail != null && detail.code == 1) {
+                                                val p = detail.data
+                                                val prizeInfo = PrizeInfo(
+                                                    id = p.id,
+                                                    name = p.prizeName,
+                                                    image = p.prizeImage
+                                                )
+                                                val result = LotteryResult(
+                                                    userId = command.userId,
+                                                    result = "win",
+                                                    prizeInfo = prizeInfo,
+                                                    lotteryRecordId = generateLotteryRecordId()
+                                                )
+                                                onSuccess(result)
+                                            } else {
+                                                val msg = detail?.msg ?: "获取奖品详情失败"
+                                                Log.e(TAG, "奖品详情API返回异常: $msg")
+                                                onError(msg)
+                                            }
+                                        } else {
+                                            val code = resp2.code()
+                                            Log.e(TAG, "奖品详情HTTP失败: $code")
+                                            onError("奖品详情HTTP失败: $code")
+                                        }
+                                    }
+
+                                    override fun onFailure(call2: Call<PrizeDetailResponse>, t2: Throwable) {
+                                        Log.e(TAG, "奖品详情API调用失败", t2)
+                                        onError("奖品详情API调用失败: ${t2.message}")
+                                    }
+                                })
                         }
                     } else {
                         Log.e(TAG, "智能抽奖接口返回错误: ${smartLotteryResponse?.msg}")

@@ -17,6 +17,8 @@ data class QrCodeGenerateData(
     val deviceCode: String? = null,
     @SerializedName("qrcode_url")
     val qrcodeUrl: String = "",
+    @SerializedName("qrcode_base64")
+    val qrcodeBase64: String? = null,
     @SerializedName("scene")
     val scene: String? = null,
     @SerializedName("expire_time")

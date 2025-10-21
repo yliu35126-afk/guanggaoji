@@ -8,6 +8,10 @@ plugins {
 val LAN_IP: String = (project.findProperty("LAN_IP") as String?)
     ?: System.getenv("LAN_IP")
     ?: "10.0.2.2"
+// 新增：可选设备ID覆盖，便于调试指定设备
+val DEVICE_ID_OVERRIDE: String = (project.findProperty("DEVICE_ID_OVERRIDE") as String?)
+    ?: System.getenv("DEVICE_ID_OVERRIDE")
+    ?: ""
 
 android {
     namespace = "com.example.myapplication"
@@ -17,8 +21,8 @@ android {
         applicationId = "com.yiqilishi.lottery.app"  // 使用项目专用的包名
         minSdk = 21  // 标准包保持21
         targetSdk = 33  // 满足Google Play要求的最低版本
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,11 +42,12 @@ android {
 
     signingConfigs {
         create("release") {
-            // 使用调试签名配置，方便安装测试
-            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+
+
             storePassword = "android"
-            keyAlias = "androiddebugkey"
+            keyAlias = "AndroidDebugKey"
             keyPassword = "android"
+            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
             // 显式启用所有签名方案，兼容老设备（V1）与新设备（V2/V3）
             enableV1Signing = true
             enableV2Signing = true
@@ -58,6 +63,10 @@ android {
             buildConfigField("String", "SOCKET_BASE_URL", "\"http://${LAN_IP}:3001\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
+            // 新增：设备ID调试覆盖
+            buildConfigField("String", "DEVICE_ID_OVERRIDE", "\"${DEVICE_ID_OVERRIDE}\"")
+            // 新增：图片资源基础域名（可与 API 端口不同，便于本地静态资源服务）
+            buildConfigField("String", "IMAGE_BASE_URL", "\"http://${LAN_IP}:18000/\"")
         }
         release {
             isMinifyEnabled = false
@@ -67,11 +76,13 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn:3001\"")
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
+            // 保持发布包不覆盖设备ID
+            buildConfigField("String", "DEVICE_ID_OVERRIDE", "\"\"")
+            // 发布：图片域名默认跟随线上域名，留空让代码按 BASE_URL 推导
+            buildConfigField("String", "IMAGE_BASE_URL", "\"\"")
         }
-        // 线上安装备用包（避免已安装不同签名导致“无法安装”）：增加包名后缀
         create("releaseAlt") {
             initWith(getByName("release"))
             isMinifyEnabled = false
@@ -80,29 +91,12 @@ android {
             versionNameSuffix = "-prod"
             matchingFallbacks += listOf("release")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn:3001\"")
+            // ✅ 同步为 HTTPS 不带端口
+            buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
             buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
-        }
-        // 可安装的测试版本：使用调试签名，避免签名冲突并便于联调安装
-        create("installable") {
-            initWith(getByName("release"))
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-            // 为避免与已安装但不同签名的包冲突，使用独立包名后缀
-            applicationIdSuffix = ".local"
-            // 保持与正式包一致的包名，避免部分设备/Launcher 对带后缀包名解析异常
-            //（如桌面无法解析 LAUNCHER 或多个透明图标）
-            // 如果需要区分，可改为 versionNameSuffix 或内部开关而非包名后缀
-            versionNameSuffix = "-local"
-            matchingFallbacks += listOf("release")
-            // 本地联调安装包（可用于模拟器或真机）：通过 Gradle 属性 LAN_IP 注入
-            // - 模拟器默认 10.0.2.2
-            // - 真机/盒子请执行: ./gradlew assembleInstallable -PLAN_IP=192.168.x.x
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://${LAN_IP}:8000/index.php/api/\"")
-            buildConfigField("String", "SOCKET_BASE_URL", "\"http://${LAN_IP}:3001\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/socket.io/\"")
-            buildConfigField("int", "LOTTERY_DURATION_MS", "4000")
+            buildConfigField("String", "DEVICE_ID_OVERRIDE", "\"\"")
+            buildConfigField("String", "IMAGE_BASE_URL", "\"\"")
         }
         // 备用安装方案：更改包名后缀，规避已安装不同签名导致的“App 未安装”
         create("portable") {
@@ -110,14 +104,13 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
             applicationIdSuffix = ".portable"
-            versionNameSuffix = "-portable"
             matchingFallbacks += listOf("debug")
-            // 真机联调安装包：统一使用线上地址
+            // ✅ 真机联调安装包：改为线上 HTTPS，不带端口
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://yiqilishi.com.cn/index.php/api/\"")
-            // 走 443 反代，避免网络屏蔽 3001 端口
             buildConfigField("String", "SOCKET_BASE_URL", "\"https://yiqilishi.com.cn\"")
-            buildConfigField("String", "SOCKET_PATH", "\"/im/socket.io/\"")
             buildConfigField("int", "LOTTERY_DURATION_MS", "9000")
+            buildConfigField("String", "DEVICE_ID_OVERRIDE", "\"\"")
+            buildConfigField("String", "IMAGE_BASE_URL", "\"\"")
         }
     }
     // 启用 BuildConfig 以支持自定义构建常量（如 LOTTERY_DURATION_MS 等）
@@ -139,16 +132,14 @@ android {
         getByName("main") {
             manifest.srcFile("src/main/AndroidManifest.xml")
         }
-        // 显式指定 installable 变体的清单，确保 MAIN/LAUNCHER 合并到最终 Manifest
-        getByName("installable") {
-            manifest.srcFile("src/installable/AndroidManifest.xml")
-        }
+        // 移除未被 AGP 识别的自定义 installable 源集，避免构建错误
     }
 }
 
-// 为 installable 与 release 构建添加收尾任务：复制到 app/app/ 目录并重命名
+// 为 release 构建添加收尾任务：复制到 app/app/ 目录并重命名
 val timestamp: String = System.currentTimeMillis().toString()
 
+// 移除 renameInstallableApk 任务，避免无效任务导致混淆
 tasks.register<Copy>("renameInstallableApk") {
     val src = layout.buildDirectory.file("outputs/apk/installable/app-installable.apk")
     from(src)
@@ -189,9 +180,7 @@ tasks.configureEach {
     if (name == "assembleReleaseAlt") {
         finalizedBy("renameReleaseAltApk")
     }
-    if (name == "assembleInstallable") {
-        finalizedBy("renameInstallableApk")
-    }
+    // 移除对 assembleInstallable 的后置绑定
     // 兼容引入 flavors 后的任务命名（如 assembleLegacy19Portable）
     if (name.endsWith("Portable")) {
         finalizedBy("renamePortableApk")

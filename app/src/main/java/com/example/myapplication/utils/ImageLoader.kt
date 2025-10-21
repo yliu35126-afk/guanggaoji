@@ -9,6 +9,9 @@ import com.bumptech.glide.request.transition.Transition
 import com.bumptech.glide.request.target.CustomTarget
 import android.graphics.drawable.Drawable
 import com.example.myapplication.R
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 
 /**
  * 图片加载工具类
@@ -46,12 +49,35 @@ object ImageLoader {
                         RegexOption.IGNORE_CASE
                     ), base.trimEnd('/'))
                 }
+            } else if (u.startsWith("data:image", ignoreCase = true)) {
+                // data URI 原样返回，后续逻辑会特殊处理
+                u
             } else {
                 // 相对路径：拼接到资源域名
                 joinUrl(base, u)
             }
         } catch (_: Exception) {
             u
+        }
+    }
+
+    // 判断是否为 data:image/png;base64 之类的 data URI
+    private fun isDataImage(raw: String?): Boolean {
+        return raw?.trim()?.startsWith("data:image", ignoreCase = true) == true
+    }
+
+    // 将 data:image/...;base64,xxx 转为 Bitmap
+    private fun decodeDataImageToBitmap(raw: String?): Bitmap? {
+        if (!isDataImage(raw)) return null
+        val uri = raw!!.trim()
+        val commaIdx = uri.indexOf(",")
+        if (commaIdx <= 0) return null
+        val base64Part = uri.substring(commaIdx + 1)
+        return try {
+            val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
         }
     }
     
@@ -69,6 +95,16 @@ object ImageLoader {
         // 检查Context是否有效，防止在Activity销毁时加载图片
         val context = imageView.context
         if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) {
+            return
+        }
+
+        // 先处理 data:image 的情况
+        val bitmapFromData = decodeDataImageToBitmap(imagePath)
+        if (bitmapFromData != null) {
+            try {
+                Glide.with(imageView.context).clear(imageView)
+            } catch (_: Exception) {}
+            imageView.setImageBitmap(bitmapFromData)
             return
         }
         
@@ -99,21 +135,32 @@ object ImageLoader {
     }
     
     /**
-     * 加载奖品图片（带加载完成回调）
+     * 加载奖品图片（带加载完成回调，success 表示是否成功）
      * @param imageView 目标ImageView
      * @param imageUrl 图片URL
      * @param placeholder 占位图资源ID
-     * @param onLoadComplete 加载完成回调
+     * @param onLoadComplete 加载完成回调，参数为是否成功
      */
     fun loadPrizeImageWithCallback(
         imageView: ImageView,
         imageUrl: String?,
         placeholder: Int = R.drawable.gzbg,
-        onLoadComplete: () -> Unit
+        onLoadComplete: (Boolean) -> Unit
     ) {
         // 检查Context是否有效
         val context = imageView.context
         if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) {
+            return
+        }
+
+        // 先处理 data:image 的情况
+        val bitmapFromData = decodeDataImageToBitmap(imageUrl)
+        if (bitmapFromData != null) {
+            try {
+                Glide.with(imageView.context).clear(imageView)
+            } catch (_: Exception) {}
+            imageView.setImageBitmap(bitmapFromData)
+            onLoadComplete(true)
             return
         }
         
@@ -125,7 +172,8 @@ object ImageLoader {
                 Glide.with(imageView.context).clear(imageView)
             } catch (_: Exception) {}
             imageView.setImageResource(placeholder)
-            onLoadComplete()
+            android.util.Log.e("ImageLoader", "图片URL为空或非法，已显示占位图")
+            onLoadComplete(false)
             return
         }
 
@@ -137,12 +185,13 @@ object ImageLoader {
                 .into(object : CustomTarget<Drawable>() {
                     override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
                         imageView.setImageDrawable(resource)
-                        onLoadComplete()
+                        onLoadComplete(true)
                     }
                     
                     override fun onLoadFailed(errorDrawable: Drawable?) {
                         imageView.setImageResource(placeholder)
-                        onLoadComplete() // 即使失败也算加载完成
+                        android.util.Log.e("ImageLoader", "图片加载失败: $fullUrl")
+                        onLoadComplete(false)
                     }
                     
                     override fun onLoadCleared(placeholder: Drawable?) {
@@ -166,6 +215,21 @@ object ImageLoader {
         // 检查Context是否有效
         val context = imageView.context
         if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) {
+            return
+        }
+        
+        // 与其他方法保持一致：优先处理 data:image
+        val bitmapFromData = decodeDataImageToBitmap(imagePath)
+        if (bitmapFromData != null) {
+            try {
+                Glide.with(imageView.context)
+                    .load(bitmapFromData)
+                    .diskCacheStrategy(DiskCacheStrategy.ALL)
+                    .circleCrop()
+                    .into(imageView)
+            } catch (_: Exception) {
+                imageView.setImageBitmap(bitmapFromData)
+            }
             return
         }
         

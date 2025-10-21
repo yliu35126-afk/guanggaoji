@@ -6,6 +6,7 @@ import com.example.myapplication.model.PrizeDetailResponse
 import com.example.myapplication.model.PrizeListResponse
 import com.example.myapplication.model.SmartLotteryRequest
 import com.example.myapplication.model.SmartLotteryResponse
+import com.example.myapplication.model.CurrentConfigResponse
 import retrofit2.Call
 import retrofit2.http.*
 
@@ -17,11 +18,7 @@ import retrofit2.http.*
 interface PrizeApiService {
     
     /**
-     * 获取奖品列表
-     * @param page 页码，默认1
-     * @param limit 每页数量，默认5
-     * @param status 状态，1=启用
-     * @param deviceId 设备ID
+     * 获取奖品列表（主路径：prizeapi/list）
      */
     @GET("prizeapi/list")
     fun getPrizeList(
@@ -31,23 +28,29 @@ interface PrizeApiService {
         @Query("device_id") deviceId: String,
         @Query("config_id") configId: String
     ): Call<PrizeListResponse>
+
+    /**
+     * 获取奖品列表（备用路径：prize/list，用于线上仅暴露旧路由时兜底）
+     */
+    @GET("prize/list")
+    fun getPrizeListAlt(
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 5,
+        @Query("status") status: Int = 1,
+        @Query("device_id") deviceId: String,
+        @Query("config_id") configId: String
+    ): Call<PrizeListResponse>
     
     /**
-     * 获取奖品详情
-     * @param id 奖品ID
+     * 获取奖品详情（主路径）
      */
     @GET("prizeapi/detail")
     fun getPrizeDetail(
         @Query("id") id: Int
     ): Call<PrizeDetailResponse>
-    
+
     /**
      * 设备注册/更新
-     * @param deviceId 设备唯一标识码
-     * @param installLocation 安装位置
-     * @param merchant 商户名称
-     * @param purchaseInfo 采购信息
-     * @param isDebug 是否调试模式
      */
     @FormUrlEncoded
     @POST("device/register")
@@ -61,13 +64,20 @@ interface PrizeApiService {
     
     /**
      * 设备初始化状态检测
-     * @param deviceId 设备ID
      */
     @FormUrlEncoded
     @POST("device/init")
     fun initDevice(
         @Field("device_id") deviceId: String
     ): Call<DeviceInitResponse>
+
+    /**
+     * 查询设备当前展示的分润配置
+     */
+    @GET("device/currentConfig")
+    fun currentConfig(
+        @Query("device_id") deviceId: String
+    ): Call<CurrentConfigResponse>
 
     /**
      * 更新设备安装位置
@@ -80,10 +90,7 @@ interface PrizeApiService {
     ): Call<DeviceRegisterResponse>
     
     /**
-     * 根据设备ID和配置ID获取分润奖品数据
-     * @param deviceId 设备ID
-     * @param configId 分润配置ID
-     * @param limit 每页数量，默认16获取所有奖品
+     * 根据设备ID和配置ID获取分润奖品数据（主路径：prizeapi/list_fenrun）
      */
     @GET("prizeapi/list_fenrun")
     fun getProfitPrizes(
@@ -91,10 +98,19 @@ interface PrizeApiService {
         @Query("config_id") configId: String,
         @Query("limit") limit: Int = 16
     ): Call<PrizeListResponse>
+
+    /**
+     * 根据设备ID和配置ID获取分润奖品数据（备用路径：prize/list_fenrun）
+     */
+    @GET("prize/list_fenrun")
+    fun getProfitPrizesAlt(
+        @Query("device_id") deviceId: String,
+        @Query("config_id") configId: String,
+        @Query("limit") limit: Int = 16
+    ): Call<PrizeListResponse>
     
     /**
      * 智能抽奖接口
-     * @param request 包含设备ID和配置ID的请求
      */
     @POST("device/smartLottery")
     fun smartLottery(

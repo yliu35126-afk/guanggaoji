@@ -46,7 +46,7 @@ class LotteryWheelView @JvmOverloads constructor(
     private lateinit var centerArea: FrameLayout
     private lateinit var qrImageView: ImageView
     private lateinit var topQrImageView: ImageView // 用于显示真实二维码
-    private lateinit var startButton: Button
+     private lateinit var startButton: Button
     private lateinit var recordsRecyclerView: RecyclerView
 
     // 16个格子视图
@@ -407,6 +407,7 @@ class LotteryWheelView @JvmOverloads constructor(
         // 二维码 ImageView（大小和位置等比例控制）
         topQrImageView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_XY
+            visibility = View.GONE
         }
         qrWrapper.addView(topQrImageView)
 
@@ -415,10 +416,10 @@ class LotteryWheelView @JvmOverloads constructor(
             val bgWidth = bgImageView.width.toFloat()
             val bgHeight = bgImageView.height.toFloat()
 
-          // 🔹 参数：相对于背景图的比例（可以调）
-            val qrLeftRatio = 0.34f   // 左边缘位置比例
-        val qrTopRatio = 0.54f    // 顶部位置比例（上移一点点）
-            val qrSizeRatio = 0.40f   // 宽高比例（正方形）
+            // 相对于背景图的比例
+            val qrLeftRatio = 0.34f
+            val qrTopRatio = 0.54f
+            val qrSizeRatio = 0.40f
 
             val qrLeft = (bgWidth * qrLeftRatio).toInt()
             val qrTop = (bgHeight * qrTopRatio).toInt()
@@ -633,10 +634,12 @@ class LotteryWheelView @JvmOverloads constructor(
     }
 
     fun setQRCode(qrCodeBitmap: android.graphics.Bitmap) {
+        topQrImageView.visibility = View.VISIBLE
         topQrImageView.setImageBitmap(qrCodeBitmap)
     }
 
     fun setQRCode(qrCodeUrl: String) {
+        topQrImageView.visibility = View.VISIBLE
         com.example.myapplication.utils.ImageLoader.loadPrizeImage(topQrImageView, qrCodeUrl)
     }
 
@@ -767,5 +770,11 @@ class LotteryWheelView @JvmOverloads constructor(
         scrollRunnable?.let { scrollHandler?.removeCallbacks(it) }
         scrollHandler = null
         scrollRunnable = null
+    }
+    
+    // 将 hideQRCode 保持在类内部，移除多余的大括号
+    fun hideQRCode() {
+        topQrImageView.setImageDrawable(null)
+        topQrImageView.visibility = View.GONE
     }
 }

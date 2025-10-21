@@ -15,14 +15,14 @@ interface QrCodeApiService {
      * 生成二维码
      */
     @FormUrlEncoded
-    @POST("qrcode/generate")
+    @POST("Qrcode/generate")
     fun generateQrCode(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 
     /**
      * 生成二维码（兼容 index.php 入口）
      */
     @FormUrlEncoded
-    @POST("qrcode/generate")
+    @POST("Qrcode/generate")
     fun generateQrCodeIndexPhp(@FieldMap params: Map<String, @JvmSuppressWildcards Any>): Call<QrCodeGenerateResponse>
 
     /**

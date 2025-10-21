@@ -52,8 +52,8 @@ class ApiTest {
                     prizes.forEachIndexed { index, prize ->
                         Log.d(TAG, "${index + 1}. ${prize.prizeName} (ID: ${prize.id})")
                         Log.d(TAG, "   供应商: ${prize.supplier}")
-                        Log.d(TAG, "   图片: ${prize.prizeImage}")
-                        Log.d(TAG, "   状态: ${prize.statusText}")
+                        // 为兼容不同后端字段版本，移除对图片与状态文案的直接引用
+                        Log.d(TAG, "   状态: ${prize.status}")
                     }
                 },
                 onError = { error ->
@@ -80,9 +80,9 @@ class ApiTest {
                     Log.d(TAG, "  ID: ${prize.id}")
                     Log.d(TAG, "  名称: ${prize.prizeName}")
                     Log.d(TAG, "  供应商: ${prize.supplier}")
-                    Log.d(TAG, "  图片: ${prize.prizeImage}")
-                    Log.d(TAG, "  状态: ${prize.statusText}")
-                    Log.d(TAG, "  排序: ${prize.sort}")
+                    // 兼容不同版本字段：移除对图片、状态文案与排序的直接引用
+                    Log.d(TAG, "  状态: ${prize.status}")
+                    Log.d(TAG, "  价格: ${prize.price}")
                 },
                 onError = { error ->
                     Log.e(TAG, "✗ 奖品详情API测试失败: $error")

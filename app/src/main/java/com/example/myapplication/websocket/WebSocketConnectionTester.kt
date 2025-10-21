@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION", "DEPRECATION_ERROR")
 package com.example.myapplication.websocket
 
 import android.content.Context
@@ -57,7 +58,7 @@ class WebSocketConnectionTester(private val context: Context) {
                         .build()
                     
                     val response = client.newCall(request).execute()
-                    Log.d(TAG, "✓ HTTPS连接成功: $url (状态码: ${response.code})")
+                    Log.d(TAG, "✓ HTTPS连接成功: $url (状态码: ${response.code()})")
                     response.close()
                 } catch (e: Exception) {
                     Log.e(TAG, "✗ HTTPS连接失败: $url", e)
@@ -109,6 +110,7 @@ class WebSocketConnectionTester(private val context: Context) {
         }
     }
     
+    @Suppress("DEPRECATION")
     private suspend fun testSocketIOPolling() {
         withContext(Dispatchers.IO) {
             Log.d(TAG, "3. 测试Socket.IO轮询...")
@@ -134,13 +136,13 @@ class WebSocketConnectionTester(private val context: Context) {
                         .build()
                     
                     val response = client.newCall(request).execute()
-                    val body = response.body?.string()
+                    val body = response.body()?.string()
                     
                     Log.d(TAG, "Socket.IO轮询测试: $url")
-                    Log.d(TAG, "状态码: ${response.code}")
+                    Log.d(TAG, "状态码: ${response.code()}")
                     Log.d(TAG, "响应: ${body?.take(100)}...")
                     
-                    if (response.code == 200 && body?.contains("sid") == true) {
+                    if (response.code() == 200 && body?.contains("sid") == true) {
                         Log.d(TAG, "✓ Socket.IO轮询成功")
                     } else {
                         Log.w(TAG, "✗ Socket.IO轮询可能有问题")

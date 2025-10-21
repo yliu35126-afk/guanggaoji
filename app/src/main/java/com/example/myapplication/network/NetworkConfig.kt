@@ -14,6 +14,14 @@ object NetworkConfig {
 
     private const val TAG = "NetworkConfig"
 
+    // 统一净化 BASE_URL：修正 /api.php/api 为 /api/，并保证末尾斜杠
+    private fun sanitizeBaseUrl(raw: String?): String {
+        var url = (raw ?: "").trim()
+        url = url.replace(Regex("/api\\.php/api/?", RegexOption.IGNORE_CASE), "/api/")
+        if (!url.endsWith("/")) url += "/"
+        return url
+    }
+
     /**
      * 返回基础 BASE_URL（带尾部斜杠）
      * 模拟器: 使用 10.0.2.2 映射主机
@@ -21,7 +29,7 @@ object NetworkConfig {
      */
     fun baseUrl(): String {
         // 统一从 BuildConfig 读取，避免环境识别导致的路径偏差
-        val url = BuildConfig.BACKEND_BASE_URL
+        val url = sanitizeBaseUrl(BuildConfig.BACKEND_BASE_URL)
         Log.d(TAG, "BASE_URL resolved: $url")
         return url
     }
@@ -30,17 +38,29 @@ object NetworkConfig {
      * 提供用于静态资源/图片的基础域名（带尾部斜杠）
      * 依据 BACKEND_BASE_URL 解析出 scheme://host[:port]/
      * 避免将 API 前缀（例如 index.php/api/）误用于图片路径，导致 404
+     * 如配置了 BuildConfig.IMAGE_BASE_URL，则优先使用（便于本地 18000 端口静态资源服务）。
      */
     fun imageBaseUrl(): String {
+        // 优先使用可覆盖的图片基础域名
+        val configured = (BuildConfig.IMAGE_BASE_URL ?: "").trim()
+        if (configured.isNotEmpty()) {
+            val normalized = if (configured.endsWith("/")) configured else "$configured/"
+            Log.d(TAG, "IMAGE_BASE_URL (override) resolved: $normalized")
+            return normalized
+        }
         return try {
             val uri = URI(baseUrl())
             val scheme = uri.scheme ?: "http"
             val host = uri.host ?: "127.0.0.1"
             val portPart = if (uri.port != -1) ":${uri.port}" else ""
-            "$scheme://$host$portPart/"
+            val derived = "$scheme://$host$portPart/"
+            Log.d(TAG, "IMAGE_BASE_URL (derived) resolved: $derived")
+            derived
         } catch (e: Exception) {
             // 解析失败时回退到 localhost
-            "http://127.0.0.1:8000/"
+            val fallback = "http://127.0.0.1:8000/"
+            Log.w(TAG, "IMAGE_BASE_URL parse failed, fallback to $fallback : ${e.message}")
+            fallback
         }
     }
 

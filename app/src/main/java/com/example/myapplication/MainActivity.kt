@@ -36,7 +36,8 @@ import com.example.myapplication.model.Prize
 import com.example.myapplication.repository.DeviceRepository
 import com.example.myapplication.repository.PrizeRepository
 import com.example.myapplication.repository.QrCodeRepository
-import com.example.myapplication.test.ApiTest
+ 
+ import com.example.myapplication.test.ApiTest
 import com.example.myapplication.utils.DeviceUtils
 import com.example.myapplication.utils.AppUtils
 import com.example.myapplication.utils.ImageLoader
@@ -90,10 +91,10 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
     // API数据仓库
     private val prizeRepository = PrizeRepository()
-    private val deviceRepository = DeviceRepository()
-    private val qrCodeRepository = QrCodeRepository()
-    
-    // WebSocket和抽奖逻辑
+     private val deviceRepository = DeviceRepository()
+     private val qrCodeRepository = QrCodeRepository()
+ 
+      // WebSocket和抽奖逻辑
     private lateinit var webSocketManager: WebSocketManager
     private val lotteryProcessor = LotteryProcessor()
     
@@ -165,6 +166,23 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             )
             processRemoteLottery(debugCommand)
             true
+        }
+
+        // 点击轮盘手动生成并显示小程序码（调试入口）
+        lotteryWheel.setOnClickListener {
+            val deviceId = DeviceUtils.getDeviceId(this)
+            qrCodeRepository.generateMiniCode(
+                deviceCode = deviceId,
+                page = "pages/index/index",
+                onSuccess = { url ->
+                    Log.d("QRCode", "Generated QR code: $url")
+                    safeRunOnUiThread { lotteryWheel.setQRCode(url) }
+                },
+                onError = { err ->
+                    Log.e("QRCode", "Mini code generation failed: $err")
+                    safeRunOnUiThread { lotteryWheel.hideQRCode() }
+                }
+            )
         }
         
         // 设置系统UI可见性变化监听器，确保始终保持全屏
@@ -406,8 +424,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         setupRecords()
         setupWheel()
         
-        // 4. 生成并显示支付二维码（优先小程序码，失败回退通用码）
-        generateAndSetQRCode()
+        // 4. 暂时禁用二维码/小程序码生成，避免网络异常卡死
+        // generateAndSetQRCode()
         
         // 测试API连接（开发阶段） - 生产环境中已注释
         // ApiTest.runAllTests(this)
@@ -532,10 +550,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     
     override fun onError(error: String) {
         safeRunOnUiThread {
-            if (BuildConfig.DEBUG) {
-                Toast.makeText(this, "❌ WebSocket错误: $error", Toast.LENGTH_LONG).show()
-            }
-            Log.e("MainActivity", "❌ WebSocket错误: $error")
+            // 前端不再弹出“初始化失败/回退奖池”等提示，避免误导用户
+            Log.e("MainActivity", "WebSocket错误: $error")
         }
     }
     
@@ -664,11 +680,11 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             },
             onError = { errorMsg ->
                 safeRunOnUiThread {
-                    Log.e("MainActivity", "设备初始化失败: $errorMsg，将启用回退配置加载奖品")
-                    // 保持loading，直接使用回退配置继续加载，避免用户看到空白
-                    val fallbackConfigId = "26"
-                    try { Toast.makeText(this, "初始化失败，已启用回退奖池", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
-                    loadProfitPrizesFromApi(deviceId, fallbackConfigId, null)
+                    Log.e("MainActivity", "设备初始化失败: $errorMsg")
+                    // 统一接入设备未绑定提示，指导用户在后台绑定修复
+                    handleApiErrorWithBindingTip(deviceId, errorMsg)
+                    // 停止加载，避免误导性的回退奖池
+                    hideLoading()
                 }
             }
         )
@@ -763,6 +779,8 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
         // 跟踪图片加载进度
         val totalImages = sortedPrizeArray.filterNotNull().size
         var loadedImages = 0
+        var successImages = 0
+        var failedImages = 0
         
         // 为每个格子设置奖品图片
         sortedPrizeArray.forEachIndexed { index, prize ->
@@ -773,16 +791,22 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                     ImageLoader.loadPrizeImageWithCallback(
                         imageView = iv,
                         imageUrl = prize.prizeImage,
-                        onLoadComplete = {
+                        onLoadComplete = { success ->
                             loadedImages++
+                            if (success) successImages++ else failedImages++
                             updateLoadingProgress(loadedImages, totalImages)
                             
-                            // 所有图片加载完成后隐藏loading
+                            // 所有图片尝试完成后隐藏loading并提示统计信息
                             if (loadedImages >= totalImages) {
                                 handler.postDelayed({
                                     hideLoading()
-                                    Toast.makeText(this, "奖品数据加载成功！实际奖品：${totalImages}个", Toast.LENGTH_SHORT).show()
-                                }, 500) // 稍微延迟一下，让用户看到100%
+                                    val tip = if (failedImages == 0) {
+                                        "奖品图片加载完成（全部成功，共${totalImages}张）"
+                                    } else {
+                                        "奖品图片加载完成（成功${successImages}张/共${totalImages}张，失败${failedImages}张）"
+                                    }
+                                    Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
+                                }, 500)
                             }
                         }
                     )
@@ -902,90 +926,22 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                             }, 1000)
                         }
                     } else {
-                        // 无奖品数据：尝试兜底设备与默认配置
-                        val fallbackDeviceId = Defaults.FALLBACK_DEVICE_ID
-                        val fallbackConfigId = Defaults.FALLBACK_CONFIG_ID
-                        if (deviceId != fallbackDeviceId || configId != fallbackConfigId) {
-                            Log.w("MainActivity", "未获取到奖品，尝试兜底奖池: deviceId=$fallbackDeviceId, config_id=$fallbackConfigId")
-                            prizeRepository.getProfitPrizes(
-                                deviceId = fallbackDeviceId,
-                                configId = fallbackConfigId,
-                                onSuccess = { fallbackPrizes ->
-                                    safeRunOnUiThread {
-                                        if (fallbackPrizes.isNotEmpty()) {
-                                            val sanitizedFallback = sanitizeAndFillPrizesTo16(fallbackPrizes)
-                                            prizeList.clear()
-                                            prizeList.addAll(sanitizedFallback)
-                                            setupPrizesInViewWithLoading()
-                                            Log.d("MainActivity", "兜底奖池加载成功: ${prizeList.size}个奖品")
-                                            command?.let {
-                                                handler.postDelayed({
-                                                    waitForPrizeViewsReadyThenExecute(it)
-                                                }, 1000)
-                                            }
-                                        } else {
-                                            hideLoading()
-                                            Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
-                                            command?.let { sendLotteryErrorResult(it, "no_prizes") }
-                                        }
-                                    }
-                                },
-                                onError = { err2 ->
-                                    safeRunOnUiThread {
-                                        Log.e("MainActivity", "兜底奖池获取失败: $err2")
-                                        hideLoading()
-                                        Toast.makeText(this, "获取奖品数据失败: $err2", Toast.LENGTH_LONG).show()
-                                        command?.let { sendLotteryErrorResult(it, "api_error") }
-                                    }
-                                }
-                            )
-                        } else {
-                            hideLoading()
-                            Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
-                            command?.let { sendLotteryErrorResult(it, "no_prizes") }
-                        }
+                        // 无奖品数据：不再触发默认设备/配置兜底，直接提示并停止
+                        hideLoading()
+                        // 统一错误提示工具方法：引导后台绑定修复
+                        handleApiErrorWithBindingTip(deviceId, "未获取到分润奖品数据")
+                        command?.let { sendLotteryErrorResult(it, "no_prizes") }
                     }
                 }
             },
             onError = { errorMsg ->
                 safeRunOnUiThread {
                     Log.e("MainActivity", "获取分润奖品失败: $errorMsg")
-                    // 失败时尝试兜底设备与默认配置
-                    val fallbackDeviceId = Defaults.FALLBACK_DEVICE_ID
-                    val fallbackConfigId = Defaults.FALLBACK_CONFIG_ID.toString()
-                    Log.w("MainActivity", "分润接口失败，尝试兜底奖池: deviceId=$fallbackDeviceId, config_id=$fallbackConfigId")
-                    prizeRepository.getProfitPrizes(
-                        deviceId = fallbackDeviceId,
-                        configId = fallbackConfigId,
-                        onSuccess = { fallbackPrizes ->
-                            safeRunOnUiThread {
-                                if (fallbackPrizes.isNotEmpty()) {
-                                    val sanitizedFallback = sanitizeAndFillPrizesTo16(fallbackPrizes)
-                                    prizeList.clear()
-                                    prizeList.addAll(sanitizedFallback)
-                                    setupPrizesInViewWithLoading()
-                                    Log.d("MainActivity", "兜底奖池加载成功: ${prizeList.size}个奖品")
-                                    command?.let {
-                                        handler.postDelayed({
-                                            waitForPrizeViewsReadyThenExecute(it)
-                                        }, 1000)
-                                    }
-                                } else {
-                                    hideLoading()
-                                    Toast.makeText(this, "未获取到分润奖品数据", Toast.LENGTH_LONG).show()
-                                    command?.let { sendLotteryErrorResult(it, "no_prizes") }
-                                }
-                            }
-                        },
-                        onError = { err2 ->
-                            safeRunOnUiThread {
-                                Log.e("MainActivity", "兜底奖池获取失败: $err2")
-                                hideLoading()
-                                Toast.makeText(this, "获取奖品数据失败: $err2", Toast.LENGTH_LONG).show()
-                                command?.let { sendLotteryErrorResult(it, "api_error") }
-                            }
-                        }
-                    )
+                    // 统一接入设备未绑定提示，直接引导修复
+                    handleApiErrorWithBindingTip(deviceId, errorMsg)
+                    // 不再触发默认设备/配置兜底，直接停止并反馈错误
+                    hideLoading()
+                    command?.let { sendLotteryErrorResult(it, "api_error") }
                 }
             }
         )
@@ -1262,22 +1218,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                                 Log.d("MainActivity", "🎯 显示中奖奖品：${actualPrize.prizeName} (ID: ${actualPrize.id}, Sort: ${actualPrize.sort})")
                                 showWinner(actualPrize)
                             } else {
-                                // 如果在prizeList中找不到，创建一个临时Prize对象
-                                val tempPrize = Prize(
-                                    id = result.prizeInfo.id,
-                                    supplier = "系统",
-                                    prizeName = result.prizeInfo.name,
-                                    prizeImage = result.prizeInfo.image,
-                                    status = 1,
-                                    sort = 0,
-                                    price = 0.0,
-                                    originalPrice = "0.00",
-                                    activityPrice = "0.00",
-                                    type = "system",
-                                    probability = 0.0,
-                                    statusText = "正常"
-                                )
-                                showWinner(tempPrize)
+                                Log.w("MainActivity", "未匹配到中奖奖品，取消展示")
+                                currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_prize_match") }
+                                Toast.makeText(this, "未匹配到中奖奖品，取消展示", Toast.LENGTH_SHORT).show()
                             }
                         } else {
                             // 不做任何兜底展示：仅记录并发送错误
@@ -1329,22 +1272,9 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
                                 Log.d("MainActivity", "🎯 显示中奖奖品：${actualPrize.prizeName} (ID: ${actualPrize.id}, Sort: ${actualPrize.sort})")
                                 showWinner(actualPrize)
                             } else {
-                                // 如果在prizeList中找不到，创建一个临时Prize对象
-                                val tempPrize = Prize(
-                                    id = result.prizeInfo.id,
-                                    supplier = "系统",
-                                    prizeName = result.prizeInfo.name,
-                                    prizeImage = result.prizeInfo.image,
-                                    status = 1,
-                                    sort = 0,
-                                    price = 0.0,
-                                    originalPrice = "0.00",
-                                    activityPrice = "0.00",
-                                    type = "system",
-                                    probability = 0.0,
-                                    statusText = "正常"
-                                )
-                                showWinner(tempPrize)
+                                Log.w("MainActivity", "未匹配到中奖奖品，取消展示")
+                                currentLotteryCommand?.let { sendLotteryErrorResult(it, "no_prize_match") }
+                                Toast.makeText(this, "未匹配到中奖奖品，取消展示", Toast.LENGTH_SHORT).show()
                             }
                         } else {
                             // 不做任何兜底展示：仅记录并发送错误
@@ -1756,38 +1686,29 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     }
     
     /**
-     * 生成并设置二维码到轮盘中心（远程API方式）
+     * 生成并设置小程序码到轮盘中心（仅小程序码，不回退通用码）
      */
-    private fun generateAndSetQRCode() {
+    private fun generateAndSetMiniCode() {
         try {
             val deviceId = DeviceUtils.getDeviceId(this)
-            val page: String = "pages/index/index" // 按接口文档默认首页
-
-            // 先尝试生成小程序码，失败则回退到通用二维码
+            val page: String = "pages/index/index"
             qrCodeRepository.generateMiniCode(
                 deviceCode = deviceId,
                 page = page,
                 onSuccess = { url ->
+                    Log.d("QRCode", "Generated QR code: $url")
                     safeRunOnUiThread { lotteryWheel.setQRCode(url) }
                 },
                 onError = { err ->
-                    Log.w("MainActivity", "小程序码生成失败：$err，回退到通用二维码")
-                    qrCodeRepository.generateQrCode(
-                        deviceCode = deviceId,
-                        page = page,
-                        onSuccess = { url ->
-                            safeRunOnUiThread { lotteryWheel.setQRCode(url) }
-                        },
-                        onError = { err2 ->
-                            Log.e("MainActivity", "二维码生成失败：$err2")
-                        }
-                    )
+                    Log.e("MainActivity", "小程序码生成失败：$err")
+                    safeRunOnUiThread { lotteryWheel.hideQRCode() }
                 }
             )
         } catch (e: Exception) {
-            Log.e("MainActivity", "生成二维码过程异常", e)
+            Log.e("MainActivity", "生成小程序码流程异常", e)
         }
     }
+
     
     /**
      * 检查设备初始化状态
@@ -1992,12 +1913,17 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private fun showSimpleDeviceIdDialog(deviceId: String, errorMsg: String) {
         AlertDialog.Builder(this)
             .setTitle("设备配置错误")
-            .setMessage("设备未正确配置或注册，无法获取奖品数据。\n\n设备ID：$deviceId\n\n错误信息：$errorMsg\n\n请联系管理员处理设备注册和配置问题。")
+            .setMessage("设备未正确配置或注册，无法获取奖品数据。\n\n设备ID：$deviceId\n\n错误信息：$errorMsg\n\n后台入口：http://127.0.0.1:8000/index.php?s=/admin/device\n登录地址（二维码）：https://yiqilishi.com.cn/gWRGDVqZTd.php\n请在后台完成设备绑定后点击“刷新重试”。")
             .setPositiveButton("复制设备ID") { _, _ ->
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("设备ID", deviceId)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this, "设备ID已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("刷新重试") { dialog, _ ->
+                dialog.dismiss()
+                showLoading()
+                loadPrizesFromApi()
             }
             .setNegativeButton("确定") { dialog, _ ->
                 dialog.dismiss()
@@ -2015,13 +1941,18 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
     private fun showDeviceIdDialog(deviceId: String) {
         AlertDialog.Builder(this)
             .setTitle("设备配置错误")
-            .setMessage("设备未正确配置或注册，无法获取奖品数据。\n\n设备ID：$deviceId\n\n请联系管理员处理设备注册和配置问题。")
+            .setMessage("设备未正确配置或注册，无法获取奖品数据。\n\n设备ID：$deviceId\n\n后台入口：http://127.0.0.1:8000/index.php?s=/admin/device\n登录地址（二维码）：https://yiqilishi.com.cn/gWRGDVqZTd.php\n请在后台完成设备绑定后点击“刷新重试”。")
             .setPositiveButton("复制设备ID") { _, _ ->
                 // 复制设备ID到剪贴板
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("设备ID", deviceId)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this, "设备ID已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("刷新重试") { dialog, _ ->
+                dialog.dismiss()
+                showLoading()
+                loadPrizesFromApi()
             }
             .setNegativeButton("确定") { dialog, _ ->
                 dialog.dismiss()
@@ -2030,6 +1961,28 @@ class MainActivity : AppCompatActivity(), WebSocketManager.GameCallback {
             }
             .setCancelable(false)
             .show()
+    }
+    
+    // —— 统一设备绑定错误提示工具 ——
+    private fun isDeviceNotBoundError(msg: String): Boolean {
+        val keywords = listOf(
+            "设备未绑定",
+            "配置不属于该设备",
+            "device not bound",
+            "config mismatch",
+            "未注册设备",
+            "绑定失败"
+        )
+        return keywords.any { msg.contains(it, ignoreCase = true) }
+    }
+    
+    private fun handleApiErrorWithBindingTip(deviceId: String, errorMsg: String) {
+        if (isDeviceNotBoundError(errorMsg)) {
+            showSimpleDeviceIdDialog(deviceId, "配置不属于该设备，请在后台绑定后重试")
+        } else {
+            // 静默处理，避免底部气泡干扰运营现场
+            Log.e("MainActivity", "获取奖品数据失败: $errorMsg")
+        }
     }
     
     /**
