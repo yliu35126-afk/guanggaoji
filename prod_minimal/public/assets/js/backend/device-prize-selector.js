@@ -477,7 +477,7 @@ var DevicePrizeSelector = {
                 try { console.log('[商家列表] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
                 merchantSection += '<tr>';
                 merchantSection += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
-                merchantSection += '<td>' + (prize.prize_name || '') + '</td>';
+                merchantSection += '<td>' + ((prize.prize_name || prize.name || prize.product_name || prize.goods_name || prize.title || "")) + '</td>';
                 merchantSection += '<td>¥' + (prize.original_price || 0) + '</td>';
                 merchantSection += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                 var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
@@ -549,7 +549,7 @@ var DevicePrizeSelector = {
                     try { console.log('[供应商分组] 价格匹配检查:', { act: act, lotteryAmount: lotteryAmount, sameZone: sameZone }); } catch(e) {}
                     supplierSection += '<tr>';
                     supplierSection += '<td><input type="checkbox" class="prize-checkbox" ' + (disabled ? ('disabled title="活动价需等于扫码价¥' + (lotteryAmount != null ? lotteryAmount.toFixed(2) : '-') + '"') : '') + ' data-prize=\'' + JSON.stringify(prize) + '\'></td>';
-                    supplierSection += '<td>' + (prize.prize_name || '') + '</td>';
+                    supplierSection += '<td>' + ((prize.prize_name || prize.name || prize.product_name || prize.goods_name || prize.title || "")) + '</td>';
                     supplierSection += '<td>¥' + (prize.original_price || 0) + '</td>';
                     supplierSection += '<td><strong style="color:' + (disabled ? '#999' : '#d9534f') + ';">¥' + (prize.activity_price || 0) + '</strong>' + (disabled ? ' <span class="label label-default" style="margin-left:6px;">不符扫码价</span>' : ' <span class="label label-success" style="margin-left:6px;">符合扫码价</span>') + '</td>';
                     var stock = (prize.stock_quantity != null ? prize.stock_quantity : (prize.stock != null ? prize.stock : (prize.inventory != null ? prize.inventory : 0)));
@@ -842,7 +842,7 @@ var DevicePrizeSelector = {
                     var position = index + 1; // 数据位置从1到16
                     var targetCell = document.querySelector('.slot-cell[data-position="' + position + '"]');
                     if (targetCell) {
-                        var prizeName = prize.prize_name || prize.name || '未知奖品';
+                        var prizeName = prize.prize_name || prize.name || prize.product_name || prize.goods_name || prize.title || '未知奖品';
                         if (prizeName.length > 6) {
                             prizeName = prizeName.substring(0, 5) + '...';
                         }
@@ -853,7 +853,7 @@ var DevicePrizeSelector = {
                             '<div class="slot-prize-name" style="font-size: 10px; color: #333; font-weight: bold;">' + prizeName + '</div>' +
                             '</div>';
                         targetCell.style.backgroundColor = '#e8f5e8';
-                        targetCell.title = '奖品: ' + (prize.prize_name || '未知') + '\nID: ' + prize.id;
+                        targetCell.title = '奖品: ' + (prize.prize_name || prize.name || prize.product_name || prize.goods_name || prize.title || '未知') + '\nID: ' + (prize.id != null ? prize.id : '-') ;
                     }
                 }
             });

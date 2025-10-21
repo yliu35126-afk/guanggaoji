@@ -1,34 +1,24 @@
 {
     "latest": {
-        "version_code": 1019,
-        "version_name": "yiqilishi-web10-19.apk",
-        "url": "\/apk\/yiqilishi-web10-19.apk",
+        "apk_url": "https://yiqilishi.com.cn/apk/latest/update.apk",
         "force_update": true,
-        "sha256": "3568a78421ddb3021dd028f32a723c02c584c280302059e414ee2c85e8ac3b4a",
-        "size": 11697540,
-        "update_log": "设为最新版本并强制更新",
-        "release_time": "2025-10-19 13:15:34"
+        "version_name": "1.4.1-prod",
+        "version_code": 6,
+        "update_log": "强制更新：版本 1.4.1-prod (6)",
+        "release_time": "2025-10-21 20:00:00"
     },
     "history": [
         {
-            "version_code": 1019,
-            "version_name": "yiqilishi-web10-19.apk",
-            "url": "\/apk\/yiqilishi-web10-19.apk",
-            "force_update": true,
-            "sha256": "3568a78421ddb3021dd028f32a723c02c584c280302059e414ee2c85e8ac3b4a",
-            "size": 11697540,
-            "update_log": "设为最新版本并强制更新",
-            "release_time": "2025-10-19 13:15:34"
+            "release_time": "2025-10-21",
+            "version_code": 6,
+            "apk_url": "https://yiqilishi.com.cn/apk/releases/v1.4.1-prod_update.apk",
+            "version_name": "1.4.1-prod"
         },
         {
-            "version_code": 21,
-            "version_name": "app-standard21-portable.apk",
-            "url": "\/apk\/app-standard21-portable.apk",
-            "force_update": false,
-            "sha256": "a71451de471e58628a604566eb7697e51339f9c06ac207c8f58a2ca952745a7c",
-            "size": 13585678,
-            "update_log": "初始导入当前 APK",
-            "release_time": "2025-10-19 13:03:15"
+            "release_time": "2025-10-21",
+            "version_code": 5,
+            "apk_url": "https://yiqilishi.com.cn/apk/releases/v1.4-prod_update.apk",
+            "version_name": "1.4-prod"
         }
     ]
 }

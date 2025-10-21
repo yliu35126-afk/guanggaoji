@@ -87,7 +87,7 @@ class Jiangpin extends Api
                     // 统一图片URL为绝对HTTPS
                     $img = isset($prize['prize_image']) ? (string)$prize['prize_image'] : '';
                     if (!preg_match('/^https?:\/\//i', $img)) {
-                        $img = $img ? cdnurl($img, true) : cdnurl('/assets/img/default_prize.png', true);
+                        $img = $img ? cdnurl($img, true) : cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true);
                     }
                     $prizeData = [
                         'id' => $prize['id'],
@@ -127,7 +127,7 @@ class Jiangpin extends Api
                     // 统一图片URL为绝对HTTPS
                     $mimg = isset($prize['prize_image']) ? (string)$prize['prize_image'] : '';
                     if (!preg_match('/^https?:\/\//i', $mimg)) {
-                        $mimg = $mimg ? cdnurl($mimg, true) : cdnurl('/assets/img/default_prize.png', true);
+                        $mimg = $mimg ? cdnurl($mimg, true) : cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true);
                     }
                     $prizeData = [
                         'id' => $prize['id'],

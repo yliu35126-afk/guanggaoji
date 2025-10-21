@@ -38,42 +38,6 @@ const io = socketIo(server, {
     path: '/socket.io/'
 });
 
-// 获取设备队列状态的API
-app.get('/api/queue-status', (req, res) => {
-    try {
-        const queueStatus = getAllQueueStatus();
-        return res.json({ 
-            success: true, 
-            data: queueStatus,
-            timestamp: new Date().toISOString()
-        });
-    } catch (error) {
-        console.error('❌ 获取队列状态失败:', error);
-        return res.status(500).json({ success: false, message: error.message || 'server error' });
-    }
-});
-
-// 清空设备队列的API（紧急情况使用）
-app.post('/api/clear-device-queue', (req, res) => {
-    try {
-        const { device_id } = req.body || {};
-        if (!device_id) {
-            return res.status(400).json({ success: false, message: '缺少 device_id' });
-        }
-        
-        clearDeviceQueue(device_id);
-        console.log(`🧹 管理员清空设备${device_id}队列`);
-        
-        return res.json({ 
-            success: true, 
-            message: `设备${device_id}队列已清空`
-        });
-    } catch (error) {
-        console.error('❌ 清空设备队列失败:', error);
-        return res.status(500).json({ success: false, message: error.message || 'server error' });
-    }
-});
-
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -93,41 +57,6 @@ app.get('/health', (req, res) => {
         uptime: process.uptime(),
         timestamp: new Date().toISOString()
     });
-});
-
-// 获取在线设备信息 - 给后端管理系统使用
-app.get('/devices', (req, res) => {
-    try {
-        const onlineDevices = [];
-        
-        // 将devices Map转换为数组格式
-        for (const [socketId, deviceInfo] of devices.entries()) {
-            onlineDevices.push({
-                device_id: deviceInfo.device_id,
-                connected_at: deviceInfo.registered_at.toISOString(),
-                last_heartbeat: deviceInfo.last_heartbeat.toISOString(),
-                device_type: deviceInfo.device_type || 'unknown',
-                socket_id: socketId,
-                device_name: deviceInfo.device_name || ''
-            });
-        }
-        
-        res.json({
-            success: true,
-            count: onlineDevices.length,
-            devices: onlineDevices,
-            timestamp: new Date().toISOString()
-        });
-        
-        console.log(`📊 返回在线设备信息: ${onlineDevices.length}台设备`);
-    } catch (error) {
-        console.error('❌ 获取设备信息失败:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message,
-            devices: []
-        });
-    }
 });
 
 // --- 启动时全量预热设备缓存 ---
@@ -208,20 +137,17 @@ async function handleStartLottery(req, res) {
             const preview = await getProfitConfigPreview(cfgId);
             if (preview) {
                 io.to(roomName).emit('config_preview', preview);
-                const supplierCount = (preview.prizes && preview.prizes.supplier && Array.isArray(preview.prizes.supplier.data)) ? preview.prizes.supplier.data.length : 0;
-                const merchantCount = (preview.prizes && preview.prizes.merchant && Array.isArray(preview.prizes.merchant.data)) ? preview.prizes.merchant.data.length : 0;
-                const totalCount = supplierCount + merchantCount;
-                console.log(`📦 已推送分润配置预览（配置ID=${cfgId}，奖品${totalCount}项）到房间 ${roomName}`);
             }
         } catch (e) {
             console.warn('⚠️ 获取分润配置预览失败：', e.message);
         }
 
-        // 将抽奖请求广播到指定设备房间
+        // 将抽奖请求广播到指定设备房间（包含旧客户端别名字段）
         io.to(roomName).emit('lottery_start', {
             device_id,
             config_id: cfgId,
             order_id,
+            orderId: order_id, // 旧Android客户端可能读取该字段
             amount,
             user_id,
             openid,
@@ -247,10 +173,82 @@ io.on('connection', (socket) => {
 
     // 绑定事件处理
     handleSocketEvents(io, socket);
+});
 
-    socket.on('disconnect', (reason) => {
-        console.log(`👋 客户端断开: ${socket.id}，原因: ${reason}`);
-    });
+module.exports = { server, io, preloadDeviceConfigs };
+
+// 获取设备队列状态的API
+app.get('/api/queue-status', (req, res) => {
+    try {
+        const queueStatus = getAllQueueStatus();
+        return res.json({ 
+            success: true, 
+            data: queueStatus,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('❌ 获取队列状态失败:', error);
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
+    }
+});
+
+// 清空设备队列的API（紧急情况使用）
+app.post('/api/clear-device-queue', (req, res) => {
+    try {
+        const { device_id } = req.body || {};
+        if (!device_id) {
+            return res.status(400).json({ success: false, message: '缺少 device_id' });
+        }
+        
+        clearDeviceQueue(device_id);
+        console.log(`🧹 管理员清空设备${device_id}队列`);
+        
+        return res.json({ 
+            success: true, 
+            message: `设备${device_id}队列已清空`
+        });
+    } catch (error) {
+        console.error('❌ 清空设备队列失败:', error);
+        return res.status(500).json({ success: false, message: error.message || 'server error' });
+    }
+});
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// 获取在线设备信息 - 给后端管理系统使用
+app.get('/devices', (req, res) => {
+    try {
+        const onlineDevices = [];
+        
+        // 将devices Map转换为数组格式
+        for (const [socketId, deviceInfo] of devices.entries()) {
+            onlineDevices.push({
+                device_id: deviceInfo.device_id,
+                connected_at: deviceInfo.registered_at.toISOString(),
+                last_heartbeat: deviceInfo.last_heartbeat.toISOString(),
+                device_type: deviceInfo.device_type || 'unknown',
+                socket_id: socketId,
+                device_name: deviceInfo.device_name || ''
+            });
+        }
+        
+        res.json({
+            success: true,
+            count: onlineDevices.length,
+            devices: onlineDevices,
+            timestamp: new Date().toISOString()
+        });
+        
+        console.log(`📊 返回在线设备信息: ${onlineDevices.length}台设备`);
+    } catch (error) {
+        console.error('❌ 获取设备信息失败:', error);
+        res.status(500).json({
+            success: false,
+            error: error.message,
+            devices: []
+        });
+    }
 });
 
 const PORT = config.port;

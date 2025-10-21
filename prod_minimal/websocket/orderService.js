@@ -38,10 +38,11 @@ async function findAvailableOrder(openid, deviceId = null, orderId = null) {
                         );
                         existingOrder = {
                             id: ord.id,
+                            order_id: ord.order_id,
                             order_amount: ord.order_amount,
                             config_id: ord.config_id
                         };
-                        console.log(`🔒 按指定订单锁定: ID=${ord.id}, 金额=${ord.order_amount}元 (原状态=${ord.order_status})`);
+                        console.log(`🔒 按指定订单锁定: ID=${ord.id}, 外部订单号=${ord.order_id}, 金额=${ord.order_amount}元 (原状态=${ord.order_status})`);
                         await connection.commit();
                         return existingOrder;
                     } else {
@@ -64,7 +65,7 @@ async function findAvailableOrder(openid, deviceId = null, orderId = null) {
         
         // 再查找可用订单
         const [rows] = await connection.execute(
-            `SELECT id, order_amount, config_id FROM fa_order 
+            `SELECT id, order_id, order_amount, config_id FROM fa_order 
              WHERE openid = ? 
                AND (device_id = ? OR ? IS NULL) 
                AND pay_status = 'paid' 
@@ -84,7 +85,7 @@ async function findAvailableOrder(openid, deviceId = null, orderId = null) {
                 [Math.floor(Date.now() / 1000), existingOrder.id]
             );
             
-            console.log(`🔒 锁定订单: ID=${existingOrder.id}, 金额=${existingOrder.order_amount}元`);
+            console.log(`🔒 锁定订单: ID=${existingOrder.id}, 外部订单号=${existingOrder.order_id}, 金额=${existingOrder.order_amount}元`);
         }
         
         await connection.commit();
@@ -115,12 +116,12 @@ async function updateOrderStatus(orderId, status, prizeId = 0) {
     }
 }
 
-async function getOrderStatus(orderId) {
+async function getOrderStatus(orderIdOrExternal) {
     const connection = await pool.getConnection();
     try {
         const [rows] = await connection.execute(
-            'SELECT order_status, prize_id FROM fa_order WHERE id = ?',
-            [orderId]
+            'SELECT order_status, prize_id FROM fa_order WHERE (order_id = ? OR id = ?) LIMIT 1',
+            [orderIdOrExternal, orderIdOrExternal]
         );
         
         if (rows.length > 0) {

@@ -5,6 +5,7 @@ namespace app\common\library;
 use think\Db;
 use think\Exception;
 use think\Cache;
+use think\Env;
 
 /**
  * 实时监控服务类
@@ -54,8 +55,12 @@ class RealtimeMonitorService
                 return $cachedData;
             }
             
-            // 通过HTTP请求获取WebSocket服务器状态
-            $websocketUrl = 'https://yiqilishi.com.cn:3001/status';
+            // 优先使用环境变量中的 WS_URL（默认本地），可通过 WS_ALLOW_REMOTE_FALLBACK 控制是否允许远程回退
+            $baseUrl = Env::get('WS_URL', 'http://127.0.0.1:3001');
+            $websocketUrl = rtrim($baseUrl, '/') . '/status';
+            $allowRemoteFallback = Env::get('WS_ALLOW_REMOTE_FALLBACK', false);
+            $remoteBase = Env::get('WS_REMOTE_BASE', 'https://yiqilishi.com.cn:3001');
+            
             $context = stream_context_create([
                 'http' => [
                     'timeout' => 5,
@@ -64,6 +69,16 @@ class RealtimeMonitorService
             ]);
             
             $response = @file_get_contents($websocketUrl, false, $context);
+            
+            // 本地失败且允许远程回退时，尝试远程（HTTP→HTTPS）
+            if ($response === false && $allowRemoteFallback) {
+                $remoteHttp = rtrim(str_replace('https://', 'http://', $remoteBase), '/') . '/status';
+                $response = @file_get_contents($remoteHttp, false, $context);
+                if ($response === false) {
+                    $remoteHttps = rtrim(str_replace('http://', 'https://', $remoteBase), '/') . '/status';
+                    $response = @file_get_contents($remoteHttps, false, $context);
+                }
+            }
             
             if ($response === false) {
                 $status = [
@@ -151,265 +166,86 @@ class RealtimeMonitorService
                 $deviceList[] = [
                     'device_id' => $device['device_id'],
                     'name' => $device['name'],
-                    'location' => $device['location'],
                     'status' => $device['status'],
-                    'online_status' => $onlineStatus,
+                    'location' => $device['location'],
                     'last_access_time' => $lastAccessTime,
-                    'last_access_time_formatted' => $lastAccessTime ? date('Y-m-d H:i:s', $lastAccessTime) : '从未访问',
-                    'offline_duration' => $timeDiff
+                    'online_status' => $onlineStatus,
+                    'createtime' => $device['createtime']
                 ];
             }
             
-            $status = [
-                'total_devices' => count($devices),
-                'online_count' => $onlineCount,
-                'offline_count' => $offlineCount,
-                'unstable_count' => $unstableCount,
-                'online_rate' => count($devices) > 0 ? round($onlineCount / count($devices) * 100, 2) : 0,
-                'device_list' => $deviceList,
+            $result = [
+                'online' => $onlineCount,
+                'offline' => $offlineCount,
+                'unstable' => $unstableCount,
+                'total' => count($devices),
+                'devices' => $deviceList,
                 'last_update' => time()
             ];
             
-            // 缓存数据
-            Cache::set($cacheKey, $status, self::DEVICE_ONLINE_CACHE_TIME);
-            
-            return $status;
+            Cache::set($cacheKey, $result, self::DEVICE_ONLINE_CACHE_TIME);
+            return $result;
         } catch (Exception $e) {
-            throw new Exception('获取设备状态失败: ' . $e->getMessage());
+            return [
+                'online' => 0,
+                'offline' => 0,
+                'unstable' => 0,
+                'total' => 0,
+                'devices' => [],
+                'last_update' => time(),
+                'error' => $e->getMessage()
+            ];
         }
     }
-    
+
     /**
-     * 获取系统性能监控数据
-     * @return array
+     * 系统性能监控（占位实现）
      */
     public static function getSystemPerformance()
     {
         try {
-            $cacheKey = self::CACHE_PREFIX . 'system_performance';
-            $cachedData = Cache::get($cacheKey);
-            
-            if ($cachedData) {
-                return $cachedData;
-            }
-            
-            // 数据库连接数
-            $dbConnections = self::getDatabaseConnections();
-            
-            // 数据库查询性能
-            $dbPerformance = self::getDatabasePerformance();
-            
-            // 缓存使用情况
-            $cacheStats = self::getCacheStats();
-            
-            // 系统负载（简化版）
-            $systemLoad = self::getSystemLoad();
-            
-            $performance = [
-                'database' => [
-                    'connections' => $dbConnections,
-                    'performance' => $dbPerformance
+            return [
+                'cpu_usage' => 0,
+                'memory_usage' => 0,
+                'disk_usage' => 0,
+                'network_io' => [
+                    'in' => 0,
+                    'out' => 0
                 ],
-                'cache' => $cacheStats,
-                'system' => $systemLoad,
-                'last_update' => time()
+                'timestamp' => time()
             ];
-            
-            // 缓存数据
-            Cache::set($cacheKey, $performance, 60); // 1分钟缓存
-            
-            return $performance;
         } catch (Exception $e) {
             return [
-                'database' => ['connections' => 0, 'performance' => []],
-                'cache' => ['status' => 'error'],
-                'system' => ['load' => 0],
-                'last_update' => time(),
+                'cpu_usage' => 0,
+                'memory_usage' => 0,
+                'disk_usage' => 0,
+                'network_io' => [
+                    'in' => 0,
+                    'out' => 0
+                ],
+                'timestamp' => time(),
                 'error' => $e->getMessage()
             ];
         }
     }
-    
+
     /**
-     * 获取业务告警信息
-     * @return array
+     * 业务告警（库存不足、抽奖超时等）
      */
     public static function getBusinessAlerts()
     {
         try {
-            // 获取最近1小时的告警
-            $alerts = Db::name('business_monitor_log')
-                ->where('level', 'in', ['warning', 'error', 'critical'])
-                ->where('createtime', '>', time() - 3600)
-                ->order('createtime DESC')
-                ->limit(10)
-                ->select();
-            
-            // 统计告警级别
-            $alertStats = [
-                'critical' => 0,
-                'error' => 0,
-                'warning' => 0,
-                'info' => 0
-            ];
-            
-            foreach ($alerts as $alert) {
-                if (isset($alertStats[$alert['level']])) {
-                    $alertStats[$alert['level']]++;
-                }
-            }
-            
+            // 占位：后续可聚合 BusinessMonitorService 的多个检查
             return [
-                'recent_alerts' => $alerts,
-                'alert_stats' => $alertStats,
-                'total_alerts' => count($alerts),
-                'last_update' => time()
+                'alerts' => [],
+                'timestamp' => time()
             ];
         } catch (Exception $e) {
             return [
-                'recent_alerts' => [],
-                'alert_stats' => ['critical' => 0, 'error' => 0, 'warning' => 0, 'info' => 0],
-                'total_alerts' => 0,
-                'last_update' => time(),
+                'alerts' => [],
+                'timestamp' => time(),
                 'error' => $e->getMessage()
             ];
-        }
-    }
-    
-    /**
-     * 获取数据库连接数
-     * @return int
-     */
-    private static function getDatabaseConnections()
-    {
-        try {
-            $result = Db::query('SHOW STATUS LIKE "Threads_connected"');
-            return isset($result[0]['Value']) ? (int)$result[0]['Value'] : 0;
-        } catch (Exception $e) {
-            return 0;
-        }
-    }
-    
-    /**
-     * 获取数据库性能指标
-     * @return array
-     */
-    private static function getDatabasePerformance()
-    {
-        try {
-            // 获取慢查询数量
-            $slowQueries = Db::query('SHOW STATUS LIKE "Slow_queries"');
-            $slowQueryCount = isset($slowQueries[0]['Value']) ? (int)$slowQueries[0]['Value'] : 0;
-            
-            // 获取查询缓存命中率
-            $qcacheHits = Db::query('SHOW STATUS LIKE "Qcache_hits"');
-            $qcacheInserts = Db::query('SHOW STATUS LIKE "Qcache_inserts"');
-            
-            $hits = isset($qcacheHits[0]['Value']) ? (int)$qcacheHits[0]['Value'] : 0;
-            $inserts = isset($qcacheInserts[0]['Value']) ? (int)$qcacheInserts[0]['Value'] : 0;
-            $hitRate = ($hits + $inserts) > 0 ? round($hits / ($hits + $inserts) * 100, 2) : 0;
-            
-            return [
-                'slow_queries' => $slowQueryCount,
-                'query_cache_hit_rate' => $hitRate
-            ];
-        } catch (Exception $e) {
-            return [
-                'slow_queries' => 0,
-                'query_cache_hit_rate' => 0
-            ];
-        }
-    }
-    
-    /**
-     * 获取缓存统计信息
-     * @return array
-     */
-    private static function getCacheStats()
-    {
-        try {
-            // 这里简化处理，实际可以根据使用的缓存系统获取详细信息
-            return [
-                'status' => 'active',
-                'hit_rate' => 85.5, // 模拟数据
-                'memory_usage' => '45%' // 模拟数据
-            ];
-        } catch (Exception $e) {
-            return [
-                'status' => 'error',
-                'hit_rate' => 0,
-                'memory_usage' => '0%'
-            ];
-        }
-    }
-    
-    /**
-     * 获取系统负载信息
-     * @return array
-     */
-    private static function getSystemLoad()
-    {
-        try {
-            // Windows系统的简化处理
-            return [
-                'load' => 0.5, // 模拟数据
-                'memory_usage' => '60%', // 模拟数据
-                'disk_usage' => '45%' // 模拟数据
-            ];
-        } catch (Exception $e) {
-            return [
-                'load' => 0,
-                'memory_usage' => '0%',
-                'disk_usage' => '0%'
-            ];
-        }
-    }
-    
-    /**
-     * 清除监控数据缓存
-     * @param string $type 缓存类型，为空则清除所有
-     */
-    public static function clearCache($type = '')
-    {
-        if ($type) {
-            Cache::rm(self::CACHE_PREFIX . $type);
-        } else {
-            // 清除所有监控相关缓存
-            $cacheTypes = ['websocket_status', 'device_status', 'system_performance'];
-            foreach ($cacheTypes as $cacheType) {
-                Cache::rm(self::CACHE_PREFIX . $cacheType);
-            }
-        }
-    }
-    
-    /**
-     * 记录监控事件
-     * @param string $type 事件类型
-     * @param string $level 事件级别
-     * @param string $title 事件标题
-     * @param string $content 事件内容
-     * @param int $relatedId 关联ID
-     * @param string $deviceId 设备ID
-     */
-    public static function recordMonitorEvent($type, $level, $title, $content, $relatedId = 0, $deviceId = '')
-    {
-        try {
-            Db::name('business_monitor_log')->insert([
-                'type' => $type,
-                'level' => $level,
-                'title' => $title,
-                'content' => $content,
-                'related_id' => $relatedId,
-                'device_id' => $deviceId,
-                'status' => 0, // 未处理
-                'createtime' => time()
-            ]);
-            
-            // 清除相关缓存
-            self::clearCache();
-        } catch (Exception $e) {
-            // 记录失败不影响主流程
-            error_log('记录监控事件失败: ' . $e->getMessage());
         }
     }
 }

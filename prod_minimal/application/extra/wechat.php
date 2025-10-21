@@ -21,8 +21,8 @@ return array (
     'mch_id' => '1726343561',
     'key' => 'L20250911SuccessForever123456789',
     // 证书路径使用 .env 中的 wechat.cert_path / wechat.key_path；Windows 推荐正斜杠
-    'cert_path' => Env::get('wechat.cert_path', 'F:/fuwuqi09-26/extracted/backend/prod_minimal/cert/apiclient_cert.pem'),
-    'key_path' => Env::get('wechat.key_path', 'F:/fuwuqi09-26/extracted/backend/prod_minimal/cert/apiclient_key.pem'),
+    'cert_path' => Env::get('wechat.cert_path', ROOT_PATH . 'cert/apiclient_cert.pem'),
+    'key_path' => Env::get('wechat.key_path', ROOT_PATH . 'cert/apiclient_key.pem'),
     'serial_no' => '',
     'apiv3_key' => '',
     'transfer_mode' => 'confirm_v3',

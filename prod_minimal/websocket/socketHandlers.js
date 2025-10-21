@@ -358,6 +358,7 @@ function handleSocketEvents(io, socket) {
                 user_name,
                 user_phone,
                 order_id: saveResult.order_id,
+                orderId: saveResult.order_id, // 兼容旧Android客户端字段
                 order_amount: orderAmount,
                 config_id: configToSend,
                 timestamp: new Date().toISOString()

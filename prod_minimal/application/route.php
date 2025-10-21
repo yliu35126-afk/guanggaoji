@@ -31,13 +31,13 @@ Route::get('qrcode/getDeviceQr', 'api/Qrcode/getDeviceQr');
 if (function_exists('config') && config('app_debug') === true) {
     Route::get('api/minicode/test', 'api/MiniQrcode/test');
 }
-Route::post('api/minicode/generate', 'api/MiniQrcode/generate');
+Route::rule('api/minicode/generate', 'api/MiniQrcode/generate', 'GET|POST');
 
 // 兼容无 /api/ 前缀的访问（minicode/test 仅调试模式）
 if (function_exists('config') && config('app_debug') === true) {
     Route::get('minicode/test', 'api/MiniQrcode/test');
 }
-Route::post('minicode/generate', 'api/MiniQrcode/generate');
+Route::rule('minicode/generate', 'api/MiniQrcode/generate', 'GET|POST');
 
 // 微信绑定选择器直达API（免登录，避免 admin 干扰）
 Route::get('qrbind/list', 'api/QrBind/listWechatUsers');

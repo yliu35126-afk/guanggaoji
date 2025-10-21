@@ -15,7 +15,7 @@ foreach ($candidates as $dir) {
 function respondNotFound(string $msg = 'File not found.', bool $html = false): void {
     http_response_code(404);
     if ($html) {
-        echo '<!doctype html><html><head><meta charset="utf-8"><title>异起趣玩 · 下载中心</title><style>body{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;margin:0;background:#0f172a;color:#0b1020} .wrap{max-width:920px;margin:0 auto;padding:40px 20px} .card{background:#fff;border-radius:16px;box-shadow:0 10px 25px rgba(2,6,23,.15);padding:24px} h1{font-size:24px;margin:0 0 12px;color:#fff} .sub{color:#cbd5e1;margin-bottom:16px} .msg{font-size:16px;color:#0f172a}</style></head><body><div class="wrap"><h1>异起趣玩 · 下载中心</h1><div class="sub">很抱歉，当前暂不可用</div><div class="card"><div class="msg">' . htmlspecialchars($msg) . '</div></div></div></body></html>';
+        echo '<!doctype html><html><head><meta charset="utf-8"><title>异起趣玩 · 下载中心</title><style>body{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;margin:0;background:#0f172a;color:#0b1020} .wrap{max-width:920px;margin:0 auto;padding:40px 20px} .card{background:#fff;border-radius:16px;box-shadow:0 10px 25px rgba(2,6,23,.15);padding:24px} h1{font-size:24px;margin:0 0 12px;color:#fff} .sub{color:#cbd5e1;margin-bottom:16px} .msg{font-size:16px;color:#0f172a}</style></head><body><div class="wrap"><h1>异起趣玩 · 下载中心</h1><div class="sub">很抱歉，当前暂不可用</div><div class="card"><div class="msg>' . htmlspecialchars($msg) . '</div></div></div></body></html>';
     } else {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['success' => false, 'message' => $msg], JSON_UNESCAPED_UNICODE);
@@ -49,16 +49,21 @@ if ($channel) {
 }
 
 if ($fileParam !== '' && $download) {
-    $safeName = basename($fileParam);
-    $candidate = $apkDir . DIRECTORY_SEPARATOR . $safeName;
+    // 支持子目录（仅允许 releases/ 之下）或根目录文件名
+    $rel = ltrim(str_replace('\\', '/', $fileParam), '/');
+    if (strpos($rel, 'releases/') === 0) {
+        $candidate = $apkDir . DIRECTORY_SEPARATOR . $rel;
+    } else {
+        $candidate = $apkDir . DIRECTORY_SEPARATOR . basename($rel);
+    }
     if (!is_file($candidate)) {
-        respondNotFound('指定的文件不存在：' . $safeName);
+        respondNotFound('指定的文件不存在：' . $rel);
     }
     $targetFile = realpath($candidate);
     $filename = basename($targetFile);
     header('Content-Type: application/vnd.android.package-archive');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
-    header('Content-Length: ' . filesize($targetFile));
+    header('Content-Length: ' . (int)(filesize($targetFile) ?: 0));
     header('Cache-Control: no-cache');
     $fp = fopen($targetFile, 'rb');
     if (!$fp) { respondNotFound('文件打开失败：' . $filename); }
@@ -91,23 +96,24 @@ function parseVersion(string $name): string {
 }
 
 function pickRecommended(array $files): string {
+    // 返回完整路径，避免 releases 目录下的文件被错误拼接
     $prefer = ['xianshang','portable','bendi'];
     foreach ($prefer as $ch) {
         foreach ($files as $p) {
             $n = strtolower(basename($p));
-            if (strpos($n, $ch) !== false && stripos($n, 'debug') === false) return basename($p);
+            if (strpos($n, $ch) !== false && stripos($n, 'debug') === false) return $p;
         }
     }
     foreach ($files as $p) {
-        if (stripos(basename($p), 'debug') === false) return basename($p);
+        if (stripos(basename($p), 'debug') === false) return $p;
     }
-    return basename($files[0]);
+    return $files[0];
 }
 
-$recommendedName = pickRecommended($files);
-$recommendedPath = $apkDir . DIRECTORY_SEPARATOR . $recommendedName;
-$recommendedSize = fmtSize(filesize($recommendedPath));
-$recommendedTime = date('Y-m-d H:i', filemtime($recommendedPath));
+$recommendedPath = pickRecommended($files);
+$recommendedName = basename($recommendedPath);
+$recommendedSize = fmtSize((int)(@filesize($recommendedPath) ?: 0));
+$recommendedTime = date('Y-m-d H:i', @filemtime($recommendedPath) ?: time());
 $recommendedChannel = cleanChannel($recommendedName);
 $recommendedVersion = parseVersion($recommendedName);
 
@@ -132,8 +138,8 @@ if ($recommendedFromManifest) {
     if (is_file($latestLocal)) {
         $recommendedName = 'latest/update.apk';
         $recommendedPath = $latestLocal;
-        $recommendedSize = fmtSize(filesize($latestLocal));
-        $recommendedTime = $recommendedFromManifest['release_time'] ?? date('Y-m-d H:i', filemtime($latestLocal));
+        $recommendedSize = fmtSize((int)(@filesize($latestLocal) ?: 0));
+        $recommendedTime = $recommendedFromManifest['release_time'] ?? date('Y-m-d H:i', @filemtime($latestLocal) ?: time());
     }
 }
 $directUrl = $scheme . $host . '/apk/latest/update.apk';
@@ -222,6 +228,11 @@ $title = '异起趣玩 · 下载中心';
         </thead>
         <tbody>
         <?php foreach ($files as $path): $name = basename($path); $ch = cleanChannel($name); $rel = (strpos($path, $apkDir . DIRECTORY_SEPARATOR . 'releases') === 0) ? ('apk/releases/' . basename($path)) : ('apk/' . basename($path)); ?>
+          <tr>
+            <td class="name"><?= htmlspecialchars($name) ?></td>
+            <td><?= htmlspecialchars($ch) ?></td>
+            <td><?= htmlspecialchars(fmtSize((int)(@filesize($path) ?: 0))) ?></td>
+            <td><?= htmlspecialchars(date('Y-m-d H:i', @filemtime($path) ?: time())) ?></td>
             <td>
               <a href="<?= htmlspecialchars($rel) ?>">下载</a>
             </td>

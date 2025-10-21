@@ -449,10 +449,10 @@ class Prizeapi extends Api
                 if (intval($row['status']) !== 1) { continue; }
                 if (!empty($row['profit_config_id']) && intval($row['profit_config_id']) !== intval($config_id)) { continue; }
                 // 合并数据库真实字段
-                if (!isset($item['name']) || trim((string)$item['name']) === '') { $item['name'] = (string)($row['prize_name'] ?? ''); }
-                if ((empty($item['image']) && empty($item['pic_url']) && empty($item['prize_image'])) && !empty($row['prize_image'])) { $item['image'] = (string)$row['prize_image']; }
-                if (!isset($item['original_price']) || $item['original_price'] === '0.00') { $item['original_price'] = isset($row['original_price']) ? (string)$row['original_price'] : '0.00'; }
-                if (!isset($item['activity_price']) || $item['activity_price'] === '0.00') { $item['activity_price'] = isset($row['activity_price']) ? (string)$row['activity_price'] : '0.00'; }
+                $item['name'] = (string)($row['prize_name'] ?? (isset($item['name']) ? (string)$item['name'] : ''));
+                $item['image'] = !empty($row['prize_image']) ? (string)$row['prize_image'] : (isset($item['image']) ? (string)$item['image'] : ((isset($item['pic_url']) ? (string)$item['pic_url'] : (isset($item['prize_image']) ? (string)$item['prize_image'] : ''))));
+                $item['original_price'] = isset($row['original_price']) ? sprintf('%.2f', floatval($row['original_price'])) : (isset($item['original_price']) ? sprintf('%.2f', floatval($item['original_price'])) : '0.00');
+                $item['activity_price'] = isset($row['activity_price']) ? sprintf('%.2f', floatval($row['activity_price'])) : (isset($item['activity_price']) ? sprintf('%.2f', floatval($item['activity_price'])) : '0.00');
                 if (!isset($item['stock_quantity'])) { $item['stock_quantity'] = isset($row['stock_quantity']) ? intval($row['stock_quantity']) : 0; }
                 $item['type'] = 'merchant';
                 $valid[] = $item;

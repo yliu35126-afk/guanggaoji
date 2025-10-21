@@ -1,15 +1,36 @@
 <?php
-// Simple router for PHP built-in server to support PATH_INFO style like
-// /gWRGDVqZTd.php/index/login and fallback to index.php routing.
+// Combined router: keep PATH_INFO routing for ThinkPHP AND enforce UTF-8 for static assets
+// Start with: php -S 127.0.0.1:18000 -t <docroot> router.php
 
 $docRoot = __DIR__;
 $uri     = $_SERVER['REQUEST_URI'] ?? '/';
 $path    = parse_url($uri, PHP_URL_PATH) ?? '/';
 
-// Serve existing files directly
+// If requesting an existing file, serve static with UTF-8 charset for text assets
 $fsPath = realpath($docRoot . $path);
 if ($path !== '/' && $fsPath && strpos($fsPath, $docRoot) === 0 && is_file($fsPath)) {
-    return false; // Let the built-in server handle static or direct php files
+    $ext = strtolower(pathinfo($fsPath, PATHINFO_EXTENSION));
+    switch ($ext) {
+        case 'js':
+            header('Content-Type: application/javascript; charset=UTF-8');
+            readfile($fsPath);
+            return true;
+        case 'css':
+            header('Content-Type: text/css; charset=UTF-8');
+            readfile($fsPath);
+            return true;
+        case 'json':
+            header('Content-Type: application/json; charset=UTF-8');
+            readfile($fsPath);
+            return true;
+        case 'txt':
+            header('Content-Type: text/plain; charset=UTF-8');
+            readfile($fsPath);
+            return true;
+        default:
+            // Let built-in server handle other static or direct php files
+            return false;
+    }
 }
 
 // Handle admin entry with PATH_INFO: /gWRGDVqZTd.php/...

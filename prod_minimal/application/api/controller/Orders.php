@@ -442,7 +442,7 @@ class Orders extends Api
         }
 
         // 缺省返回统一默认图（绝对HTTPS地址）
-        return cdnurl('/assets/img/default_prize.png', true);
+        return cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true);
     }
 
     /**

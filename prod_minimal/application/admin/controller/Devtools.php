@@ -98,7 +98,7 @@ class Devtools extends Backend
         }
         // 图片复用标志与默认图片
         $useFallbackImages = intval($this->request->param('use_fallback_images', 0)) ? true : false;
-        $imageParam = (string)$this->request->param('image', '/assets/img/default_prize.png');
+        $imageParam = (string)$this->request->param('image', '/assets/fallback_prizes/fallback_prize_01.png');
 
         // 可选：供应商名称列表（仅在未指定 supplier_id 时使用）
         $supplierNamesParam = trim((string)$this->request->param('suppliers', 'A121212,琳宝,A333333,奖品供应商测试01'));

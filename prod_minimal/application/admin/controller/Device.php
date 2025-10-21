@@ -736,12 +736,14 @@ class Device extends Backend
     public function online_status()
     {
         try {
-            // 先尝试本地WebSocket汇总服务
+            // 先尝试本地WebSocket汇总服务（支持从环境变量读取）
             $online_devices = [];
             if (function_exists('curl_init')) {
                 try {
+                    $localBase = \think\Env::get('WS_URL', 'http://127.0.0.1:3001');
+                    $localUrl = rtrim($localBase, '/') . '/devices';
                     $ch = curl_init();
-                    curl_setopt($ch, CURLOPT_URL, 'http://127.0.0.1:3001/devices');
+                    curl_setopt($ch, CURLOPT_URL, $localUrl);
                     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                     curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
@@ -763,12 +765,15 @@ class Device extends Backend
                 } catch (\Exception $e) { /* ignore */ }
             }
 
-            // 若本地未获取到数据，回退到远程服务（优先尝试HTTP，其次HTTPS）
-            if (empty($online_devices) && function_exists('curl_init')) {
+            // 若本地未获取到数据，且允许远程回退时，回退到远程服务（优先HTTP，其次HTTPS）
+            $allowRemoteFallback = \think\Env::get('WS_ALLOW_REMOTE_FALLBACK', false);
+            $remoteBase = \think\Env::get('WS_REMOTE_BASE', 'https://yiqilishi.com.cn:3001');
+            if (empty($online_devices) && function_exists('curl_init') && $allowRemoteFallback) {
                 // 1) 远程HTTP
                 try {
+                    $remoteHttp = rtrim(str_replace('https://', 'http://', $remoteBase), '/') . '/devices';
                     $ch = curl_init();
-                    curl_setopt($ch, CURLOPT_URL, 'http://yiqilishi.com.cn:3001/devices');
+                    curl_setopt($ch, CURLOPT_URL, $remoteHttp);
                     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                     curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
@@ -792,8 +797,9 @@ class Device extends Backend
                 // 2) 若HTTP仍无结果，尝试HTTPS（某些环境启用TLS）
                 if (empty($online_devices)) {
                     try {
+                        $remoteHttps = rtrim(str_replace('http://', 'https://', $remoteBase), '/') . '/devices';
                         $ch = curl_init();
-                        curl_setopt($ch, CURLOPT_URL, 'https://yiqilishi.com.cn:3001/devices');
+                        curl_setopt($ch, CURLOPT_URL, $remoteHttps);
                         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                         curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
@@ -1105,7 +1111,8 @@ class Device extends Backend
             // 生成或获取设备小程序码（异步处理，避免阻塞页面加载）
             $qrcodeUrl = null;
             $existingQrcode = Db::name('device')->where('device_id', $row['device_id'])->value('qrcode_url');
-            if ($existingQrcode && stripos($existingQrcode, 'http') === 0) {
+            // 放宽判定：支持相对路径与绝对URL，视图层使用 cdnurl 构建完整地址
+            if ($existingQrcode) {
                 $qrcodeUrl = $existingQrcode;
             } else {
                 // 如果没有二维码，先显示占位符，后续可通过AJAX异步生成
@@ -1573,7 +1580,8 @@ class Device extends Backend
         try {
             // 先查看数据库是否已有小程序码
             $qrcode_url = Db::name('device')->where('device_id', $device_id)->value('qrcode_url');
-            if ($qrcode_url && stripos($qrcode_url, 'http') === 0) {
+            // 放宽判定：存储的相对路径也视为有效，调用方可用 cdnurl 拼接
+            if ($qrcode_url) {
                 return $qrcode_url;
             }
             

@@ -38,11 +38,15 @@ class MiniQrcode extends Api
      */
     public function generate()
     {
-        $device_code = $this->request->post('device_code');
-        $scene = $this->request->post('scene', $device_code ?: 'DEMO');
-        $width = intval($this->request->post('width', 430));
-        $isHyaline = (bool)$this->request->post('is_hyaline', false);
-        $page = $this->request->post('page', ''); // 可选：指定小程序页面路径
+        $device_code = $this->request->param('device_code', null);
+        if (!$device_code) {
+            // 兼容别名参数：device 或 d
+            $device_code = $this->request->param('device', null) ?: $this->request->param('d', null);
+        }
+        $scene = $this->request->param('scene', $device_code ?: 'DEMO');
+        $width = intval($this->request->param('width', 430));
+        $isHyaline = (bool)$this->request->param('is_hyaline', false);
+        $page = $this->request->param('page', ''); // 可选：指定小程序页面路径
         
         if (!$device_code) {
             $this->error('缺少设备码参数');
