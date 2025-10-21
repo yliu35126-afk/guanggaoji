@@ -5,6 +5,9 @@ import { DEFAULT_LOTTERY_AMOUNT } from '../../utils/defaults';
 const envConfig = require('../../config/environment.js');
 const request = require('../../utils/request.js');
 
+// 统一日志项结构类型，避免 string[] 与对象混用
+type LogEntry = { time: string; message: string };
+
 Page({
   data: {
     // 支付相关信息
@@ -17,6 +20,7 @@ Page({
     userId: '',
     openid: '',
     userSocketId: '', // Socket.IO会话ID（sid），用于点对点消息
+    consistentUserId: '', // 统一用户标识（与 userSocketId/userId 兜底匹配）
     
     // 分享弹窗控制
     showShareModal: false,
@@ -56,7 +60,9 @@ Page({
     startTime: 0,           // 游戏开始时间
     
     // 日志相关
-    logMessages: [] as string[],  // 日志消息
+    logMessages: [] as LogEntry[],  // 日志消息（对象数组）
+    messageLogs: [] as LogEntry[],  // 兼容WXML绑定的日志字段（对象数组）
+    scrollTop: 0,                 // 日志滚动位置
 
     // 抽奖重试与守护
     lastLotterySentAt: 0,        // 最近一次发送 start_lottery 的时间戳
@@ -137,7 +143,6 @@ Page({
       return; // 不再默认使用 DEV_TEST_DEFAULT
     }
     console.log('✅ 最终设备码:', deviceCode);
-    this.deviceCode = deviceCode;
     
     console.log('调试设备码获取:');
     console.log('- app.globalData.currentDeviceCode:', app.globalData.currentDeviceCode);
@@ -218,6 +223,13 @@ Page({
   async startLottery() {
     console.log('🎮 点击抽奖按钮 - 开始第一步');
     
+    // 若已收到自动启动事件且当前抽奖未结束，则拦截重复启动
+    if (this.data.receivedStartEvent && !this.data.isLotteryFinished) {
+      wx.showToast({ title: '抽奖进行中，请稍候结果', icon: 'none' });
+      this.addLog('⛔ 已在抽奖中，拦截二次启动');
+      return;
+    }
+
     // 检查设备码
     if (!this.data.deviceCode) {
       console.log('❌ 设备码为空，无法开始抽奖');
@@ -1218,6 +1230,11 @@ Page({
 
   // 发送启动抽奖消息
   sendStartLottery() {
+    // 避免重复发送：已发送或已收到自动启动事件时不再重复
+    if (this.data.hasSentStart || this.data.receivedStartEvent) {
+      this.addLog('⛔ 已存在启动状态，跳过重复发送');
+      return;
+    }
     // 使用一致的用户ID：优先使用已保存的consistentUserId，确保与user_join时相同
     const consistentUserId = this.data.consistentUserId || this.data.userSocketId || this.data.userId;
     
@@ -1246,8 +1263,35 @@ Page({
     });
     this.addLog('已发送抽奖指令，进入等待结果状态');
 
+    // 标记本次启动已发送，避免重复
+    this.setData({ hasSentStart: true, waitingToStart: false });
+
     this.sendSocketIOEvent('start_lottery', lotteryMessage);
     this.addLog(`发送启动抽奖请求 - 设备: ${this.data.deviceCode}, 用户: ${this.data.userId}, OpenID: ${this.data.openid ? this.data.openid.substr(0, 8) + '...' : '未获取'}, 配置ID: ${lotteryMessage.config_id}`);
+
+    // 基于环境配置的硬性超时开关
+    if (envConfig && envConfig.HARD_TIMEOUT_ENABLED === true) {
+      const timeoutMs = Number(envConfig.HARD_TIMEOUT_MS || 15000);
+      try { if (this.data.gameTimer) { clearTimeout(this.data.gameTimer); } } catch (_) {}
+      const timer = setTimeout(() => {
+        if (!this.data.isLotteryFinished) {
+          wx.showModal({
+            title: '设备未响应',
+            content: '设备可能离线或未返回结果，请稍后再试或联系工作人员。',
+            showCancel: false,
+            confirmText: '知道了'
+          });
+          this.addLog(`⚠️ 设备未响应（硬性超时 ${timeoutMs}ms）`);
+        }
+      }, timeoutMs);
+      this.setData({ gameTimer: timer });
+      this.addLog(`⏳ 已启用硬性超时：${timeoutMs}ms`);
+    } else {
+      // 取消硬性超时：保持等待界面，自动重连直到设备返回结果
+      try { if (this.data.gameTimer) { clearTimeout(this.data.gameTimer); } } catch (_) {}
+      this.setData({ gameTimer: null });
+      this.addLog('⏳ 正在等待设备结果（不设硬性超时），弱网自动重连');
+    }
   },
 
   /**
@@ -1527,15 +1571,37 @@ Page({
       console.warn('处理进度更新异常', e);
     }
   },
+
+  // 用户手动取消等待（不强制弹窗，提供用户选择）
+  onCancelWaiting() {
+    try { if (this.data.gameTimer) { clearTimeout(this.data.gameTimer); } } catch (_) {}
+    this.setData({
+      showLotteryLoading: false,
+      gameStatusText: '已取消等待，可稍后再试',
+      waitingToStart: false
+    });
+    try { this.data.socketTask?.close?.(); } catch (_) {}
+    wx.showToast({ title: '已取消等待', icon: 'none' });
+    this.addLog('❕ 用户取消等待，稍后再试');
+  },
   
   // 处理抽奖结果
   handleLotteryResult(data: any) {
-    // 仅在用户已发起或已收到设备启动事件后处理结果，避免“未启动就显示结果”
+    // 处理发起状态；若未标记启动但结果属于当前订单，则兜底接受
     const started = !!(this.data.hasSentStart || this.data.receivedStartEvent);
-    if (!started) {
-      console.log('⚠️ 抽奖未启动但收到结果，忽略:', data);
-      this.addLog('⚠️ 未启动即收到结果，已忽略');
+    const belongsToCurrent = !!(data && (
+      String(data.order_id || data.orderId || '') === String(this.data.orderId || '') ||
+      (data.openid && String(data.openid) === String(this.data.openid || '')) ||
+      (data.user_id && String(data.user_id) === String(this.data.consistentUserId || this.data.userSocketId || this.data.userId || ''))
+    ));
+    if (!started && !belongsToCurrent) {
+      console.log('⚠️ 抽奖未启动且非本订单结果，忽略:', data);
+      this.addLog('⚠️ 非本次抽奖结果，已忽略');
       return;
+    }
+    if (!started && belongsToCurrent) {
+      this.addLog('✅ 接受属于本订单的结果（兜底）');
+      this.setData({ receivedStartEvent: true, lastStartEventTs: Date.now() });
     }
 
     // 基于启动事件的最小延迟，防止“指令刚发出就弹结果”
@@ -1557,13 +1623,14 @@ Page({
       return;
     }
 
-    // 必须包含奖品信息才显示中奖弹窗
-    const hasPrizeInfo = !!(data && (data.prize || data.prize_info || data.prize_name));
-    if (!hasPrizeInfo) {
-      console.log('⚠️ 抽奖结果缺少奖品信息，忽略显示');
-      this.addLog('⚠️ 结果缺少奖品信息，等待设备数据');
-      return;
+    // 仅对中奖结果尝试使用奖品信息；未中奖可无奖品信息
+    // 结果到达，清除超时守护
+    if (this.data.gameTimer) {
+      try { clearTimeout(this.data.gameTimer); } catch (_) {}
+      this.setData({ gameTimer: null });
     }
+
+    // 仅对中奖结果尝试使用奖品信息；未中奖可无奖品信息
 
     // 设备异常记录：lottery_record_id 以 ERROR_ 开头一律按失败处理
     try {
@@ -1741,12 +1808,17 @@ Page({
     // 优先使用统一嵌套 prize，其次回退 prize_info
     const prize = data.prize || data.prize_info;
     if (prize) {
-      const imageUrl = resolveImageUrl(prize.image, prize.id || prize.name);
-      const valueStr = (prize.activity_price || prize.price) ? `¥${Number(prize.activity_price || prize.price).toFixed(2)}` : '';
+      // 兼容不同后端字段：name / prize_name；image / prize_image / pic_url
+      const prizeName = prize.name || prize.prize_name || data.prize_name || (data.prize_info && (data.prize_info.name || data.prize_info.prize_name)) || '';
+      const imageSrc = prize.image || prize.prize_image || prize.pic_url || data.prize_image || '';
+      const imageUrl = resolveImageUrl(imageSrc, prize.id || prizeName);
+      // 价格优先级：后端映射的 price（通常为原价）→ original_price → activity_price；value 不带“¥”
+      const rawPrice = prize.price || prize.original_price || prize.activity_price;
+      const valueStr = rawPrice ? `${Number(rawPrice).toFixed(2)}` : '';
       winResult = {
         ...data,
-        prize_name: prize.name,
-        description: `恭喜您抽中了奖品：${prize.name}`,
+        prize_name: prizeName,
+        description: `恭喜您抽中了奖品：${prizeName}`,
         image: imageUrl,
         value: valueStr,
         id: prize.id,
@@ -1973,6 +2045,7 @@ Page({
   // 清空日志
   clearLogs() {
     this.setData({
+      logMessages: [],
       messageLogs: [],
       scrollTop: 0
     });

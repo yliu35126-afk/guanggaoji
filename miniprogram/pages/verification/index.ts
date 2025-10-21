@@ -120,7 +120,16 @@ Page({
           console.log('Role updated:', { roleText, isAdmin, isMerchant, isSupplier });
           this.setData({ roleText, requiresPin: isMerchant, isAdmin, isMerchant, isSupplier });
         } else {
-          this.setData({ roleText: '身份获取失败' });
+          // 兼容后端业务错误（HTTP 200 但表示未绑定/未找到）
+          const msg = String(resp.msg || '');
+          const codeVal = (resp.code !== undefined && resp.code !== null) ? resp.code : resp.data;
+          const isUnbound = msg.includes('未找到绑定的后台用户') || codeVal === 404 || codeVal === '404';
+          if (isUnbound) {
+            console.warn('fetchRole: 未绑定后台用户，按普通用户处理 (openid=', openid, ')');
+            this.setData({ roleText: '普通用户', requiresPin: false, isAdmin: false, isMerchant: false, isSupplier: false });
+          } else {
+            this.setData({ roleText: '身份获取失败' });
+          }
           console.error('fetchRole failed:', resp);
         }
       },

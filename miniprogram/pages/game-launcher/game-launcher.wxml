@@ -348,5 +348,10 @@
       <view class="loading-title">🎊✨正在抽奖中...</view>
       <view class="loading-subtitle">请稍候，好运即将揭晓</view>
     </view>
+
+    <!-- 操作按钮：取消等待 / 稍后再试 -->
+    <view class="lottery-actions">
+      <button class="cancel-wait-btn" bindtap="onCancelWaiting">取消等待 / 稍后再试</button>
+    </view>
   </view>
 </view>

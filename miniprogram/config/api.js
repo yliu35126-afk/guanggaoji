@@ -33,9 +33,9 @@ const config = {
   // 可定制占位图（如设置为 '/assets/img/placeholder/prize.png' 或 CDN 完整地址）
   placeholders: {
     // 统一站内占位图：保持与后端当前占位图一致
-    // 后端控制器使用 cdnurl('/assets/img/default_prize.png', true)
-    // 若后续迁移到 /assets/fallback_prizes/，只需改此处
-    prizeImage: '/assets/img/default_prize.png'
+    // 后端控制器使用 cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true)
+    // 若后续需要切换，只需改此处
+    prizeImage: '/assets/fallback_prizes/fallback_prize_01.png'
   },
   // 统一资源URL规范化（修复 10.0.2.2/localhost/局域网 域名在微信环境不可达的问题）
   normalizeUrl: function(u) {

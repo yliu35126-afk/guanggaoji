@@ -1,9 +1,41 @@
 // utils/request.js
 const config = require('../config/api.js');
 
+// 路径净化：修正 /api.php/api -> /api/，并确保末尾斜杠
+function sanitizeBaseUrl(u) {
+  let s = String(u || '');
+  s = s.replace(/\/api\.php\/api\/?/i, '/api/');
+  if (!/\/$/.test(s)) s += '/';
+  return s;
+}
+
+// 切换 /index.php/api/ 与 /api/ 作为备用基址
+function toggleApiBase(base) {
+  const b = sanitizeBaseUrl(base);
+  if (b.includes('/index.php/api/')) {
+    return b.replace('/index.php/api/', '/api/');
+  }
+  if (b.includes('/api/')) {
+    return b.replace('/api/', '/index.php/api/');
+  }
+  // 默认追加 index.php/api/
+  return (b.endsWith('/') ? b : (b + '/')) + 'index.php/api/';
+}
+
+// 拼接URL，避免重复斜杠与错误前缀
+function joinUrl(base, path) {
+  const b = sanitizeBaseUrl(base).replace(/\/$/, '/');
+  let p = String(path || '');
+  p = p.replace(/^\/+/, '');
+  // 若调用方误传入以 /api.php/api 开头的局部路径，进行净化
+  p = p.replace(/^api\.php\/api\//i, 'api/');
+  return `${b}${p}`;
+}
+
 class Request {
   constructor() {
-    this.baseUrl = config.apiUrl;  // 修改为使用apiUrl
+    // 修改为使用 apiUrl，并进行路径净化
+    this.baseUrl = sanitizeBaseUrl(config.apiUrl);
   }
   
   // 通用请求方法
@@ -40,8 +72,10 @@ class Request {
         });
       }
       
+      const currentBase = sanitizeBaseUrl(options && options._baseOverride ? options._baseOverride : this.baseUrl);
+      
       wx.request({
-        url: `${this.baseUrl}${url}`,
+        url: joinUrl(currentBase, url),
         method,
         data,
         header,
@@ -52,18 +86,28 @@ class Request {
           
           const { data: responseData } = response;
           
+          // 自动回退：接口不存在或后端入口不匹配时，切换基址重试一次
+          const shouldRetryByStatus = (response.statusCode === 404 || response.statusCode === 500);
+          const alreadyRetried = options && options._retry;
+          if (shouldRetryByStatus && !alreadyRetried) {
+            const altBase = toggleApiBase(currentBase);
+            const retryOptions = { ...options, _retry: true, _baseOverride: altBase };
+            this.request(retryOptions).then(resolve).catch(reject);
+            return;
+          }
+          
           // 增强错误处理
           if (response.statusCode === 401) {
             // token 失效：清理并尝试一次静默登录后重试（仅重试一次）
             this.handleTokenExpired();
             const app = getApp ? getApp() : null;
-            const alreadyRetried = options && options._retry;
-            if (app && typeof app.ensureLogin === 'function' && !alreadyRetried) {
+            const alreadyRetried401 = options && options._retry401;
+            if (app && typeof app.ensureLogin === 'function' && !alreadyRetried401) {
               (async () => {
                 try {
                   const ok = await app.ensureLogin();
                   if (ok) {
-                    const retryOptions = { ...options, _retry: true };
+                    const retryOptions = { ...options, _retry401: true };
                     // 保持与首次相同的 loading 体验
                     this.request(retryOptions).then(resolve).catch(reject);
                   } else {
@@ -109,13 +153,13 @@ class Request {
             // 业务侧 token 过期：清理并尝试一次静默登录后重试（仅重试一次）
             this.handleTokenExpired();
             const app = getApp ? getApp() : null;
-            const alreadyRetried = options && options._retry;
-            if (app && typeof app.ensureLogin === 'function' && !alreadyRetried) {
+            const alreadyRetriedBiz401 = options && options._retryBiz401;
+            if (app && typeof app.ensureLogin === 'function' && !alreadyRetriedBiz401) {
               (async () => {
                 try {
                   const ok = await app.ensureLogin();
                   if (ok) {
-                    const retryOptions = { ...options, _retry: true };
+                    const retryOptions = { ...options, _retryBiz401: true };
                     this.request(retryOptions).then(resolve).catch(reject);
                   } else {
                     wx.showToast({ title: '请先登录', icon: 'none' });
@@ -173,6 +217,14 @@ class Request {
             } else if (error.errMsg.includes('fail')) {
               errorMsg = '网络连接失败';
             } else if (error.errMsg.includes('404')) {
+              // 自动回退一次
+              const alreadyRetried = options && options._retry;
+              if (!alreadyRetried) {
+                const altBase = toggleApiBase(currentBase);
+                const retryOptions = { ...options, _retry: true, _baseOverride: altBase };
+                this.request(retryOptions).then(resolve).catch(reject);
+                return;
+              }
               errorMsg = '接口不存在';
             }
           }

@@ -301,7 +301,6 @@ App<IAppOption>({
 
     const socketTask = wx.connectSocket({
       url: wsUrl,
-      protocols: ['websocket'],
       success: () => {
         console.log('WebSocket连接请求发送成功');
         // 设置连接超时（10秒）
@@ -481,7 +480,7 @@ App<IAppOption>({
             console.log('抽奖等待中发生断开，启动自动重连');
             this.reconnectWebSocket(deviceCode, 0);
           } else {
-            wx.showToast({ title: '设备连接已断开', icon: 'none', duration: 3000 });
+            console.log('设备连接已断开（静默）');
           }
         }
       });

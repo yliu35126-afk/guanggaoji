@@ -1,16 +1,19 @@
 // 🎯 三端统一环境配置（线上 / localhost / 局域网）
 // 本地模式：允许走 localhost/局域网，不强制线上
 const FORCE_ONLINE = true;
-
+// 是否启用硬性超时（用于弱网/设备不稳定场景可关闭）
+const HARD_TIMEOUT_ENABLED = false;
+// 硬性超时时间（毫秒），仅在启用时生效
+const HARD_TIMEOUT_MS = 15000;
 // 缓存键名
 const KEY_ENV_MODE = 'API_ENV_MODE';
 const KEY_ENV_LAN_IP = 'API_LAN_IP';
-
 // 环境预设
 const envs = {
   online: {
     name: '线上环境',
-    websocketUrl: 'wss://yiqilishi.com.cn:3001/socket.io/',
+    // 微信小程序仅允许 443 端口的 wss，使用 Nginx 反代到 3001
+    websocketUrl: 'wss://yiqilishi.com.cn/socket.io/',
     // 固定统一入口：使用 index.php/api，避免 api.php 404
     apiBaseUrl: 'https://yiqilishi.com.cn/index.php/api/'
   },
@@ -65,6 +68,12 @@ function resolveMode() {
       // 若之前被改为 localhost/lan，发布版启动时自动纠正
       if (stored !== 'online') {
         setStored(KEY_ENV_MODE, 'online');
+      }
+    } else {
+      // 开发/体验版本均默认使用 localhost，便于本地联调
+      mode = 'localhost';
+      if (stored !== 'localhost') {
+        setStored(KEY_ENV_MODE, 'localhost');
       }
     }
   } catch (_) {}
@@ -122,5 +131,8 @@ module.exports = {
   apiBaseUrl: cur.apiBaseUrl,
   // 环境切换API
   setEnv,
-  formatLan
+  formatLan,
+  // 硬性超时相关
+  HARD_TIMEOUT_ENABLED,
+  HARD_TIMEOUT_MS
 };
