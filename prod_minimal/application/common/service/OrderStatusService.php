@@ -183,13 +183,28 @@ class OrderStatusService
     private static function assignFallbackPrizeIfNeeded($orderPrimaryId)
     {
         // 是否启用“必中奖”模式（默认关闭）。当关闭时，不进行支付后的兜底奖品分配。
-        // 支持 .env 或环境变量：LOTTERY_ALWAYS_WIN=true|false
+        // 支持 .env 或环境变量：LOTTERY_ALWAYS_WIN=true|false；也兼容 ThinkPHP 前缀 PHP_LOTTERY_ALWAYS_WIN
+        $alwaysWinRaw = '';
         try {
-            $alwaysWinRaw = strtolower((string)(getenv('LOTTERY_ALWAYS_WIN') ?: 'false'));
+            $alwaysWinRaw = getenv('LOTTERY_ALWAYS_WIN');
         } catch (\Throwable $e) {
-            $alwaysWinRaw = strtolower((string)getenv('LOTTERY_ALWAYS_WIN'));
-            if ($alwaysWinRaw === '') { $alwaysWinRaw = 'false'; }
+            // 忽略
         }
+        if ($alwaysWinRaw === false || $alwaysWinRaw === '' || $alwaysWinRaw === null) {
+            $alwaysWinRaw = getenv('PHP_LOTTERY_ALWAYS_WIN');
+        }
+        if ($alwaysWinRaw === false || $alwaysWinRaw === '' || $alwaysWinRaw === null) {
+            // 兼容 ThinkPHP Env::get（.env 分区：lottery.always_win=true）
+            if (class_exists('\\think\\Env')) {
+                try {
+                    $val = \think\Env::get('lottery.always_win', false);
+                    $alwaysWinRaw = is_bool($val) ? ($val ? 'true' : 'false') : (string)$val;
+                } catch (\Throwable $e) {
+                    // 忽略
+                }
+            }
+        }
+        $alwaysWinRaw = strtolower((string)($alwaysWinRaw !== false && $alwaysWinRaw !== null ? $alwaysWinRaw : 'false'));
         $alwaysWin = in_array($alwaysWinRaw, ['1', 'true', 'yes', 'on']);
         if (!$alwaysWin) {
             // 未开启必中奖模式，直接跳过兜底分配

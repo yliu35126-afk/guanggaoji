@@ -107,7 +107,8 @@ class Orders extends Api
                 'prize_id' => (int)$order['prize_id'],
                 'prize_name' => $order['prize_name'] ?: '',
                 'prize_desc' => $lotteryResult['desc'],
-                'prize_image' => $this->getPrizeImage($order['prize_id']),
+                'prize_image' => $this->getPrizeImage($order['prize_id'], $order['prize_name'] ?: ''),
+                'image' => $this->getPrizeImage($order['prize_id'], $order['prize_name'] ?: ''),
                 'device_id' => $order['device_id'],
                 'device_info' => $deviceInfo,
                 'pay_user' => $order['pay_user'],
@@ -213,7 +214,8 @@ class Orders extends Api
             'prize_id' => (int)$order['prize_id'],
             'prize_name' => $order['prize_name'] ?: '',
             'prize_desc' => $lotteryResult['desc'],
-            'prize_image' => $this->getPrizeImage($order['prize_id']),
+            'prize_image' => $this->getPrizeImage($order['prize_id'], $order['prize_name'] ?: ''),
+            'image' => $this->getPrizeImage($order['prize_id'], $order['prize_name'] ?: ''),
             'device_id' => $order['device_id'],
             'device_info' => $deviceInfo,
             'pay_user' => $order['pay_user'],
@@ -356,30 +358,49 @@ class Orders extends Api
      */
     private function getLotteryResult($order)
     {
-        // 根据 LOTTERY_ALWAYS_WIN 开关决定是否强制展示为中奖
-        $alwaysWinRaw = strtolower((string)(getenv('LOTTERY_ALWAYS_WIN') ?: 'false'));
-        $alwaysWin = in_array($alwaysWinRaw, ['1','true','yes','on']);
+        // 允许通过环境开关在前端展示“恭喜中奖”（仅展示，不改变 prize_id）
+        $alwaysWinRaw = '';
+        try {
+            $alwaysWinRaw = getenv('LOTTERY_ALWAYS_WIN');
+        } catch (\Throwable $e) {
+            // 忽略
+        }
+        if ($alwaysWinRaw === false || $alwaysWinRaw === '' || $alwaysWinRaw === null) {
+            $alwaysWinRaw = getenv('PHP_LOTTERY_ALWAYS_WIN');
+        }
+        if ($alwaysWinRaw === false || $alwaysWinRaw === '' || $alwaysWinRaw === null) {
+            if (class_exists('\\think\\Env')) {
+                try {
+                    $val = \think\Env::get('lottery.always_win', false);
+                    $alwaysWinRaw = is_bool($val) ? ($val ? 'true' : 'false') : (string)$val;
+                } catch (\Throwable $e) {
+                    // 忽略
+                }
+            }
+        }
+        $alwaysWinRaw = strtolower((string)($alwaysWinRaw !== false && $alwaysWinRaw !== null ? $alwaysWinRaw : 'false'));
+        $alwaysWin = in_array($alwaysWinRaw, ['1', 'true', 'yes', 'on']);
 
         $prizeId = intval($order['prize_id'] ?? 0);
+        $prizeName = (string)($order['prize_name'] ?? '');
+
         if ($prizeId > 0) {
             return [
                 'result' => 'winner',
-                'desc' => '恭喜中奖！' . ($order['prize_name'] ?: '神秘奖品')
+                'desc' => '恭喜中奖！' . ($prizeName ?: '神秘奖品'),
             ];
         }
-
         if ($alwaysWin) {
-            // 兼容旧前端：在必中奖模式下仍展示为中奖
+            // 开启必中奖展示模式：无奖品也展示为中奖
             return [
                 'result' => 'winner',
-                'desc' => '恭喜中奖！' . ($order['prize_name'] ?: '神秘奖品')
+                'desc' => '恭喜中奖！' . ($prizeName ?: '神秘奖品'),
             ];
         }
-
         // 非必中奖模式：无奖品即未中奖
         return [
-            'result' => 'lose',
-            'desc' => '未中奖'
+            'result' => 'no_prize',
+            'desc' => '未中奖',
         ];
     }
 
@@ -427,21 +448,72 @@ class Orders extends Api
     /**
      * 获取奖品图片
      */
-    private function getPrizeImage($prizeId)
+    private function getPrizeImage($prizeId, $prizeName = '')
     {
+        // 当 prizeId 为空时，尝试通过 prizeName 兜底匹配真实奖品图片
         if (empty($prizeId)) {
-            // 为空返回统一占位图（绝对HTTPS地址）
-            return cdnurl('/assets/img/no_prize.png', true);
+            $nameKey = trim((string)$prizeName);
+            if ($nameKey !== '') {
+                // 处理包含价格或其他附加信息的名称，例如："TEST PRIZE 01 ~ ¥0.01"
+                $pos = strpos($nameKey, '~');
+                if ($pos !== false) {
+                    $nameKey = trim(substr($nameKey, 0, $pos));
+                }
+                // 精确匹配优先，其次模糊匹配
+                $prizeByName = Db::name('prize')->where(['prize_name' => $nameKey])->find();
+                if (!$prizeByName) {
+                    $prizeByName = Db::name('prize')->whereLike('prize_name', '%' . addcslashes($nameKey, '%_') . '%')->find();
+                }
+                if ($prizeByName) {
+                    $candidates = [];
+                    if (!empty($prizeByName['prize_image'])) $candidates[] = (string)$prizeByName['prize_image'];
+                    if (!empty($prizeByName['image'])) $candidates[] = (string)$prizeByName['image'];
+                    if (!empty($prizeByName['pic_url'])) $candidates[] = (string)$prizeByName['pic_url'];
+                    foreach ($candidates as $path) {
+                        $p = trim($path);
+                        if ($p === '') continue;
+                        if (preg_match('/^https?:\/\//i', $p)) {
+                            return $p;
+                        }
+                        $p = str_replace('\\', '/', $p);
+                        if (strpos($p, '//') === 0) {
+                            $p = '/' . ltrim($p, '/');
+                        }
+                        if (preg_match('/^(uploads\/|upload\/)/i', $p)) {
+                            $p = '/' . ltrim(preg_replace('/^upload\//i', 'uploads/', $p), '/');
+                        }
+                        return cdnurl($p, true);
+                    }
+                }
+            }
+            // 仍无法匹配时返回统一占位图（绝对HTTPS地址）
+            return cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true);
         }
 
         $prize = Db::name('prize')->where(['id' => $prizeId])->find();
-        if ($prize && !empty($prize['prize_image'])) {
-            // 相对路径补齐为完整HTTPS地址
-            $path = (string)$prize['prize_image'];
-            return preg_match('/^https?:\/\//i', $path) ? $path : cdnurl($path, true);
+        if ($prize) {
+            $candidates = [];
+            if (!empty($prize['prize_image'])) $candidates[] = (string)$prize['prize_image'];
+            if (!empty($prize['image'])) $candidates[] = (string)$prize['image'];
+            if (!empty($prize['pic_url'])) $candidates[] = (string)$prize['pic_url'];
+
+            foreach ($candidates as $path) {
+                $p = trim($path);
+                if ($p === '') continue;
+                if (preg_match('/^https?:\/\//i', $p)) {
+                    return $p;
+                }
+                $p = str_replace('\\', '/', $p);
+                if (strpos($p, '//') === 0) {
+                    $p = '/' . ltrim($p, '/');
+                }
+                if (preg_match('/^(uploads\/|upload\/)/i', $p)) {
+                    $p = '/' . ltrim(preg_replace('/^upload\//i', 'uploads/', $p), '/');
+                }
+                return cdnurl($p, true);
+            }
         }
 
-        // 缺省返回统一默认图（绝对HTTPS地址）
         return cdnurl('/assets/fallback_prizes/fallback_prize_01.png', true);
     }
 
